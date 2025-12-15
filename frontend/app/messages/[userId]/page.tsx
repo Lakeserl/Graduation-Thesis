@@ -417,27 +417,6 @@ export default function MessagesPage() {
 					)}
 
 					<button
-						onClick={() => setIsInfoModalOpen(true)}
-						className="p-2 rounded-full transition shadow-sm bg-gray-100 text-gray-600 hover:bg-gray-200"
-						title="View Profile"
-					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							className="h-6 w-6"
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
-						>
-							<path
-								strokeLinecap="round"
-								strokeLinejoin="round"
-								strokeWidth={2}
-								d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-							/>
-						</svg>
-					</button>
-
-					<button
 						onClick={() => setInCall(!inCall)}
 						disabled={friend?.friendshipStatus !== 'ACCEPTED'}
 						className={`p-2 rounded-full transition shadow-sm ${
@@ -477,6 +456,27 @@ export default function MessagesPage() {
 									d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
 								/>
 							)}
+						</svg>
+					</button>
+
+					<button
+						onClick={() => setIsInfoModalOpen(true)}
+						className="p-2 rounded-full transition shadow-sm bg-gray-100 text-gray-600 hover:bg-gray-200"
+						title="View Profile"
+					>
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							className="h-6 w-6"
+							fill="none"
+							viewBox="0 0 24 24"
+							stroke="currentColor"
+						>
+							<path
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								strokeWidth={2}
+								d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+							/>
 						</svg>
 					</button>
 				</div>
