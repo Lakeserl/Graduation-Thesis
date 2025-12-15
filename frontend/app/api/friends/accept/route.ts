@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { FriendshipRepository } from '@/lib/repositories';
 
 export async function POST(request: Request) {
 	try {
@@ -15,9 +15,7 @@ export async function POST(request: Request) {
 		}
 
 		// Find the friend request
-		const friendRequest = await prisma.friendship.findUnique({
-			where: { id: requestId },
-		});
+		const friendRequest = await FriendshipRepository.findById(requestId);
 
 		if (!friendRequest) {
 			return NextResponse.json(
@@ -28,21 +26,17 @@ export async function POST(request: Request) {
 
 		// Make sure the current user is the receiver
 		if (friendRequest.receiverId !== session.userId) {
-			return NextResponse.json(
-				{ error: 'Unauthorized' },
-				{ status: 403 }
-			);
+			return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
 		}
 
 		// Update the friendship status to ACCEPTED
-		const updatedFriendship = await prisma.friendship.update({
-			where: { id: requestId },
-			data: { status: 'ACCEPTED' },
-		});
+		const updatedFriendship = await FriendshipRepository.acceptFriendRequest(
+			requestId
+		);
 
-		return NextResponse.json({ 
+		return NextResponse.json({
 			success: true,
-			friendship: updatedFriendship
+			friendship: updatedFriendship,
 		});
 	} catch (error) {
 		console.error('Accept friend request error:', error);

@@ -1,24 +1,18 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { UserRepository } from '@/lib/repositories';
 
 export async function PUT(request: Request) {
 	try {
 		const session = await requireAuth();
 		const { fullName, bio } = await request.json();
 
-		const user = await prisma.user.update({
-			where: { id: session.userId },
-			data: {
-				fullName: fullName || null,
-				bio: bio || null,
-			},
+		const user = await UserRepository.update(session.userId, {
+			fullName: fullName || undefined,
+			bio: bio || undefined,
 		});
 
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		const { password: _pwd, ...userWithoutPassword } = user;
-
-		return NextResponse.json({ user: userWithoutPassword });
+		return NextResponse.json({ user });
 	} catch (error) {
 		console.error('Update profile error:', error);
 		return NextResponse.json(

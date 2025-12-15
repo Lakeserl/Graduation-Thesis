@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { FriendshipRepository } from '@/lib/repositories';
 
 export async function GET(request: Request) {
 	try {
@@ -10,41 +10,23 @@ export async function GET(request: Request) {
 		const cursor = searchParams.get('cursor');
 
 		// Get pending friend requests where the current user is the RECEIVER
-		const friendRequests = await prisma.friendship.findMany({
-			where: {
-				receiverId: session.userId,
-				status: 'PENDING',
-				...(cursor ? { createdAt: { lt: new Date(cursor) } } : {}),
-			},
-			include: {
-				sender: {
-					select: {
-						id: true,
-						username: true,
-						fullName: true,
-						avatar: true,
-					},
-				},
-			},
-			orderBy: {
-				createdAt: 'desc',
-			},
-			take: limit + 1, // Fetch one extra to check if there are more
-		});
+		const result = await FriendshipRepository.getPendingRequests(
+			session.userId,
+			{
+				limit,
+				...(cursor && { cursor: new Date(cursor) }),
+			}
+		);
 
-		const hasMore = friendRequests.length > limit;
-		const requests = hasMore ? friendRequests.slice(0, limit) : friendRequests;
-		const nextCursor = hasMore ? requests[requests.length - 1].createdAt.toISOString() : null;
-
-		return NextResponse.json({ 
-			requests: requests.map(req => ({
+		return NextResponse.json({
+			requests: result.requests.map((req) => ({
 				id: req.id,
 				senderId: req.senderId,
 				sender: req.sender,
 				createdAt: req.createdAt,
 			})),
-			hasMore,
-			nextCursor,
+			hasMore: result.hasMore,
+			nextCursor: result.nextCursor?.toISOString() || null,
 		});
 	} catch (error) {
 		console.error('Get friend requests error:', error);

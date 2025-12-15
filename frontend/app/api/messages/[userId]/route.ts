@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
+import { MessageRepository } from '@/lib/repositories';
 import { prisma } from '@/lib/db';
 
 export async function GET(
@@ -84,22 +85,11 @@ export async function POST(
 		const { content, type = 'TEXT' } = await request.json();
 		const receiverId = params.userId;
 
-		const message = await prisma.message.create({
-			data: {
-				content,
-				type,
-				senderId: session.userId,
-				receiverId,
-			},
-			include: {
-				sender: {
-					select: {
-						id: true,
-						username: true,
-						avatar: true,
-					},
-				},
-			},
+		const message = await MessageRepository.create({
+			content,
+			type: type as 'TEXT' | 'VIDEO' | 'SIGN_LANGUAGE',
+			senderId: session.userId,
+			receiverId,
 		});
 
 		return NextResponse.json({ message });

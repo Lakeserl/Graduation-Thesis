@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
+import { PROTECTED_ROUTES, ROUTES, HASH_ROUTES } from '@/lib/constants/routes';
 
 export default function Home() {
 	const { user } = useAuth();
@@ -17,7 +18,7 @@ export default function Home() {
 					<div className="flex gap-2 sm:gap-4">
 						{user ? (
 							<Link
-								href="/messages"
+								href={PROTECTED_ROUTES.MESSAGES}
 								className="px-4 sm:px-6 py-2 text-sm sm:text-base bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full hover:shadow-lg hover:scale-105 transition font-medium"
 							>
 								Go to Messages
@@ -25,13 +26,13 @@ export default function Home() {
 						) : (
 							<>
 								<Link
-									href="/login"
+									href={ROUTES.LOGIN}
 									className="px-4 sm:px-6 py-2 text-sm sm:text-base text-indigo-600 hover:bg-indigo-50 rounded-full transition font-medium"
 								>
 									Login
 								</Link>
 								<Link
-									href="/register"
+									href={ROUTES.REGISTER}
 									className="px-4 sm:px-6 py-2 text-sm sm:text-base bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full hover:shadow-lg hover:scale-105 transition font-medium"
 								>
 									Sign Up
@@ -59,21 +60,21 @@ export default function Home() {
 						<div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center animate-slide-up animate-delay-200 px-4">
 							{user ? (
 								<Link
-									href="/messages"
+									href={PROTECTED_ROUTES.MESSAGES}
 									className="px-6 sm:px-8 py-3 sm:py-4 bg-white text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-indigo-50 transition shadow-xl hover:scale-105 active:scale-95"
 								>
 									Go to Messages
 								</Link>
 							) : (
 								<Link
-									href="/register"
+									href={ROUTES.REGISTER}
 									className="px-6 sm:px-8 py-3 sm:py-4 bg-white text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-indigo-50 transition shadow-xl hover:scale-105 active:scale-95"
 								>
 									Get Started Free
 								</Link>
 							)}
 							<Link
-								href="#features"
+								href={HASH_ROUTES.FEATURES}
 								className="px-6 sm:px-8 py-3 sm:py-4 glass text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-white/20 transition shadow-xl hover:scale-105 active:scale-95"
 							>
 								Learn More
@@ -158,14 +159,14 @@ export default function Home() {
 						</p>
 						{user ? (
 							<Link
-								href="/messages"
+								href={PROTECTED_ROUTES.MESSAGES}
 								className="inline-block px-8 sm:px-10 py-3 sm:py-4 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full text-base sm:text-lg font-bold hover:shadow-lg hover:scale-105 transition"
 							>
 								Go to Messages
 							</Link>
 						) : (
 							<Link
-								href="/register"
+								href={ROUTES.REGISTER}
 								className="inline-block px-8 sm:px-10 py-3 sm:py-4 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full text-base sm:text-lg font-bold hover:shadow-lg hover:scale-105 transition"
 							>
 								Create Free Account

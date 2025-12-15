@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { useHeartbeat } from '@/hooks/useHeartbeat';
 import ChatSidebar from '@/components/ChatSidebar';
+import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants/routes';
 
 export default function MessagesLayout({
 	children,
@@ -22,7 +23,7 @@ export default function MessagesLayout({
 
 	useEffect(() => {
 		if (!loading && !user) {
-			router.push('/login');
+			router.push(ROUTES.LOGIN);
 		}
 	}, [user, loading, router]);
 
@@ -43,14 +44,14 @@ export default function MessagesLayout({
 			{/* Header */}
 			<header className="glass sticky top-0 z-50 shadow-sm shrink-0">
 				<div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between">
-					<Link href="/messages">
+					<Link href={PROTECTED_ROUTES.MESSAGES}>
 						<h1 className="text-lg sm:text-xl lg:text-2xl font-bold bg-clip-text text-transparent bg-linear-to-r from-indigo-600 to-purple-600 cursor-pointer">
 							VietSign Connect
 						</h1>
 					</Link>
 					<div className="flex items-center gap-2 sm:gap-4">
 						<Link
-							href="/profile"
+							href={PROTECTED_ROUTES.PROFILE}
 							className="flex items-center gap-2 sm:gap-3 hover:bg-white/50 px-2 sm:px-4 py-2 rounded-full transition group"
 						>
 							<div className="w-8 h-8 sm:w-10 sm:h-10 bg-linear-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-md group-hover:scale-110 transition text-sm sm:text-base">

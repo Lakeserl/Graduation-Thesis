@@ -1,40 +1,15 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { FriendshipRepository } from '@/lib/repositories';
 
 export async function GET() {
 	try {
 		const session = await requireAuth();
 
 		// Get all friends (accepted friendships)
-		const friendships = await prisma.friendship.findMany({
-			where: {
-				OR: [
-					{ senderId: session.userId, status: 'ACCEPTED' },
-					{ receiverId: session.userId, status: 'ACCEPTED' },
-				],
-			},
-			include: {
-				sender: {
-					select: {
-						id: true,
-						username: true,
-						fullName: true,
-						avatar: true,
-						lastSeen: true,
-					},
-				},
-				receiver: {
-					select: {
-						id: true,
-						username: true,
-						fullName: true,
-						avatar: true,
-						lastSeen: true,
-					},
-				},
-			},
-		});
+		const friendships = await FriendshipRepository.getAcceptedFriends(
+			session.userId
+		);
 
 		// Extract friend data and calculate isOnline based on lastSeen
 		// User is online if lastSeen is within 5 minutes

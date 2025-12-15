@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { UserRepository, FriendshipRepository } from '@/lib/repositories';
 
 export async function GET(
 	request: Request,
@@ -10,30 +10,17 @@ export async function GET(
 		const session = await requireAuth();
 		const { userId } = await params;
 
-		const user = await prisma.user.findUnique({
-			where: { id: userId },
-			select: {
-				id: true,
-				username: true,
-				fullName: true,
-				avatar: true,
-				lastSeen: true,
-			},
-		});
+		const user = await UserRepository.findById(userId);
 
 		if (!user) {
 			return NextResponse.json({ error: 'User not found' }, { status: 404 });
 		}
 
 		// Check friendship status
-		const friendship = await prisma.friendship.findFirst({
-			where: {
-				OR: [
-					{ senderId: session.userId, receiverId: userId },
-					{ senderId: userId, receiverId: session.userId },
-				],
-			},
-		});
+		const friendship = await FriendshipRepository.findBetweenUsers(
+			session.userId,
+			userId
+		);
 
 		return NextResponse.json({
 			user,

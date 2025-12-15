@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { UserRepository } from '@/lib/repositories';
 import { prisma } from '@/lib/db';
 import { cookies } from 'next/headers';
 
@@ -14,10 +15,7 @@ export async function POST(request: NextRequest) {
 			});
 
 			if (session) {
-				await prisma.user.update({
-					where: { id: session.userId },
-					data: { lastSeen: new Date() },
-				});
+				await UserRepository.updateLastSeen(session.userId);
 
 				await prisma.session.delete({
 					where: { token },

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { FriendshipRepository } from '@/lib/repositories';
 
 export async function POST(request: Request) {
 	try {
@@ -22,14 +22,10 @@ export async function POST(request: Request) {
 		}
 
 		// Check if friendship already exists
-		const existingFriendship = await prisma.friendship.findFirst({
-			where: {
-				OR: [
-					{ senderId: session.userId, receiverId: receiverId },
-					{ senderId: receiverId, receiverId: session.userId },
-				],
-			},
-		});
+		const existingFriendship = await FriendshipRepository.findBetweenUsers(
+			session.userId,
+			receiverId
+		);
 
 		if (existingFriendship) {
 			return NextResponse.json(
@@ -38,13 +34,10 @@ export async function POST(request: Request) {
 			);
 		}
 
-		const friendship = await prisma.friendship.create({
-			data: {
-				senderId: session.userId,
-				receiverId: receiverId,
-				status: 'PENDING',
-			},
-		});
+		const friendship = await FriendshipRepository.createFriendRequest(
+			session.userId,
+			receiverId
+		);
 
 		return NextResponse.json({ friendship });
 	} catch (error) {

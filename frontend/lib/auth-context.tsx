@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { PROTECTED_ROUTES, ROUTES, API_ROUTES } from '@/lib/constants/routes';
 
 interface User {
 	id: string;
@@ -72,7 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
 		const data = await res.json();
 		setUser(data.user);
-		router.push('/dashboard');
+		router.push(PROTECTED_ROUTES.DASHBOARD);
 	};
 
 	const register = async (
@@ -81,7 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 		password: string,
 		fullName?: string
 	) => {
-		const res = await fetch('/api/auth/register', {
+		const res = await fetch(API_ROUTES.AUTH.REGISTER, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ email, username, password, fullName }),
@@ -94,13 +95,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
 		const data = await res.json();
 		setUser(data.user);
-		router.push('/messages');
+		router.push(PROTECTED_ROUTES.MESSAGES);
 	};
 
 	const logout = async () => {
-		await fetch('/api/auth/logout', { method: 'POST' });
+		await fetch(API_ROUTES.AUTH.LOGOUT, { method: 'POST' });
 		setUser(null);
-		router.push('/login');
+		router.push(ROUTES.LOGIN);
 	};
 
 	const updateUser = (data: Partial<User>) => {

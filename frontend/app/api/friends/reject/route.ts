@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { FriendshipRepository } from '@/lib/repositories';
 
 export async function POST(request: Request) {
 	try {
@@ -15,9 +15,7 @@ export async function POST(request: Request) {
 		}
 
 		// Find the friend request
-		const friendRequest = await prisma.friendship.findUnique({
-			where: { id: requestId },
-		});
+		const friendRequest = await FriendshipRepository.findById(requestId);
 
 		if (!friendRequest) {
 			return NextResponse.json(
@@ -35,9 +33,7 @@ export async function POST(request: Request) {
 		}
 
 		// Delete the friend request
-		await prisma.friendship.delete({
-			where: { id: requestId },
-		});
+		await FriendshipRepository.rejectFriendRequest(requestId);
 
 		return NextResponse.json({ 
 			success: true,

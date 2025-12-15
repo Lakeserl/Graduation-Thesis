@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { FriendshipRepository } from '@/lib/repositories';
 
 export async function POST(request: Request) {
 	try {
@@ -21,28 +21,12 @@ export async function POST(request: Request) {
 			);
 		}
 
-		// Delete any existing friendship or pending requests between users
-		await prisma.friendship.deleteMany({
-			where: {
-				OR: [
-					{ senderId: session.userId, receiverId: userId },
-					{ senderId: userId, receiverId: session.userId },
-				],
-			},
-		});
-
-		// Create a blocked relationship
-		const block = await prisma.friendship.create({
-			data: {
-				senderId: session.userId,
-				receiverId: userId,
-				status: 'BLOCKED',
-			},
-		});
+		// Block the user
+		const block = await FriendshipRepository.blockUser(session.userId, userId);
 
 		return NextResponse.json({
 			success: true,
-			block
+			block,
 		});
 	} catch (error) {
 		console.error('Block user error:', error);

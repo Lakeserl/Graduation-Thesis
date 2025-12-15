@@ -1,4 +1,5 @@
 import { emitLastSeen } from '@/lib/backend-utils';
+import { UserRepository } from '@/lib/repositories';
 import { prisma } from '@/lib/db';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
@@ -17,9 +18,7 @@ export async function POST(request: NextRequest) {
 		}
 
 		// Find user
-		const user = await prisma.user.findUnique({
-			where: { email },
-		});
+		const user = await UserRepository.findByEmail(email);
 
 		if (!user) {
 			return NextResponse.json(

@@ -1,3 +1,4 @@
+import { UserRepository } from '@/lib/repositories';
 import { prisma } from '@/lib/db';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
@@ -18,11 +19,9 @@ export async function POST(request: NextRequest) {
 		}
 
 		// Check if user exists
-		const existingUser = await prisma.user.findFirst({
-			where: {
-				OR: [{ email }, { username }],
-			},
-		});
+		const emailExists = await UserRepository.findByEmail(email);
+		const usernameExists = await UserRepository.findByUsername(username);
+		const existingUser = emailExists || usernameExists;
 
 		if (existingUser) {
 			return NextResponse.json(
@@ -35,13 +34,11 @@ export async function POST(request: NextRequest) {
 		const hashedPassword = await bcrypt.hash(password, 10);
 
 		// Create user
-		const user = await prisma.user.create({
-			data: {
-				email,
-				username,
-				password: hashedPassword,
-				fullName: fullName,
-			},
+		const user = await UserRepository.create({
+			email,
+			username,
+			password: hashedPassword,
+			fullName,
 		});
 
 		// Create session
@@ -66,12 +63,8 @@ export async function POST(request: NextRequest) {
 			expires: expiresAt,
 		});
 
-		// Return user without password
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		const { password: _pwd, ...userWithoutPassword } = user;
-
 		return NextResponse.json({
-			user: userWithoutPassword,
+			user,
 			message: 'Registration successful',
 		});
 	} catch (error) {
