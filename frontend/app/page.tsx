@@ -17,10 +17,10 @@ export default function Home() {
 					<div className="flex gap-2 sm:gap-4">
 						{user ? (
 							<Link
-								href="/dashboard"
+								href="/messages"
 								className="px-4 sm:px-6 py-2 text-sm sm:text-base bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full hover:shadow-lg hover:scale-105 transition font-medium"
 							>
-								Go to Dashboard
+								Go to Messages
 							</Link>
 						) : (
 							<>
@@ -59,10 +59,10 @@ export default function Home() {
 						<div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center animate-slide-up animate-delay-200 px-4">
 							{user ? (
 								<Link
-									href="/dashboard"
+									href="/messages"
 									className="px-6 sm:px-8 py-3 sm:py-4 bg-white text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-indigo-50 transition shadow-xl hover:scale-105 active:scale-95"
 								>
-									Go to Dashboard
+									Go to Messages
 								</Link>
 							) : (
 								<Link
@@ -158,10 +158,10 @@ export default function Home() {
 						</p>
 						{user ? (
 							<Link
-								href="/dashboard"
+								href="/messages"
 								className="inline-block px-8 sm:px-10 py-3 sm:py-4 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full text-base sm:text-lg font-bold hover:shadow-lg hover:scale-105 transition"
 							>
-								Go to Dashboard
+								Go to Messages
 							</Link>
 						) : (
 							<Link

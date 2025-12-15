@@ -13,6 +13,18 @@ interface Friend {
 	lastSeen: Date;
 }
 
+interface FriendRequest {
+	id: string;
+	senderId: string;
+	sender: {
+		id: string;
+		username: string;
+		fullName?: string;
+		avatar?: string;
+	};
+	createdAt: string;
+}
+
 interface ChatSidebarProps {
 	selectedUserId?: string;
 }
@@ -21,6 +33,15 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 	const router = useRouter();
 	const [friends, setFriends] = useState<Friend[]>([]);
 	const [loadingFriends, setLoadingFriends] = useState(true);
+
+	// Friend Requests state
+	const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
+	const [isRequestsModalOpen, setIsRequestsModalOpen] = useState(false);
+	const [loadingRequests, setLoadingRequests] = useState(false);
+	const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
+	const [requestsCursor, setRequestsCursor] = useState<string | null>(null);
+	const [hasMoreRequests, setHasMoreRequests] = useState(false);
+	const [loadingMoreRequests, setLoadingMoreRequests] = useState(false);
 
 	// Local Search state (Friends only)
 	const [localSearchQuery, setLocalSearchQuery] = useState('');
@@ -35,7 +56,104 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 
 	useEffect(() => {
 		loadFriends();
+		loadFriendRequests();
 	}, []);
+
+	// Clear blocked users when modal closes
+	useEffect(() => {
+		if (!isRequestsModalOpen) {
+			setBlockedUsers(new Set());
+		}
+	}, [isRequestsModalOpen]);
+
+	const loadFriendRequests = async (reset = true) => {
+		if (reset) {
+			setLoadingRequests(true);
+			setFriendRequests([]);
+			setRequestsCursor(null);
+		}
+		try {
+			const res = await fetch('/api/friends/requests?limit=20');
+			if (res.ok) {
+				const data = await res.json();
+				setFriendRequests(data.requests || []);
+				setHasMoreRequests(data.hasMore || false);
+				setRequestsCursor(data.nextCursor || null);
+			}
+		} catch (error) {
+			console.error('Failed to load friend requests:', error);
+		} finally {
+			if (reset) setLoadingRequests(false);
+		}
+	};
+
+	const loadMoreFriendRequests = async () => {
+		if (!requestsCursor || loadingMoreRequests) return;
+		
+		setLoadingMoreRequests(true);
+		try {
+			const res = await fetch(`/api/friends/requests?limit=20&cursor=${requestsCursor}`);
+			if (res.ok) {
+				const data = await res.json();
+				setFriendRequests(prev => [...prev, ...(data.requests || [])]);
+				setHasMoreRequests(data.hasMore || false);
+				setRequestsCursor(data.nextCursor || null);
+			}
+		} catch (error) {
+			console.error('Failed to load more friend requests:', error);
+		} finally {
+			setLoadingMoreRequests(false);
+		}
+	};
+
+	const acceptFriendRequest = async (requestId: string) => {
+		try {
+			const res = await fetch('/api/friends/accept', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ requestId }),
+			});
+			if (res.ok) {
+				await loadFriendRequests();
+				await loadFriends();
+			}
+		} catch (error) {
+			console.error('Failed to accept friend request:', error);
+		}
+	};
+
+	const rejectFriendRequest = async (requestId: string) => {
+		try {
+			const res = await fetch('/api/friends/reject', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ requestId }),
+			});
+			if (res.ok) {
+				await loadFriendRequests();
+			}
+		} catch (error) {
+			console.error('Failed to reject friend request:', error);
+		}
+	};
+
+	const blockUser = async (userId: string) => {
+		if (!confirm('Are you sure you want to block this user?')) return;
+		
+		try {
+			const res = await fetch('/api/friends/block', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ userId }),
+			});
+			if (res.ok) {
+				await loadFriendRequests();
+				setBlockedUsers(prev => new Set(prev).add(userId));
+			}
+		} catch (error) {
+			console.error('Failed to block user:', error);
+		}
+	};
 
 	// Debounce global search
 	useEffect(() => {
@@ -109,6 +227,35 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 					<h2 className="text-xl sm:text-2xl font-bold text-gray-800">
 						Conversations
 					</h2>
+					<div className="flex items-center gap-2">
+					<button
+						onClick={() => {
+							setIsRequestsModalOpen(true);
+							loadFriendRequests();
+						}}
+						className="p-2 hover:bg-indigo-50 rounded-full text-indigo-600 transition relative"
+						title="Friend requests"
+					>
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							className="h-6 w-6"
+							fill="none"
+							viewBox="0 0 24 24"
+							stroke="currentColor"
+						>
+							<path
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								strokeWidth={2}
+								d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+							/>
+						</svg>
+						{friendRequests.length > 0 && (
+							<span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center animate-pulse">
+								{friendRequests.length}
+							</span>
+						)}
+					</button>
 					<button
 						onClick={() => setIsSearchModalOpen(true)}
 						className="p-2 hover:bg-indigo-50 rounded-full text-indigo-600 transition"
@@ -130,7 +277,9 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 						</svg>
 					</button>
 				</div>
+			</div>
 
+				{/* Search Input */}
 				<div className="relative mb-4 sm:mb-6">
 					<input
 						type="text"
@@ -219,6 +368,175 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 					)}
 				</div>
 			</div>
+
+			{/* Friend Requests Modal */}
+			{isRequestsModalOpen && (
+				<div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
+					<div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-scale-in max-h-[80vh] flex flex-col">
+						<div className="p-4 border-b flex items-center justify-between shrink-0">
+							<h3 className="text-lg font-bold text-gray-800">
+								Friend Requests
+								{friendRequests.length > 0 && (
+									<span className="ml-2 text-sm font-normal text-indigo-600">
+										({friendRequests.length})
+									</span>
+								)}
+							</h3>
+							<button
+								onClick={() => setIsRequestsModalOpen(false)}
+								className="p-2 hover:bg-gray-100 rounded-full text-gray-500 transition"
+							>
+								<svg
+									xmlns="http://www.w3.org/2000/svg"
+									className="h-5 w-5"
+									fill="none"
+									viewBox="0 0 24 24"
+									stroke="currentColor"
+								>
+									<path
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										strokeWidth={2}
+										d="M6 18L18 6M6 6l12 12"
+									/>
+								</svg>
+							</button>
+						</div>
+
+						<div className="flex-1 overflow-y-auto p-4" style={{ minHeight: '300px' }}>
+							{loadingRequests ? (
+								<div className="text-center py-8 text-gray-500">
+									<div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-indigo-500 mx-auto"></div>
+								</div>
+							) : friendRequests.length === 0 ? (
+								<div className="text-center py-12">
+									<div className="text-5xl mb-3">✉️</div>
+									<p className="text-gray-500">No pending friend requests</p>
+								</div>
+							) : (
+								<div className="space-y-3">
+									{friendRequests.map((request) => (
+										<div
+											key={request.id}
+											className="bg-gray-50 rounded-xl overflow-hidden hover:bg-gray-100 transition"
+										>
+											<Link
+												href={`/messages/${request.senderId}`}
+												onClick={() => setIsRequestsModalOpen(false)}
+												className="block p-4 cursor-pointer"
+											>
+												<div className="flex items-center gap-3 mb-3">
+													<div className="w-12 h-12 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-sm">
+														{request.sender.avatar ? (
+															<img
+																src={request.sender.avatar}
+																alt={request.sender.username}
+																className="w-full h-full rounded-full object-cover"
+															/>
+														) : (
+															request.sender.username[0].toUpperCase()
+														)}
+													</div>
+													<div className="flex-1 min-w-0">
+														<h4 className="font-semibold text-gray-900 truncate">
+															{request.sender.fullName || request.sender.username}
+														</h4>
+														<p className="text-xs text-gray-500">
+															@{request.sender.username}
+														</p>
+														<p className="text-xs text-gray-400 mt-1">
+															{new Date(request.createdAt).toLocaleDateString()}
+														</p>
+													</div>
+												</div>
+											</Link>
+
+											{blockedUsers.has(request.senderId) ? (
+												<div className="px-4 pb-4 space-y-2">
+													<div className="text-center py-2 bg-red-50 text-red-700 rounded-lg text-sm font-medium">
+														User Blocked
+													</div>
+													<Link
+														href={`/messages/${request.senderId}`}
+														onClick={() => setIsRequestsModalOpen(false)}
+														className="block w-full px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition font-medium text-sm text-center"
+													>
+														Send Message
+													</Link>
+												</div>
+											) : (
+												<div className="px-4 pb-4 flex gap-2">
+													<button
+														onClick={(e) => {
+															e.preventDefault();
+															acceptFriendRequest(request.id);
+														}}
+														className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition font-medium text-sm"
+													>
+														Accept
+													</button>
+													<button
+														onClick={(e) => {
+															e.preventDefault();
+															rejectFriendRequest(request.id);
+														}}
+														className="flex-1 px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition font-medium text-sm"
+													>
+														Decline
+													</button>
+													<button
+														onClick={(e) => {
+															e.preventDefault();
+															blockUser(request.senderId);
+														}}
+														className="px-4 py-2 bg-red-100 text-red-600 rounded-lg hover:bg-red-200 transition font-medium text-sm"
+														title="Block user"
+													>
+														<svg
+															xmlns="http://www.w3.org/2000/svg"
+															className="h-5 w-5"
+															fill="none"
+															viewBox="0 0 24 24"
+															stroke="currentColor"
+														>
+															<path
+																strokeLinecap="round"
+																strokeLinejoin="round"
+																strokeWidth={2}
+																d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"
+															/>
+														</svg>
+													</button>
+												</div>
+											)}
+										</div>
+									))}
+									
+									{/* Load More Button */}
+									{hasMoreRequests && (
+										<div className="pt-2">
+											<button
+												onClick={loadMoreFriendRequests}
+												disabled={loadingMoreRequests}
+												className="w-full px-4 py-3 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 transition font-medium text-sm disabled:opacity-50"
+											>
+												{loadingMoreRequests ? (
+													<div className="flex items-center justify-center gap-2">
+														<div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-indigo-600"></div>
+														Loading...
+													</div>
+												) : (
+													'Load More'
+												)}
+											</button>
+										</div>
+									)}
+								</div>
+							)}
+						</div>
+					</div>
+				</div>
+			)}
 
 			{/* Global Search Modal */}
 			{isSearchModalOpen && (

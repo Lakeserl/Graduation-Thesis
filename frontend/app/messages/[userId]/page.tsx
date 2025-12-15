@@ -25,6 +25,9 @@ interface Friend {
 	avatar?: string;
 	isOnline: boolean;
 	friendshipStatus?: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'BLOCKED' | 'NONE';
+	friendshipId?: string;
+	isSender?: boolean;
+	isReceiver?: boolean;
 }
 
 export default function MessagesPage() {
@@ -70,6 +73,9 @@ export default function MessagesPage() {
 				setFriend({
 					...data.user,
 					friendshipStatus: data.friendshipStatus,
+					friendshipId: data.friendshipId,
+					isSender: data.isSender,
+					isReceiver: data.isReceiver,
 					isOnline: false, // We'll update this via websocket or another mechanism if needed
 				});
 			}
@@ -88,12 +94,88 @@ export default function MessagesPage() {
 				body: JSON.stringify({ receiverId: friend.id }),
 			});
 			if (res.ok) {
-				setFriend((prev) =>
-					prev ? { ...prev, friendshipStatus: 'PENDING' } : null
-				);
+				await loadFriend();
 			}
 		} catch (error) {
 			console.error('Failed to send friend request:', error);
+		} finally {
+			setSendingRequest(false);
+		}
+	};
+
+	const acceptFriendRequest = async () => {
+		if (!friend?.friendshipId) return;
+		setSendingRequest(true);
+		try {
+			const res = await fetch('/api/friends/accept', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ requestId: friend.friendshipId }),
+			});
+			if (res.ok) {
+				await loadFriend();
+			}
+		} catch (error) {
+			console.error('Failed to accept friend request:', error);
+		} finally {
+			setSendingRequest(false);
+		}
+	};
+
+	const rejectFriendRequest = async () => {
+		if (!friend?.friendshipId) return;
+		setSendingRequest(true);
+		try {
+			const res = await fetch('/api/friends/reject', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ requestId: friend.friendshipId }),
+			});
+			if (res.ok) {
+				await loadFriend();
+			}
+		} catch (error) {
+			console.error('Failed to reject friend request:', error);
+		} finally {
+			setSendingRequest(false);
+		}
+	};
+
+	const blockUser = async () => {
+		if (!friend?.id) return;
+		if (!confirm('Are you sure you want to block this user?')) return;
+		
+		setSendingRequest(true);
+		try {
+			const res = await fetch('/api/friends/block', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ userId: friend.id }),
+			});
+			if (res.ok) {
+				await loadFriend();
+			}
+		} catch (error) {
+			console.error('Failed to block user:', error);
+		} finally {
+			setSendingRequest(false);
+		}
+	};
+
+	const cancelFriendRequest = async () => {
+		if (!friend?.friendshipId) return;
+		setSendingRequest(true);
+		try {
+			const res = await fetch('/api/friends/reject', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ requestId: friend.friendshipId }),
+			});
+			if (res.ok) {
+				await loadFriend();
+			}
+		} catch (error) {
+			console.error('Failed to cancel friend request:', error);
 		} finally {
 			setSendingRequest(false);
 		}
@@ -259,9 +341,24 @@ export default function MessagesPage() {
 									<span className="text-xs text-gray-500">
 										{friend.isOnline ? 'Active now' : 'Offline'}
 									</span>
-									{friend.friendshipStatus === 'PENDING' && (
-										<span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">
-											Request Sent
+								{friend.friendshipStatus === 'PENDING' && friend.isSender && (
+								<div className="flex items-center gap-2">
+									<span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">
+										Request Sent
+									</span>
+									<button
+										onClick={cancelFriendRequest}
+										disabled={sendingRequest}
+										className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full hover:bg-red-200 transition disabled:opacity-50"
+										title="Cancel friend request"
+									>
+										Cancel
+									</button>
+								</div>
+								)}
+								{friend.friendshipStatus === 'PENDING' && friend.isReceiver && (
+									<span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+										Pending Request
 										</span>
 									)}
 								</div>
@@ -285,6 +382,34 @@ export default function MessagesPage() {
 							{sendingRequest ? 'Sending...' : 'Add Friend'}
 						</button>
 					)}
+					
+					{friend?.friendshipStatus === 'PENDING' && friend.isReceiver && (
+						<div className="flex items-center gap-2">
+							<button
+								onClick={acceptFriendRequest}
+								disabled={sendingRequest}
+								className="px-3 py-1.5 text-sm bg-green-100 text-green-700 rounded-full hover:bg-green-200 transition font-medium disabled:opacity-50"
+							>
+								Accept
+							</button>
+							<button
+								onClick={rejectFriendRequest}
+								disabled={sendingRequest}
+								className="px-3 py-1.5 text-sm bg-gray-100 text-gray-700 rounded-full hover:bg-gray-200 transition font-medium disabled:opacity-50"
+							>
+								Decline
+							</button>
+							<button
+								onClick={blockUser}
+								disabled={sendingRequest}
+								className="px-3 py-1.5 text-sm bg-red-100 text-red-600 rounded-full hover:bg-red-200 transition font-medium disabled:opacity-50"
+								title="Block user"
+							>
+								Block
+							</button>
+						</div>
+					)}
+					
 					<button
 						onClick={() => setInCall(!inCall)}
 						disabled={friend?.friendshipStatus !== 'ACCEPTED'}

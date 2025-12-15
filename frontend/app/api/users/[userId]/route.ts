@@ -38,6 +38,9 @@ export async function GET(
 		return NextResponse.json({
 			user,
 			friendshipStatus: friendship ? friendship.status : 'NONE',
+			friendshipId: friendship?.id,
+			isSender: friendship ? friendship.senderId === session.userId : undefined,
+			isReceiver: friendship ? friendship.receiverId === session.userId : undefined,
 		});
 	} catch (error) {
 		console.error('Get user error:', error);

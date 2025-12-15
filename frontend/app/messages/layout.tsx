@@ -43,7 +43,7 @@ export default function MessagesLayout({
 			{/* Header */}
 			<header className="glass sticky top-0 z-50 shadow-sm shrink-0">
 				<div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between">
-					<Link href="/dashboard">
+					<Link href="/messages">
 						<h1 className="text-lg sm:text-xl lg:text-2xl font-bold bg-clip-text text-transparent bg-linear-to-r from-indigo-600 to-purple-600 cursor-pointer">
 							VietSign Connect
 						</h1>
