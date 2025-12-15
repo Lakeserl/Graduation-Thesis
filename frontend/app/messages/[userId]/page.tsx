@@ -24,6 +24,7 @@ interface Friend {
 	username: string;
 	fullName?: string;
 	isOnline: boolean;
+	friendshipStatus?: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'BLOCKED' | 'NONE';
 }
 
 export default function MessagesPage() {
@@ -41,6 +42,8 @@ export default function MessagesPage() {
 	const [cursor, setCursor] = useState<string | null>(null);
 	const [inCall, setInCall] = useState(false);
 	const [signLanguageText, setSignLanguageText] = useState('');
+	const [sendingRequest, setSendingRequest] = useState(false);
+
 	const messagesEndRef = useRef<HTMLDivElement>(null);
 	const messagesContainerRef = useRef<HTMLDivElement>(null);
 	const observerRef = useRef<IntersectionObserver | null>(null);
@@ -61,18 +64,40 @@ export default function MessagesPage() {
 
 	const loadFriend = useCallback(async () => {
 		try {
-			const res = await fetch('/api/friends');
+			const res = await fetch(`/api/users/${friendId}`);
 			if (res.ok) {
 				const data = await res.json();
-				const foundFriend = data.friends.find((f: Friend) => f.id === friendId);
-				if (foundFriend) {
-					setFriend(foundFriend);
-				}
+				setFriend({
+					...data.user,
+					friendshipStatus: data.friendshipStatus,
+					isOnline: false, // We'll update this via websocket or another mechanism if needed
+				});
 			}
 		} catch (error) {
 			console.error('Failed to load friend:', error);
 		}
 	}, [friendId]);
+
+	const sendFriendRequest = async () => {
+		if (!friend) return;
+		setSendingRequest(true);
+		try {
+			const res = await fetch('/api/friends/request', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ receiverId: friend.id }),
+			});
+			if (res.ok) {
+				setFriend((prev) =>
+					prev ? { ...prev, friendshipStatus: 'PENDING' } : null
+				);
+			}
+		} catch (error) {
+			console.error('Failed to send friend request:', error);
+		} finally {
+			setSendingRequest(false);
+		}
+	};
 
 	const loadMessages = useCallback(async () => {
 		try {
@@ -226,15 +251,37 @@ export default function MessagesPage() {
 								{friend.isOnline && (
 									<span className="w-2 h-2 bg-green-500 rounded-full"></span>
 								)}
+								{friend.friendshipStatus === 'NONE' && (
+									<button
+										onClick={sendFriendRequest}
+										disabled={sendingRequest}
+										className="ml-2 px-3 py-1 text-sm bg-indigo-100 text-indigo-600 rounded-full hover:bg-indigo-200 transition disabled:opacity-50"
+									>
+										{sendingRequest ? 'Sending...' : 'Add Friend'}
+									</button>
+								)}
+								{friend.friendshipStatus === 'PENDING' && (
+									<span className="ml-2 px-3 py-1 text-sm bg-gray-100 text-gray-600 rounded-full">
+										Request Sent
+									</span>
+								)}
 							</div>
 						)}
 						<button
 							onClick={() => setInCall(!inCall)}
+							disabled={friend?.friendshipStatus !== 'ACCEPTED'}
 							className={`px-4 py-2 rounded-lg font-semibold transition ${
 								inCall
 									? 'bg-red-600 text-white hover:bg-red-700'
-									: 'bg-green-600 text-white hover:bg-green-700'
+									: friend?.friendshipStatus === 'ACCEPTED'
+										? 'bg-green-600 text-white hover:bg-green-700'
+										: 'bg-gray-300 text-gray-500 cursor-not-allowed'
 							}`}
+							title={
+								friend?.friendshipStatus !== 'ACCEPTED'
+									? 'Add friend to start video call'
+									: ''
+							}
 						>
 							{inCall ? 'End Call' : 'Start Video Call'}
 						</button>
