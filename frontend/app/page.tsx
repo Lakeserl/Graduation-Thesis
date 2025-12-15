@@ -1,6 +1,11 @@
+'use client';
+
 import Link from 'next/link';
+import { useAuth } from '@/lib/auth-context';
 
 export default function Home() {
+	const { user } = useAuth();
+
 	return (
 		<div className="min-h-screen bg-linear-to-br from-indigo-500 via-purple-500 to-pink-500 animate-gradient bg-[length:400%_400%]">
 			{/* Navigation */}
@@ -10,18 +15,29 @@ export default function Home() {
 						VietSign Connect
 					</h1>
 					<div className="flex gap-2 sm:gap-4">
-						<Link
-							href="/login"
-							className="px-4 sm:px-6 py-2 text-sm sm:text-base text-indigo-600 hover:bg-indigo-50 rounded-full transition font-medium"
-						>
-							Login
-						</Link>
-						<Link
-							href="/register"
-							className="px-4 sm:px-6 py-2 text-sm sm:text-base bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full hover:shadow-lg hover:scale-105 transition font-medium"
-						>
-							Sign Up
-						</Link>
+						{user ? (
+							<Link
+								href="/dashboard"
+								className="px-4 sm:px-6 py-2 text-sm sm:text-base bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full hover:shadow-lg hover:scale-105 transition font-medium"
+							>
+								Go to Dashboard
+							</Link>
+						) : (
+							<>
+								<Link
+									href="/login"
+									className="px-4 sm:px-6 py-2 text-sm sm:text-base text-indigo-600 hover:bg-indigo-50 rounded-full transition font-medium"
+								>
+									Login
+								</Link>
+								<Link
+									href="/register"
+									className="px-4 sm:px-6 py-2 text-sm sm:text-base bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full hover:shadow-lg hover:scale-105 transition font-medium"
+								>
+									Sign Up
+								</Link>
+							</>
+						)}
 					</div>
 				</div>
 			</nav>
@@ -41,15 +57,24 @@ export default function Home() {
 							AI-powered video calling and real-time sign language recognition.
 						</p>
 						<div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center animate-slide-up animate-delay-200 px-4">
-							<Link
-								href="/register"
-								className="px-6 sm:px-8 py-3 sm:py-4 bg-white text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-indigo-50 transition shadow-xl hover:scale-105 active:scale-95"
-							>
-								Get Started Free
-							</Link>
+							{user ? (
+								<Link
+									href="/dashboard"
+									className="px-6 sm:px-8 py-3 sm:py-4 bg-white text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-indigo-50 transition shadow-xl hover:scale-105 active:scale-95"
+								>
+									Go to Dashboard
+								</Link>
+							) : (
+								<Link
+									href="/register"
+									className="px-6 sm:px-8 py-3 sm:py-4 bg-white text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-indigo-50 transition shadow-xl hover:scale-105 active:scale-95"
+								>
+									Get Started Free
+								</Link>
+							)}
 							<Link
 								href="#features"
-								className="px-6 sm:px-8 py-3 sm:py-4 glass text-white rounded-full text-base sm:text-lg font-bold hover:bg-white/20 transition shadow-xl hover:scale-105 active:scale-95"
+								className="px-6 sm:px-8 py-3 sm:py-4 glass text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-white/20 transition shadow-xl hover:scale-105 active:scale-95"
 							>
 								Learn More
 							</Link>
@@ -131,12 +156,21 @@ export default function Home() {
 							Join VietSign Connect today and experience the future of deaf
 							communication. It&apos;s free, secure, and easy to use.
 						</p>
-						<Link
-							href="/register"
-							className="inline-block px-8 sm:px-10 py-3 sm:py-4 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full text-base sm:text-lg font-bold hover:shadow-lg hover:scale-105 transition"
-						>
-							Create Free Account
-						</Link>
+						{user ? (
+							<Link
+								href="/dashboard"
+								className="inline-block px-8 sm:px-10 py-3 sm:py-4 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full text-base sm:text-lg font-bold hover:shadow-lg hover:scale-105 transition"
+							>
+								Go to Dashboard
+							</Link>
+						) : (
+							<Link
+								href="/register"
+								className="inline-block px-8 sm:px-10 py-3 sm:py-4 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full text-base sm:text-lg font-bold hover:shadow-lg hover:scale-105 transition"
+							>
+								Create Free Account
+							</Link>
+						)}
 					</div>
 				</div>
 			</div>
