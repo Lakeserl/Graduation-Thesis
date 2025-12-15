@@ -1,6 +1,6 @@
-import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { FriendshipRepository } from '@/lib/repositories';
+import { NextResponse } from 'next/server';
 
 export async function POST(request: Request) {
 	try {
@@ -25,19 +25,20 @@ export async function POST(request: Request) {
 		}
 
 		// Make sure the current user is the receiver
-		if (friendRequest.receiverId !== session.userId) {
-			return NextResponse.json(
-				{ error: 'Unauthorized' },
-				{ status: 403 }
-			);
+		// or sender of the friend request
+		if (
+			friendRequest.receiverId !== session.userId &&
+			friendRequest.senderId !== session.userId
+		) {
+			return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
 		}
 
 		// Delete the friend request
 		await FriendshipRepository.rejectFriendRequest(requestId);
 
-		return NextResponse.json({ 
+		return NextResponse.json({
 			success: true,
-			message: 'Friend request rejected'
+			message: 'Friend request rejected',
 		});
 	} catch (error) {
 		console.error('Reject friend request error:', error);

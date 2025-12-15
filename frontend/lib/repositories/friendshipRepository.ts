@@ -136,9 +136,7 @@ export class FriendshipRepository {
 
 		const hasMore = friendRequests.length > limit;
 		const requests = hasMore ? friendRequests.slice(0, limit) : friendRequests;
-		const nextCursor = hasMore
-			? requests[requests.length - 1].createdAt
-			: null;
+		const nextCursor = hasMore ? requests[requests.length - 1].createdAt : null;
 
 		return {
 			requests,

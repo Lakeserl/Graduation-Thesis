@@ -30,9 +30,8 @@ export async function POST(request: Request) {
 		}
 
 		// Update the friendship status to ACCEPTED
-		const updatedFriendship = await FriendshipRepository.acceptFriendRequest(
-			requestId
-		);
+		const updatedFriendship =
+			await FriendshipRepository.acceptFriendRequest(requestId);
 
 		return NextResponse.json({
 			success: true,

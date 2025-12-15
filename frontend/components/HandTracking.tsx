@@ -27,12 +27,10 @@ export default function HandTracking({
 				if (!videoRef.current || !canvasRef.current) return;
 
 				const { Camera } = await import('@mediapipe/camera_utils');
-				const { Hands: HandsClass, HAND_CONNECTIONS } = await import(
-					'@mediapipe/hands'
-				);
-				const { drawConnectors, drawLandmarks } = await import(
-					'@mediapipe/drawing_utils'
-				);
+				const { Hands: HandsClass, HAND_CONNECTIONS } =
+					await import('@mediapipe/hands');
+				const { drawConnectors, drawLandmarks } =
+					await import('@mediapipe/drawing_utils');
 
 				const onResults = (results: Results) => {
 					if (!canvasRef.current) return;

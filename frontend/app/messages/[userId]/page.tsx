@@ -24,6 +24,8 @@ interface Friend {
 	fullName?: string;
 	avatar?: string;
 	isOnline: boolean;
+	bio?: string;
+	dob?: string;
 	friendshipStatus?: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'BLOCKED' | 'NONE';
 	friendshipId?: string;
 	isSender?: boolean;
@@ -46,6 +48,7 @@ export default function MessagesPage() {
 	const [inCall, setInCall] = useState(false);
 	const [signLanguageText, setSignLanguageText] = useState('');
 	const [sendingRequest, setSendingRequest] = useState(false);
+	const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
 
 	const messagesEndRef = useRef<HTMLDivElement>(null);
 	const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -114,6 +117,8 @@ export default function MessagesPage() {
 			});
 			if (res.ok) {
 				await loadFriend();
+				// Notify ChatSidebar to refresh friends list
+				window.dispatchEvent(new Event('friendRequestAccepted'));
 			}
 		} catch (error) {
 			console.error('Failed to accept friend request:', error);
@@ -144,7 +149,7 @@ export default function MessagesPage() {
 	const blockUser = async () => {
 		if (!friend?.id) return;
 		if (!confirm('Are you sure you want to block this user?')) return;
-		
+
 		setSendingRequest(true);
 		try {
 			const res = await fetch('/api/friends/block', {
@@ -341,26 +346,27 @@ export default function MessagesPage() {
 									<span className="text-xs text-gray-500">
 										{friend.isOnline ? 'Active now' : 'Offline'}
 									</span>
-								{friend.friendshipStatus === 'PENDING' && friend.isSender && (
-								<div className="flex items-center gap-2">
-									<span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">
-										Request Sent
-									</span>
-									<button
-										onClick={cancelFriendRequest}
-										disabled={sendingRequest}
-										className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full hover:bg-red-200 transition disabled:opacity-50"
-										title="Cancel friend request"
-									>
-										Cancel
-									</button>
-								</div>
-								)}
-								{friend.friendshipStatus === 'PENDING' && friend.isReceiver && (
-									<span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
-										Pending Request
-										</span>
+									{friend.friendshipStatus === 'PENDING' && friend.isSender && (
+										<div className="flex items-center gap-2">
+											<span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">
+												Request Sent
+											</span>
+											<button
+												onClick={cancelFriendRequest}
+												disabled={sendingRequest}
+												className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full hover:bg-red-200 transition disabled:opacity-50"
+												title="Cancel friend request"
+											>
+												Cancel
+											</button>
+										</div>
 									)}
+									{friend.friendshipStatus === 'PENDING' &&
+										friend.isReceiver && (
+											<span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+												Pending Request
+											</span>
+										)}
 								</div>
 							</div>
 						</>
@@ -382,7 +388,7 @@ export default function MessagesPage() {
 							{sendingRequest ? 'Sending...' : 'Add Friend'}
 						</button>
 					)}
-					
+
 					{friend?.friendshipStatus === 'PENDING' && friend.isReceiver && (
 						<div className="flex items-center gap-2">
 							<button
@@ -409,7 +415,28 @@ export default function MessagesPage() {
 							</button>
 						</div>
 					)}
-					
+
+					<button
+						onClick={() => setIsInfoModalOpen(true)}
+						className="p-2 rounded-full transition shadow-sm bg-gray-100 text-gray-600 hover:bg-gray-200"
+						title="View Profile"
+					>
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							className="h-6 w-6"
+							fill="none"
+							viewBox="0 0 24 24"
+							stroke="currentColor"
+						>
+							<path
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								strokeWidth={2}
+								d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+							/>
+						</svg>
+					</button>
+
 					<button
 						onClick={() => setInCall(!inCall)}
 						disabled={friend?.friendshipStatus !== 'ACCEPTED'}
@@ -458,7 +485,9 @@ export default function MessagesPage() {
 			{/* Main Content Area (Chat + Video) */}
 			<div className="flex-1 flex overflow-hidden relative">
 				{/* Messages Section */}
-				<div className={`flex-1 flex flex-col ${inCall ? 'hidden lg:flex' : ''}`}>
+				<div
+					className={`flex-1 flex flex-col ${inCall ? 'hidden lg:flex' : ''}`}
+				>
 					{/* Messages List */}
 					<div
 						ref={messagesContainerRef}
@@ -491,9 +520,7 @@ export default function MessagesPage() {
 								{messages.length === 0 ? (
 									<div className="text-center py-12">
 										<div className="text-4xl mb-3">👋</div>
-										<p className="text-gray-500">
-											No messages yet. Say hello!
-										</p>
+										<p className="text-gray-500">No messages yet. Say hello!</p>
 									</div>
 								) : (
 									messages.map((message) => (
@@ -522,10 +549,10 @@ export default function MessagesPage() {
 															: 'text-gray-400'
 													}`}
 												>
-													{new Date(message.createdAt).toLocaleTimeString(
-														[],
-														{ hour: '2-digit', minute: '2-digit' }
-													)}
+													{new Date(message.createdAt).toLocaleTimeString([], {
+														hour: '2-digit',
+														minute: '2-digit',
+													})}
 												</div>
 											</div>
 										</div>
@@ -630,6 +657,187 @@ export default function MessagesPage() {
 					</div>
 				)}
 			</div>
+
+			{/* User Info Modal */}
+			{isInfoModalOpen && friend && (
+				<div
+					className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in"
+					onClick={() => setIsInfoModalOpen(false)}
+				>
+					<div
+						className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-scale-in"
+						onClick={(e) => e.stopPropagation()}
+					>
+						{/* Modal Header */}
+						<div className="bg-gradient-to-r from-indigo-500 to-purple-600 p-6 text-white relative">
+							<button
+								onClick={() => setIsInfoModalOpen(false)}
+								className="absolute top-4 right-4 p-2 hover:bg-white/20 rounded-full transition"
+							>
+								<svg
+									xmlns="http://www.w3.org/2000/svg"
+									className="h-5 w-5"
+									fill="none"
+									viewBox="0 0 24 24"
+									stroke="currentColor"
+								>
+									<path
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										strokeWidth={2}
+										d="M6 18L18 6M6 6l12 12"
+									/>
+								</svg>
+							</button>
+							<div className="flex flex-col items-center">
+								<div className="w-24 h-24 bg-white rounded-full flex items-center justify-center text-indigo-600 font-bold text-3xl shadow-lg mb-3">
+									{friend.avatar ? (
+										<img
+											src={friend.avatar}
+											alt={friend.username}
+											className="w-full h-full rounded-full object-cover"
+										/>
+									) : (
+										friend.username[0].toUpperCase()
+									)}
+								</div>
+								<h2 className="text-2xl font-bold">
+									{friend.fullName || friend.username}
+								</h2>
+								<p className="text-indigo-100 text-sm">@{friend.username}</p>
+							</div>
+						</div>
+
+						{/* Modal Body */}
+						<div className="p-6 space-y-4">
+							{/* Bio Section */}
+							<div>
+								<h3 className="text-sm font-semibold text-gray-500 uppercase mb-2 flex items-center gap-2">
+									<svg
+										xmlns="http://www.w3.org/2000/svg"
+										className="h-4 w-4"
+										fill="none"
+										viewBox="0 0 24 24"
+										stroke="currentColor"
+									>
+										<path
+											strokeLinecap="round"
+											strokeLinejoin="round"
+											strokeWidth={2}
+											d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+										/>
+									</svg>
+									Bio
+								</h3>
+								<p className="text-gray-700 bg-gray-50 p-3 rounded-lg">
+									{friend.bio || 'No bio available'}
+								</p>
+							</div>
+
+							{/* Date of Birth */}
+							{friend.dob && (
+								<div>
+									<h3 className="text-sm font-semibold text-gray-500 uppercase mb-2 flex items-center gap-2">
+										<svg
+											xmlns="http://www.w3.org/2000/svg"
+											className="h-4 w-4"
+											fill="none"
+											viewBox="0 0 24 24"
+											stroke="currentColor"
+										>
+											<path
+												strokeLinecap="round"
+												strokeLinejoin="round"
+												strokeWidth={2}
+												d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+											/>
+										</svg>
+										Date of Birth
+									</h3>
+									<p className="text-gray-700 bg-gray-50 p-3 rounded-lg">
+										{new Date(friend.dob).toLocaleDateString('en-US', {
+											year: 'numeric',
+											month: 'long',
+											day: 'numeric',
+										})}
+									</p>
+								</div>
+							)}
+
+							{/* Status Badge */}
+							<div>
+								<h3 className="text-sm font-semibold text-gray-500 uppercase mb-2 flex items-center gap-2">
+									<svg
+										xmlns="http://www.w3.org/2000/svg"
+										className="h-4 w-4"
+										fill="none"
+										viewBox="0 0 24 24"
+										stroke="currentColor"
+									>
+										<path
+											strokeLinecap="round"
+											strokeLinejoin="round"
+											strokeWidth={2}
+											d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+										/>
+									</svg>
+									Status
+								</h3>
+								<div className="flex items-center gap-2">
+									<div
+										className={`w-3 h-3 rounded-full ${
+											friend.isOnline ? 'bg-green-500' : 'bg-gray-400'
+										}`}
+									></div>
+									<span className="text-gray-700">
+										{friend.isOnline ? 'Active now' : 'Offline'}
+									</span>
+								</div>
+							</div>
+
+							{/* Friendship Status */}
+							<div>
+								<h3 className="text-sm font-semibold text-gray-500 uppercase mb-2 flex items-center gap-2">
+									<svg
+										xmlns="http://www.w3.org/2000/svg"
+										className="h-4 w-4"
+										fill="none"
+										viewBox="0 0 24 24"
+										stroke="currentColor"
+									>
+										<path
+											strokeLinecap="round"
+											strokeLinejoin="round"
+											strokeWidth={2}
+											d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
+										/>
+									</svg>
+									Friendship
+								</h3>
+								<span
+									className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${
+										friend.friendshipStatus === 'ACCEPTED'
+											? 'bg-green-100 text-green-700'
+											: friend.friendshipStatus === 'PENDING'
+												? 'bg-yellow-100 text-yellow-700'
+												: friend.friendshipStatus === 'BLOCKED'
+													? 'bg-red-100 text-red-700'
+													: 'bg-gray-100 text-gray-700'
+									}`}
+								>
+									{friend.friendshipStatus === 'ACCEPTED'
+										? 'Friends'
+										: friend.friendshipStatus === 'PENDING'
+											? 'Request Pending'
+											: friend.friendshipStatus === 'BLOCKED'
+												? 'Blocked'
+												: 'Not Friends'}
+								</span>
+							</div>
+						</div>
+					</div>
+				</div>
+			)}
 		</div>
 	);
 }

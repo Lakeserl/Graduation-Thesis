@@ -1,9 +1,10 @@
 'use client';
 
 import { useAuth } from '@/lib/auth-context';
+import { PROTECTED_ROUTES } from '@/lib/constants';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 
 export default function ProfilePage() {
 	const { user, loading, logout, updateUser } = useAuth();
@@ -62,20 +63,32 @@ export default function ProfilePage() {
 	return (
 		<div className="min-h-screen bg-gray-100">
 			{/* Header */}
-			<header className="bg-white shadow-sm">
+			<header className="glass sticky top-0 z-50 shadow-sm shrink-0">
 				<div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between">
-					<Link
-						href="/messages"
-						className="text-xl sm:text-2xl font-bold text-indigo-600"
-					>
-						VietSign Connect
+					<Link href={PROTECTED_ROUTES.MESSAGES}>
+						<h1 className="text-lg sm:text-xl lg:text-2xl font-bold bg-clip-text text-transparent bg-linear-to-r from-indigo-600 to-purple-600 cursor-pointer">
+							VietSign Connect
+						</h1>
 					</Link>
-					<button
-						onClick={logout}
-						className="px-3 sm:px-4 py-2 text-sm sm:text-base text-red-600 hover:bg-red-50 rounded-lg transition"
-					>
-						Logout
-					</button>
+					<div className="flex items-center gap-2 sm:gap-4">
+						<Link
+							href={PROTECTED_ROUTES.PROFILE}
+							className="flex items-center gap-2 sm:gap-3 hover:bg-white/50 px-2 sm:px-4 py-2 rounded-full transition group"
+						>
+							<div className="w-8 h-8 sm:w-10 sm:h-10 bg-linear-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-md group-hover:scale-110 transition text-sm sm:text-base">
+								{user.username[0].toUpperCase()}
+							</div>
+							<span className="hidden sm:inline font-medium text-gray-700 group-hover:text-indigo-600 transition">
+								{user.username}
+							</span>
+						</Link>
+						<button
+							onClick={logout}
+							className="px-3 sm:px-4 py-2 text-sm sm:text-base text-red-600 hover:bg-red-50 rounded-full transition font-medium"
+						>
+							Logout
+						</button>
+					</div>
 				</div>
 			</header>
 

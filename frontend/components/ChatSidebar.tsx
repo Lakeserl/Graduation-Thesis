@@ -57,6 +57,24 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 	useEffect(() => {
 		loadFriends();
 		loadFriendRequests();
+
+		// Listen for friend request acceptance from other components
+		const handleFriendRequestAccepted = () => {
+			loadFriends();
+			loadFriendRequests();
+		};
+
+		window.addEventListener(
+			'friendRequestAccepted',
+			handleFriendRequestAccepted
+		);
+
+		return () => {
+			window.removeEventListener(
+				'friendRequestAccepted',
+				handleFriendRequestAccepted
+			);
+		};
 	}, []);
 
 	// Clear blocked users when modal closes
@@ -64,7 +82,16 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 		if (!isRequestsModalOpen) {
 			setBlockedUsers(new Set());
 		}
-	}, [isRequestsModalOpen]);
+		// Prevent body scroll when modal is open
+		if (isRequestsModalOpen || isSearchModalOpen) {
+			document.body.style.overflow = 'hidden';
+		} else {
+			document.body.style.overflow = 'unset';
+		}
+		return () => {
+			document.body.style.overflow = 'unset';
+		};
+	}, [isRequestsModalOpen, isSearchModalOpen]);
 
 	const loadFriendRequests = async (reset = true) => {
 		if (reset) {
@@ -89,13 +116,15 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 
 	const loadMoreFriendRequests = async () => {
 		if (!requestsCursor || loadingMoreRequests) return;
-		
+
 		setLoadingMoreRequests(true);
 		try {
-			const res = await fetch(`/api/friends/requests?limit=20&cursor=${requestsCursor}`);
+			const res = await fetch(
+				`/api/friends/requests?limit=20&cursor=${requestsCursor}`
+			);
 			if (res.ok) {
 				const data = await res.json();
-				setFriendRequests(prev => [...prev, ...(data.requests || [])]);
+				setFriendRequests((prev) => [...prev, ...(data.requests || [])]);
 				setHasMoreRequests(data.hasMore || false);
 				setRequestsCursor(data.nextCursor || null);
 			}
@@ -139,7 +168,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 
 	const blockUser = async (userId: string) => {
 		if (!confirm('Are you sure you want to block this user?')) return;
-		
+
 		try {
 			const res = await fetch('/api/friends/block', {
 				method: 'POST',
@@ -148,7 +177,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 			});
 			if (res.ok) {
 				await loadFriendRequests();
-				setBlockedUsers(prev => new Set(prev).add(userId));
+				setBlockedUsers((prev) => new Set(prev).add(userId));
 			}
 		} catch (error) {
 			console.error('Failed to block user:', error);
@@ -228,56 +257,56 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 						Conversations
 					</h2>
 					<div className="flex items-center gap-2">
-					<button
-						onClick={() => {
-							setIsRequestsModalOpen(true);
-							loadFriendRequests();
-						}}
-						className="p-2 hover:bg-indigo-50 rounded-full text-indigo-600 transition relative"
-						title="Friend requests"
-					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							className="h-6 w-6"
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
+						<button
+							onClick={() => {
+								setIsRequestsModalOpen(true);
+								loadFriendRequests();
+							}}
+							className="p-2 hover:bg-indigo-50 rounded-full text-indigo-600 transition relative"
+							title="Friend requests"
 						>
-							<path
-								strokeLinecap="round"
-								strokeLinejoin="round"
-								strokeWidth={2}
-								d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-							/>
-						</svg>
-						{friendRequests.length > 0 && (
-							<span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center animate-pulse">
-								{friendRequests.length}
-							</span>
-						)}
-					</button>
-					<button
-						onClick={() => setIsSearchModalOpen(true)}
-						className="p-2 hover:bg-indigo-50 rounded-full text-indigo-600 transition"
-						title="Find new friends"
-					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							className="h-6 w-6"
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								className="h-6 w-6"
+								fill="none"
+								viewBox="0 0 24 24"
+								stroke="currentColor"
+							>
+								<path
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									strokeWidth={2}
+									d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+								/>
+							</svg>
+							{friendRequests.length > 0 && (
+								<span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center animate-pulse">
+									{friendRequests.length}
+								</span>
+							)}
+						</button>
+						<button
+							onClick={() => setIsSearchModalOpen(true)}
+							className="p-2 hover:bg-indigo-50 rounded-full text-indigo-600 transition"
+							title="Find new friends"
 						>
-							<path
-								strokeLinecap="round"
-								strokeLinejoin="round"
-								strokeWidth={2}
-								d="M12 4v16m8-8H4"
-							/>
-						</svg>
-					</button>
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								className="h-6 w-6"
+								fill="none"
+								viewBox="0 0 24 24"
+								stroke="currentColor"
+							>
+								<path
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									strokeWidth={2}
+									d="M12 4v16m8-8H4"
+								/>
+							</svg>
+						</button>
+					</div>
 				</div>
-			</div>
 
 				{/* Search Input */}
 				<div className="relative mb-4 sm:mb-6">
@@ -331,7 +360,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 								href={`/messages/${friend.id}`}
 								className={`flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl sm:rounded-2xl transition duration-200 group animate-fade-in ${
 									selectedUserId === friend.id
-										? 'bg-indigo-100 ring-2 ring-indigo-500'
+										? 'bg-indigo-100 border-l-4 border-indigo-500'
 										: 'hover:bg-indigo-50'
 								}`}
 								style={{ animationDelay: `${index * 50}ms` }}
@@ -371,7 +400,10 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 
 			{/* Friend Requests Modal */}
 			{isRequestsModalOpen && (
-				<div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
+				<div
+					className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in"
+					onClick={() => setIsRequestsModalOpen(false)}
+				>
 					<div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-scale-in max-h-[80vh] flex flex-col">
 						<div className="p-4 border-b flex items-center justify-between shrink-0">
 							<h3 className="text-lg font-bold text-gray-800">
@@ -403,7 +435,10 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 							</button>
 						</div>
 
-						<div className="flex-1 overflow-y-auto p-4" style={{ minHeight: '300px' }}>
+						<div
+							className="flex-1 overflow-y-auto p-4"
+							style={{ minHeight: '300px' }}
+						>
 							{loadingRequests ? (
 								<div className="text-center py-8 text-gray-500">
 									<div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-indigo-500 mx-auto"></div>
@@ -439,7 +474,8 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 													</div>
 													<div className="flex-1 min-w-0">
 														<h4 className="font-semibold text-gray-900 truncate">
-															{request.sender.fullName || request.sender.username}
+															{request.sender.fullName ||
+																request.sender.username}
 														</h4>
 														<p className="text-xs text-gray-500">
 															@{request.sender.username}
@@ -511,7 +547,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 											)}
 										</div>
 									))}
-									
+
 									{/* Load More Button */}
 									{hasMoreRequests && (
 										<div className="pt-2">
@@ -540,8 +576,14 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 
 			{/* Global Search Modal */}
 			{isSearchModalOpen && (
-				<div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
-					<div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-scale-in">
+				<div
+					className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in"
+					onClick={() => setIsSearchModalOpen(false)}
+				>
+					<div
+						className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-scale-in"
+						onClick={(e) => e.stopPropagation()}
+					>
 						<div className="p-4 border-b flex items-center justify-between">
 							<h3 className="text-lg font-bold text-gray-800">Find People</h3>
 							<button
