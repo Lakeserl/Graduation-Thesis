@@ -226,6 +226,62 @@ export class FriendshipRepository {
 	}
 
 	/**
+	 * Unblock a user - only the blocker can unblock
+	 */
+	static async unblockUser(userId: string, friendshipId: string) {
+		// Find the blocked relationship
+		const friendship = await prisma.friendship.findUnique({
+			where: { id: friendshipId },
+		});
+
+		if (!friendship) {
+			throw new Error('Blocked relationship not found');
+		}
+
+		if (friendship.status !== FriendshipStatus.BLOCKED) {
+			throw new Error('This is not a blocked relationship');
+		}
+
+		// Only the blocker (senderId) can unblock
+		if (friendship.senderId !== userId) {
+			throw new Error('Only the blocker can unblock this user');
+		}
+
+		// Delete the blocked relationship
+		return await prisma.friendship.delete({
+			where: { id: friendshipId },
+		});
+	}
+
+	/**
+	 * Remove a friend - either party can remove the friendship
+	 */
+	static async removeFriend(userId: string, friendshipId: string) {
+		// Find the friendship
+		const friendship = await prisma.friendship.findUnique({
+			where: { id: friendshipId },
+		});
+
+		if (!friendship) {
+			throw new Error('Friendship not found');
+		}
+
+		if (friendship.status !== FriendshipStatus.ACCEPTED) {
+			throw new Error('This is not an accepted friendship');
+		}
+
+		// Make sure the user is part of this friendship
+		if (friendship.senderId !== userId && friendship.receiverId !== userId) {
+			throw new Error('You are not part of this friendship');
+		}
+
+		// Delete the friendship
+		return await prisma.friendship.delete({
+			where: { id: friendshipId },
+		});
+	}
+
+	/**
 	 * Delete all friendships between two users
 	 */
 	static async deleteAllBetweenUsers(userId1: string, userId2: string) {

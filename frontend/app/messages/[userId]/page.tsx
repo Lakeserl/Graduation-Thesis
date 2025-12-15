@@ -180,20 +180,25 @@ export default function MessagesPage() {
 
 		setSendingRequest(true);
 		try {
-			const res = await fetch('/api/friends/reject', {
+			const res = await fetch('/api/friends/remove', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ requestId: friend.friendshipId }),
+				body: JSON.stringify({ friendshipId: friend.friendshipId }),
 			});
 			if (res.ok) {
+				const data = await res.json();
 				await loadFriend();
 				setIsInfoModalOpen(false);
 				setConfirmModal({ isOpen: false, type: null });
 				// Notify ChatSidebar to refresh friends list
 				window.dispatchEvent(new Event('friendRequestAccepted'));
+			} else {
+				const error = await res.json();
+				alert(error.error || 'Failed to remove friend');
 			}
 		} catch (error) {
 			console.error('Failed to remove friend:', error);
+			alert('Failed to remove friend. Please try again.');
 		} finally {
 			setSendingRequest(false);
 		}
@@ -204,20 +209,25 @@ export default function MessagesPage() {
 
 		setSendingRequest(true);
 		try {
-			const res = await fetch('/api/friends/reject', {
+			const res = await fetch('/api/friends/unblock', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ requestId: friend.friendshipId }),
+				body: JSON.stringify({ friendshipId: friend.friendshipId }),
 			});
 			if (res.ok) {
+				const data = await res.json();
 				await loadFriend();
 				setIsInfoModalOpen(false);
 				setConfirmModal({ isOpen: false, type: null });
 				// Notify ChatSidebar to refresh friends list
 				window.dispatchEvent(new Event('friendRequestAccepted'));
+			} else {
+				const error = await res.json();
+				alert(error.error || 'Failed to unblock user');
 			}
 		} catch (error) {
 			console.error('Failed to unblock user:', error);
+			alert('Failed to unblock user. Please try again.');
 		} finally {
 			setSendingRequest(false);
 		}
@@ -919,63 +929,87 @@ export default function MessagesPage() {
 										Remove Friend
 									</button>
 								)}
-								
-							{/* Block/Unblock User - Always visible */}
-							{friend.friendshipStatus === 'BLOCKED' ? (
-								<button
-									onClick={() =>
-										setConfirmModal({ isOpen: true, type: 'unblock' })
-									}
-									disabled={sendingRequest}
-									className="w-full px-4 py-2.5 bg-green-100 text-green-700 rounded-lg font-medium hover:bg-green-200 transition disabled:opacity-50 flex items-center justify-center gap-2"
-								>
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										className="h-5 w-5"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
+
+								{/* Block/Unblock User - Conditional based on who blocked */}
+								{friend.friendshipStatus === 'BLOCKED' ? (
+									// If current user is the sender (blocker), they can unblock
+									friend.isSender ? (
+										<button
+											onClick={() =>
+												setConfirmModal({ isOpen: true, type: 'unblock' })
+											}
+											disabled={sendingRequest}
+											className="w-full px-4 py-2.5 bg-green-100 text-green-700 rounded-lg font-medium hover:bg-green-200 transition disabled:opacity-50 flex items-center justify-center gap-2"
+										>
+											<svg
+												xmlns="http://www.w3.org/2000/svg"
+												className="h-5 w-5"
+												fill="none"
+												viewBox="0 0 24 24"
+												stroke="currentColor"
+											>
+												<path
+													strokeLinecap="round"
+													strokeLinejoin="round"
+													strokeWidth={2}
+													d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+												/>
+											</svg>
+											Unblock User
+										</button>
+									) : (
+										// If current user is the receiver (blocked), show message
+										<div className="w-full px-4 py-2.5 bg-red-50 text-red-700 rounded-lg font-medium flex items-center justify-center gap-2 border border-red-200">
+											<svg
+												xmlns="http://www.w3.org/2000/svg"
+												className="h-5 w-5"
+												fill="none"
+												viewBox="0 0 24 24"
+												stroke="currentColor"
+											>
+												<path
+													strokeLinecap="round"
+													strokeLinejoin="round"
+													strokeWidth={2}
+													d="M18.364 5.636l-12.728 12.728m0-12.728l12.728 12.728M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+												/>
+											</svg>
+											You are blocked by this user
+										</div>
+									)
+								) : (
+									// Not blocked, show block button
+									<button
+										onClick={() =>
+											setConfirmModal({ isOpen: true, type: 'block' })
+										}
+										disabled={sendingRequest}
+										className="w-full px-4 py-2.5 bg-red-100 text-red-600 rounded-lg font-medium hover:bg-red-200 transition disabled:opacity-50 flex items-center justify-center gap-2"
 									>
-										<path
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											strokeWidth={2}
-											d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"
-										/>
-									</svg>
-									Unblock User
-								</button>
-							) : (
-								<button
-									onClick={() =>
-										setConfirmModal({ isOpen: true, type: 'block' })
-									}
-									disabled={sendingRequest}
-									className="w-full px-4 py-2.5 bg-red-100 text-red-600 rounded-lg font-medium hover:bg-red-200 transition disabled:opacity-50 flex items-center justify-center gap-2"
-								>
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										className="h-5 w-5"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-									>
-										<path
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											strokeWidth={2}
-											d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-										/>
-									</svg>
-									Block User
-								</button>
-							)}
+										<svg
+											xmlns="http://www.w3.org/2000/svg"
+											className="h-5 w-5"
+											fill="none"
+											viewBox="0 0 24 24"
+											stroke="currentColor"
+										>
+											<path
+												strokeLinecap="round"
+												strokeLinejoin="round"
+												strokeWidth={2}
+												d="M18.364 5.636l-12.728 12.728m0-12.728l12.728 12.728M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+											/>
+										</svg>
+										Block User
+									</button>
+								)}
 							</div>
 						</div>
 					</div>
 				</div>
 			)}
 
+			{/* Confirmation Modal */}
 			{/* Confirmation Modal */}
 			<ConfirmationModal
 				isOpen={confirmModal.isOpen}
@@ -993,30 +1027,30 @@ export default function MessagesPage() {
 					confirmModal.type === 'remove'
 						? 'Remove Friend'
 						: confirmModal.type === 'unblock'
-						? 'Unblock User'
-						: 'Block User'
+							? 'Unblock User'
+							: 'Block User'
 				}
 				message={
 					confirmModal.type === 'remove'
 						? `Are you sure you want to remove ${friend?.fullName || friend?.username} from your friends list? You can always send a new friend request later.`
 						: confirmModal.type === 'unblock'
-						? `Are you sure you want to unblock ${friend?.fullName || friend?.username}? They will be able to send you friend requests and messages again.`
-						: `Are you sure you want to block ${friend?.fullName || friend?.username}? They won't be able to send you messages or friend requests.`
+							? `Are you sure you want to unblock ${friend?.fullName || friend?.username}? They will be able to send you friend requests and messages again.`
+							: `Are you sure you want to block ${friend?.fullName || friend?.username}? They won't be able to send you messages or friend requests.`
 				}
 				confirmText={
 					confirmModal.type === 'remove'
 						? 'Remove'
 						: confirmModal.type === 'unblock'
-						? 'Unblock'
-						: 'Block'
+							? 'Unblock'
+							: 'Block'
 				}
 				cancelText="Cancel"
 				confirmButtonClass={
 					confirmModal.type === 'remove'
 						? 'bg-yellow-600 text-white hover:bg-yellow-700'
 						: confirmModal.type === 'unblock'
-						? 'bg-green-600 text-white hover:bg-green-700'
-						: 'bg-red-600 text-white hover:bg-red-700'
+							? 'bg-green-600 text-white hover:bg-green-700'
+							: 'bg-red-600 text-white hover:bg-red-700'
 				}
 				isLoading={sendingRequest}
 			/>
