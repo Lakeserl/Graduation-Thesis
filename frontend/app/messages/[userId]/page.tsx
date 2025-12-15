@@ -3,7 +3,6 @@
 import { useAuth } from '@/lib/auth-context';
 import { useRouter, useParams } from 'next/navigation';
 import { useEffect, useState, useRef, useCallback } from 'react';
-import Link from 'next/link';
 import HandTracking from '@/components/HandTracking';
 import { useWebSocket } from '@/hooks/useWebSocket';
 
@@ -23,6 +22,7 @@ interface Friend {
 	id: string;
 	username: string;
 	fullName?: string;
+	avatar?: string;
 	isOnline: boolean;
 	friendshipStatus?: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'BLOCKED' | 'NONE';
 }
@@ -218,8 +218,8 @@ export default function MessagesPage() {
 
 	if (loading) {
 		return (
-			<div className="min-h-screen flex items-center justify-center">
-				<div className="text-xl">Loading...</div>
+			<div className="h-full flex items-center justify-center">
+				<div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-indigo-500"></div>
 			</div>
 		);
 	}
@@ -229,77 +229,118 @@ export default function MessagesPage() {
 	}
 
 	return (
-		<div className="min-h-screen bg-gray-100 flex flex-col">
-			{/* Header */}
-			<header className="bg-white shadow-sm">
-				<div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
-					<Link
-						href="/dashboard"
-						className="text-2xl font-bold text-indigo-600"
-					>
-						VietSign Connect
-					</Link>
-					<div className="flex items-center gap-4">
-						{friend && (
-							<div className="flex items-center gap-2">
-								<div className="w-8 h-8 bg-indigo-600 rounded-full flex items-center justify-center text-white font-semibold">
-									{friend.username[0].toUpperCase()}
+		<div className="glass rounded-2xl sm:rounded-3xl shadow-xl h-full flex flex-col overflow-hidden animate-slide-up animate-delay-100">
+			{/* Chat Header */}
+			<div className="bg-white/80 backdrop-blur-md border-b p-4 flex items-center justify-between shrink-0 z-10">
+				<div className="flex items-center gap-3">
+					{friend ? (
+						<>
+							<div className="relative">
+								<div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-md">
+									{friend.avatar ? (
+										<img
+											src={friend.avatar}
+											alt={friend.username}
+											className="w-full h-full rounded-full object-cover"
+										/>
+									) : (
+										friend.username[0].toUpperCase()
+									)}
 								</div>
-								<span className="font-medium">
-									{friend.fullName || friend.username}
-								</span>
 								{friend.isOnline && (
-									<span className="w-2 h-2 bg-green-500 rounded-full"></span>
-								)}
-								{friend.friendshipStatus === 'NONE' && (
-									<button
-										onClick={sendFriendRequest}
-										disabled={sendingRequest}
-										className="ml-2 px-3 py-1 text-sm bg-indigo-100 text-indigo-600 rounded-full hover:bg-indigo-200 transition disabled:opacity-50"
-									>
-										{sendingRequest ? 'Sending...' : 'Add Friend'}
-									</button>
-								)}
-								{friend.friendshipStatus === 'PENDING' && (
-									<span className="ml-2 px-3 py-1 text-sm bg-gray-100 text-gray-600 rounded-full">
-										Request Sent
-									</span>
+									<div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full shadow-sm"></div>
 								)}
 							</div>
-						)}
-						<button
-							onClick={() => setInCall(!inCall)}
-							disabled={friend?.friendshipStatus !== 'ACCEPTED'}
-							className={`px-4 py-2 rounded-lg font-semibold transition ${
-								inCall
-									? 'bg-red-600 text-white hover:bg-red-700'
-									: friend?.friendshipStatus === 'ACCEPTED'
-										? 'bg-green-600 text-white hover:bg-green-700'
-										: 'bg-gray-300 text-gray-500 cursor-not-allowed'
-							}`}
-							title={
-								friend?.friendshipStatus !== 'ACCEPTED'
-									? 'Add friend to start video call'
-									: ''
-							}
-						>
-							{inCall ? 'End Call' : 'Start Video Call'}
-						</button>
-					</div>
+							<div>
+								<h2 className="font-bold text-gray-900 text-base sm:text-lg">
+									{friend.fullName || friend.username}
+								</h2>
+								<div className="flex items-center gap-2">
+									<span className="text-xs text-gray-500">
+										{friend.isOnline ? 'Active now' : 'Offline'}
+									</span>
+									{friend.friendshipStatus === 'PENDING' && (
+										<span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">
+											Request Sent
+										</span>
+									)}
+								</div>
+							</div>
+						</>
+					) : (
+						<div className="animate-pulse flex items-center gap-3">
+							<div className="w-10 h-10 bg-gray-200 rounded-full"></div>
+							<div className="h-4 w-32 bg-gray-200 rounded"></div>
+						</div>
+					)}
 				</div>
-			</header>
 
-			{/* Main Content */}
-			<div className="flex-1 flex overflow-hidden">
+				<div className="flex items-center gap-2">
+					{friend?.friendshipStatus === 'NONE' && (
+						<button
+							onClick={sendFriendRequest}
+							disabled={sendingRequest}
+							className="px-3 py-1.5 text-sm bg-indigo-100 text-indigo-600 rounded-full hover:bg-indigo-200 transition font-medium disabled:opacity-50"
+						>
+							{sendingRequest ? 'Sending...' : 'Add Friend'}
+						</button>
+					)}
+					<button
+						onClick={() => setInCall(!inCall)}
+						disabled={friend?.friendshipStatus !== 'ACCEPTED'}
+						className={`p-2 rounded-full transition shadow-sm ${
+							inCall
+								? 'bg-red-100 text-red-600 hover:bg-red-200'
+								: friend?.friendshipStatus === 'ACCEPTED'
+									? 'bg-indigo-100 text-indigo-600 hover:bg-indigo-200'
+									: 'bg-gray-100 text-gray-400 cursor-not-allowed'
+						}`}
+						title={
+							friend?.friendshipStatus !== 'ACCEPTED'
+								? 'Add friend to start video call'
+								: inCall
+									? 'End Call'
+									: 'Start Video Call'
+						}
+					>
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							className="h-6 w-6"
+							fill="none"
+							viewBox="0 0 24 24"
+							stroke="currentColor"
+						>
+							{inCall ? (
+								<path
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									strokeWidth={2}
+									d="M16 8l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M5 3a2 2 0 00-2 2v1c0 8.284 6.716 15 15 15h1a2 2 0 002-2v-3.28a1 1 0 00-.684-.948l-4.493-1.498a1 1 0 00-1.21.502l-1.13 2.257a11.042 11.042 0 01-5.516-5.517l2.257-1.128a1 1 0 00.502-1.21L9.228 3.683A1 1 0 008.279 3H5z"
+								/>
+							) : (
+								<path
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									strokeWidth={2}
+									d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
+								/>
+							)}
+						</svg>
+					</button>
+				</div>
+			</div>
+
+			{/* Main Content Area (Chat + Video) */}
+			<div className="flex-1 flex overflow-hidden relative">
 				{/* Messages Section */}
-				<div className="flex-1 flex flex-col">
-					{/* Messages Container */}
+				<div className={`flex-1 flex flex-col ${inCall ? 'hidden lg:flex' : ''}`}>
+					{/* Messages List */}
 					<div
 						ref={messagesContainerRef}
-						className="flex-1 overflow-y-auto p-4 space-y-4"
+						className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-white/50"
 					>
 						{loadingMessages ? (
-							<div className="text-center py-8 text-gray-500">
+							<div className="text-center py-8 text-gray-500 animate-pulse">
 								Loading messages...
 							</div>
 						) : (
@@ -308,13 +349,13 @@ export default function MessagesPage() {
 								{hasMore && (
 									<div ref={loadMoreTriggerRef} className="text-center py-2">
 										{loadingMore ? (
-											<div className="text-gray-500">
-												Loading more messages...
+											<div className="text-xs text-gray-500">
+												Loading more...
 											</div>
 										) : (
 											<button
 												onClick={loadMoreMessages}
-												className="text-indigo-600 hover:text-indigo-700 font-medium"
+												className="text-xs text-indigo-600 hover:text-indigo-700 font-medium"
 											>
 												Load older messages
 											</button>
@@ -323,8 +364,11 @@ export default function MessagesPage() {
 								)}
 
 								{messages.length === 0 ? (
-									<div className="text-center py-8 text-gray-500">
-										No messages yet. Start the conversation!
+									<div className="text-center py-12">
+										<div className="text-4xl mb-3">👋</div>
+										<p className="text-gray-500">
+											No messages yet. Say hello!
+										</p>
 									</div>
 								) : (
 									messages.map((message) => (
@@ -334,24 +378,29 @@ export default function MessagesPage() {
 												message.senderId === user.id
 													? 'justify-end'
 													: 'justify-start'
-											}`}
+											} animate-fade-in`}
 										>
 											<div
-												className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${
+												className={`max-w-[85%] lg:max-w-[70%] px-4 py-2.5 rounded-2xl shadow-sm ${
 													message.senderId === user.id
-														? 'bg-indigo-600 text-white'
-														: 'bg-white text-gray-800'
+														? 'bg-indigo-600 text-white rounded-br-none'
+														: 'bg-white text-gray-800 rounded-bl-none'
 												}`}
 											>
-												<div className="text-sm">{message.content}</div>
+												<div className="text-sm sm:text-base">
+													{message.content}
+												</div>
 												<div
-													className={`text-xs mt-1 ${
+													className={`text-[10px] sm:text-xs mt-1 text-right ${
 														message.senderId === user.id
 															? 'text-indigo-200'
-															: 'text-gray-500'
+															: 'text-gray-400'
 													}`}
 												>
-													{new Date(message.createdAt).toLocaleTimeString()}
+													{new Date(message.createdAt).toLocaleTimeString(
+														[],
+														{ hour: '2-digit', minute: '2-digit' }
+													)}
 												</div>
 											</div>
 										</div>
@@ -363,55 +412,95 @@ export default function MessagesPage() {
 					</div>
 
 					{/* Message Input */}
-					<div className="bg-white border-t p-4">
-						<div className="flex gap-2">
+					<div className="bg-white p-3 sm:p-4 border-t shrink-0">
+						<div className="flex gap-2 sm:gap-3">
 							<input
 								type="text"
 								value={newMessage}
 								onChange={(e) => setNewMessage(e.target.value)}
 								onKeyPress={handleKeyPress}
 								placeholder="Type a message..."
-								className="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-black"
+								className="flex-1 px-4 py-3 bg-gray-50 border-none rounded-xl focus:ring-2 focus:ring-indigo-500 transition text-black placeholder-gray-400"
 							/>
 							<button
 								onClick={sendMessage}
-								className="px-6 py-3 bg-indigo-600 text-white rounded-lg font-semibold hover:bg-indigo-700 transition"
+								disabled={!newMessage.trim()}
+								className="px-4 sm:px-6 py-3 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition disabled:opacity-50 disabled:cursor-not-allowed shadow-md"
 							>
-								Send
+								<svg
+									xmlns="http://www.w3.org/2000/svg"
+									className="h-5 w-5 sm:h-6 sm:w-6"
+									fill="none"
+									viewBox="0 0 24 24"
+									stroke="currentColor"
+								>
+									<path
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										strokeWidth={2}
+										d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"
+									/>
+								</svg>
 							</button>
 						</div>
 					</div>
 				</div>
 
-				{/* Video Call Section */}
+				{/* Video Call Section (Overlay or Split) */}
 				{inCall && (
-					<div className="w-full lg:w-1/2 bg-gray-900 p-4 flex flex-col">
-						<div className="flex-1 mb-4">
+					<div className="absolute inset-0 lg:static lg:w-1/2 bg-gray-900 flex flex-col z-20 animate-slide-in-right">
+						<div className="flex-1 relative">
 							<HandTracking
 								enabled={inCall}
 								onLandmarksDetected={handleLandmarksDetected}
 							/>
+							<button
+								onClick={() => setInCall(false)}
+								className="absolute top-4 right-4 p-2 bg-black/50 text-white rounded-full hover:bg-black/70 lg:hidden z-30"
+							>
+								<svg
+									xmlns="http://www.w3.org/2000/svg"
+									className="h-6 w-6"
+									fill="none"
+									viewBox="0 0 24 24"
+									stroke="currentColor"
+								>
+									<path
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										strokeWidth={2}
+										d="M6 18L18 6M6 6l12 12"
+									/>
+								</svg>
+							</button>
 						</div>
 
 						{/* Sign Language Translation */}
-						{signLanguageText && (
-							<div className="bg-white rounded-lg p-4 mt-4">
-								<h3 className="font-bold text-lg mb-2">
-									Sign Language Translation
-								</h3>
-								<p className="text-gray-800">{signLanguageText}</p>
+						<div className="p-4 bg-gray-800 border-t border-gray-700">
+							<h3 className="font-bold text-white text-sm mb-2 flex items-center gap-2">
+								<span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+								AI Translation
+							</h3>
+							<div className="bg-gray-700/50 rounded-lg p-3 min-h-[60px]">
+								<p className="text-gray-200 text-lg">
+									{signLanguageText || (
+										<span className="text-gray-500 italic text-sm">
+											Waiting for sign language input...
+										</span>
+									)}
+								</p>
 							</div>
-						)}
-
-						{/* WebSocket Status */}
-						<div className="mt-2 text-center">
-							<span
-								className={`text-sm ${webSocket.isConnected ? 'text-green-400' : 'text-red-400'}`}
-							>
-								{webSocket.isConnected
-									? '● Connected to AI Backend'
-									: '● Disconnected'}
-							</span>
+							<div className="mt-2 text-center">
+								<span
+									className={`text-xs ${
+										webSocket.isConnected ? 'text-green-400' : 'text-red-400'
+									}`}
+								>
+									{webSocket.isConnected
+										? 'Connected to AI Backend'
+										: 'Disconnected'}
+								</span>
+							</div>
 						</div>
 					</div>
 				)}

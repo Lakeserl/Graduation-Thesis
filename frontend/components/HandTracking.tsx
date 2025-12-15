@@ -1,10 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Hands, Results } from '@mediapipe/hands';
-import { Camera } from '@mediapipe/camera_utils';
-import { drawConnectors, drawLandmarks } from '@mediapipe/drawing_utils';
-import { HAND_CONNECTIONS } from '@mediapipe/hands';
+import type { Hands, Results } from '@mediapipe/hands';
 
 interface HandTrackingProps {
 	onLandmarksDetected?: (landmarks: number[][]) => void;
@@ -18,7 +15,7 @@ export default function HandTracking({
 	const videoRef = useRef<HTMLVideoElement>(null);
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const handsRef = useRef<Hands | null>(null);
-	const cameraRef = useRef<Camera | null>(null);
+	const cameraRef = useRef<any>(null);
 	const [isLoading, setIsLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 
@@ -29,8 +26,65 @@ export default function HandTracking({
 			try {
 				if (!videoRef.current || !canvasRef.current) return;
 
+				const { Camera } = await import('@mediapipe/camera_utils');
+				const { Hands: HandsClass, HAND_CONNECTIONS } = await import(
+					'@mediapipe/hands'
+				);
+				const { drawConnectors, drawLandmarks } = await import(
+					'@mediapipe/drawing_utils'
+				);
+
+				const onResults = (results: Results) => {
+					if (!canvasRef.current) return;
+
+					const canvasCtx = canvasRef.current.getContext('2d');
+					if (!canvasCtx) return;
+
+					// Clear canvas
+					canvasCtx.save();
+					canvasCtx.clearRect(
+						0,
+						0,
+						canvasRef.current.width,
+						canvasRef.current.height
+					);
+					canvasCtx.drawImage(
+						results.image,
+						0,
+						0,
+						canvasRef.current.width,
+						canvasRef.current.height
+					);
+
+					if (results.multiHandLandmarks) {
+						for (const landmarks of results.multiHandLandmarks) {
+							// Draw hand landmarks
+							drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {
+								color: '#00FF00',
+								lineWidth: 5,
+							});
+							drawLandmarks(canvasCtx, landmarks, {
+								color: '#FF0000',
+								lineWidth: 2,
+							});
+
+							// Extract 21 landmarks and send to callback
+							if (onLandmarksDetected) {
+								const landmarkArray = landmarks.map((landmark) => [
+									landmark.x,
+									landmark.y,
+									landmark.z,
+								]);
+								onLandmarksDetected(landmarkArray);
+							}
+						}
+					}
+
+					canvasCtx.restore();
+				};
+
 				// Initialize MediaPipe Hands
-				const hands = new Hands({
+				const hands = new HandsClass({
 					locateFile: (file) => {
 						return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
 					},
@@ -65,55 +119,6 @@ export default function HandTracking({
 				setError('Failed to initialize hand tracking');
 				setIsLoading(false);
 			}
-		};
-
-		const onResults = (results: Results) => {
-			if (!canvasRef.current) return;
-
-			const canvasCtx = canvasRef.current.getContext('2d');
-			if (!canvasCtx) return;
-
-			// Clear canvas
-			canvasCtx.save();
-			canvasCtx.clearRect(
-				0,
-				0,
-				canvasRef.current.width,
-				canvasRef.current.height
-			);
-			canvasCtx.drawImage(
-				results.image,
-				0,
-				0,
-				canvasRef.current.width,
-				canvasRef.current.height
-			);
-
-			if (results.multiHandLandmarks) {
-				for (const landmarks of results.multiHandLandmarks) {
-					// Draw hand landmarks
-					drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {
-						color: '#00FF00',
-						lineWidth: 5,
-					});
-					drawLandmarks(canvasCtx, landmarks, {
-						color: '#FF0000',
-						lineWidth: 2,
-					});
-
-					// Extract 21 landmarks and send to callback
-					if (onLandmarksDetected) {
-						const landmarkArray = landmarks.map((landmark) => [
-							landmark.x,
-							landmark.y,
-							landmark.z,
-						]);
-						onLandmarksDetected(landmarkArray);
-					}
-				}
-			}
-
-			canvasCtx.restore();
 		};
 
 		initializeHandTracking();
