@@ -125,12 +125,12 @@ export default function MessagesLayout({
 							{selectedUserId && showSidebar && (
 								<button
 									onClick={() => setShowSidebar(false)}
-									className="absolute top-4 right-4 z-10 p-2 bg-white rounded-full shadow-lg lg:hidden"
+									className="absolute -top-12 right-4 z-10 p-2 bg-red-500 text-white rounded-full shadow-lg lg:hidden hover:bg-red-600 transition"
 									aria-label="Close sidebar"
 								>
 									<svg
 										xmlns="http://www.w3.org/2000/svg"
-										className="h-6 w-6 text-gray-600"
+										className="h-5 w-5"
 										fill="none"
 										viewBox="0 0 24 24"
 										stroke="currentColor"
@@ -144,7 +144,10 @@ export default function MessagesLayout({
 									</svg>
 								</button>
 							)}
-							<ChatSidebar selectedUserId={selectedUserId} />
+							<ChatSidebar
+								selectedUserId={selectedUserId}
+								onFriendClick={() => setShowSidebar(false)}
+							/>
 						</div>
 					</div>
 

@@ -35,9 +35,13 @@ interface FriendRequest {
 
 interface ChatSidebarProps {
 	selectedUserId?: string;
+	onFriendClick?: () => void;
 }
 
-export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
+export default function ChatSidebar({
+	selectedUserId,
+	onFriendClick,
+}: ChatSidebarProps) {
 	const { socket, isConnected } = useSocket();
 	const { user } = useAuth();
 	const [friends, setFriends] = useState<Friend[]>([]);
@@ -459,6 +463,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 							<Link
 								key={friend.id}
 								href={`/messages/${friend.id}`}
+								onClick={onFriendClick}
 								className={`flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl sm:rounded-2xl transition duration-200 group animate-fade-in ${
 									selectedUserId === friend.id
 										? 'bg-indigo-100 border-l-4 border-indigo-500'
