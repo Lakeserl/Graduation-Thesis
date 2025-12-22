@@ -8,7 +8,7 @@ export async function GET() {
 
 		// Get all friends (accepted friendships)
 		const friendships = await FriendshipRepository.getAcceptedFriends(
-			session.userId
+			session.user.id
 		);
 
 		// Extract friend data and calculate isOnline based on lastSeen
@@ -36,7 +36,7 @@ export async function GET() {
 
 		const friends = friendships.map((friendship: FriendshipData) => {
 			const friend =
-				friendship.senderId === session.userId
+				friendship.senderId === session.user.id
 					? friendship.receiver
 					: friendship.sender;
 

@@ -73,7 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
 		const data = await res.json();
 		setUser(data.user);
-		router.push(PROTECTED_ROUTES.DASHBOARD);
+		router.push(PROTECTED_ROUTES.MESSAGES);
 	};
 
 	const register = async (

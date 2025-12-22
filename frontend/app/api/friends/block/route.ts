@@ -14,7 +14,7 @@ export async function POST(request: Request) {
 			);
 		}
 
-		if (userId === session.userId) {
+		if (userId === session.user.id) {
 			return NextResponse.json(
 				{ error: 'Cannot block yourself' },
 				{ status: 400 }
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
 		}
 
 		// Block the user
-		const block = await FriendshipRepository.blockUser(session.userId, userId);
+		const block = await FriendshipRepository.blockUser(session.user.id, userId);
 
 		return NextResponse.json({
 			success: true,

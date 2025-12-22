@@ -7,7 +7,7 @@ export async function PUT(request: Request) {
 		const session = await requireAuth();
 		const { fullName, bio } = await request.json();
 
-		const user = await UserRepository.update(session.userId, {
+		const user = await UserRepository.update(session.user.id, {
 			fullName: fullName || undefined,
 			bio: bio || undefined,
 		});

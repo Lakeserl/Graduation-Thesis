@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useSocket } from '@/lib/socket-context';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 
 interface Friend {
 	id: string;
@@ -30,7 +30,7 @@ interface ChatSidebarProps {
 }
 
 export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
-	const router = useRouter();
+	const { socket, isConnected } = useSocket();
 	const [friends, setFriends] = useState<Friend[]>([]);
 	const [loadingFriends, setLoadingFriends] = useState(true);
 
@@ -76,6 +76,48 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 			);
 		};
 	}, []);
+
+	// Socket.IO: Listen for real-time friend status and new friend requests
+	useEffect(() => {
+		if (!socket || !isConnected) return;
+
+		const handleUserOnline = (data: { userId: string }) => {
+			setFriends((prev) =>
+				prev.map((friend) =>
+					friend.id === data.userId ? { ...friend, isOnline: true } : friend
+				)
+			);
+		};
+
+		const handleUserOffline = (data: { userId: string }) => {
+			setFriends((prev) =>
+				prev.map((friend) =>
+					friend.id === data.userId ? { ...friend, isOnline: false } : friend
+				)
+			);
+		};
+
+		const handleNewFriendRequest = () => {
+			loadFriendRequests();
+		};
+
+		const handleFriendRequestAccepted = () => {
+			loadFriends();
+			loadFriendRequests();
+		};
+
+		socket.on('user-online', handleUserOnline);
+		socket.on('user-offline', handleUserOffline);
+		socket.on('new-friend-request', handleNewFriendRequest);
+		socket.on('friend-request-accepted', handleFriendRequestAccepted);
+
+		return () => {
+			socket.off('user-online', handleUserOnline);
+			socket.off('user-offline', handleUserOffline);
+			socket.off('new-friend-request', handleNewFriendRequest);
+			socket.off('friend-request-accepted', handleFriendRequestAccepted);
+		};
+	}, [socket, isConnected]);
 
 	// Clear blocked users when modal closes
 	useEffect(() => {
@@ -461,7 +503,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 												className="block p-4 cursor-pointer"
 											>
 												<div className="flex items-center gap-3 mb-3">
-													<div className="w-12 h-12 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-sm">
+													<div className="w-12 h-12 bg-linear-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-sm">
 														{request.sender.avatar ? (
 															<img
 																src={request.sender.avatar}
@@ -646,7 +688,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 												onClick={() => setIsSearchModalOpen(false)}
 												className="flex items-center gap-3 p-3 hover:bg-indigo-50 rounded-xl transition group"
 											>
-												<div className="w-10 h-10 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-sm">
+												<div className="w-10 h-10 bg-linear-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-sm">
 													{result.avatar ? (
 														<img
 															src={result.avatar}

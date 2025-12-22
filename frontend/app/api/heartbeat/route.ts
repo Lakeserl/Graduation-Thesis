@@ -7,7 +7,7 @@ export async function POST() {
 		const session = await requireAuth();
 
 		// Update user's lastSeen timestamp
-		await emitLastSeen(session.userId);
+		await emitLastSeen(session.user.id);
 
 		return NextResponse.json({ success: true });
 	} catch (error) {

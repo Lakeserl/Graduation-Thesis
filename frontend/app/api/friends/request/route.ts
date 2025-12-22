@@ -14,7 +14,7 @@ export async function POST(request: Request) {
 			);
 		}
 
-		if (receiverId === session.userId) {
+		if (receiverId === session.user.id) {
 			return NextResponse.json(
 				{ error: 'Cannot send friend request to yourself' },
 				{ status: 400 }
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
 
 		// Check if friendship already exists
 		const existingFriendship = await FriendshipRepository.findBetweenUsers(
-			session.userId,
+			session.user.id,
 			receiverId
 		);
 
@@ -35,9 +35,20 @@ export async function POST(request: Request) {
 		}
 
 		const friendship = await FriendshipRepository.createFriendRequest(
-			session.userId,
+			session.user.id,
 			receiverId
 		);
+
+		// Emit friend request via Socket.IO
+		const io = (global as any).io;
+		if (io) {
+			io.emit('new-friend-request', {
+				receiverId,
+				senderId: session.user.id,
+				senderUsername: session.user.username,
+				senderAvatar: session.user.avatar,
+			});
+		}
 
 		return NextResponse.json({ friendship });
 	} catch (error) {
