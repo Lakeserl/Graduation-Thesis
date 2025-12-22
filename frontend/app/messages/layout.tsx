@@ -40,9 +40,9 @@ export default function MessagesLayout({
 	}
 
 	return (
-		<div className="min-h-screen bg-linear-to-br from-indigo-100 via-purple-50 to-pink-100 flex flex-col">
+		<div className="h-screen bg-linear-to-br from-indigo-100 via-purple-50 to-pink-100 flex flex-col overflow-hidden">
 			{/* Header */}
-			<header className="glass sticky top-0 z-50 shadow-sm shrink-0">
+			<header className="glass z-50 shadow-sm shrink-0">
 				<div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between">
 					<Link href={PROTECTED_ROUTES.MESSAGES}>
 						<h1 className="text-lg sm:text-xl lg:text-2xl font-bold bg-clip-text text-transparent bg-linear-to-r from-indigo-600 to-purple-600 cursor-pointer">
@@ -72,8 +72,8 @@ export default function MessagesLayout({
 			</header>
 
 			{/* Main Content */}
-			<div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-4 sm:py-8 overflow-hidden">
-				<div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 h-[calc(100vh-8rem)]">
+			<div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-4 sm:py-8 flex flex-col min-h-0">
+				<div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 flex-1 min-h-0">
 					{/* Sidebar - Hidden on mobile if viewing a conversation? 
                         Actually, for "Messenger" style on mobile, usually you see list OR chat.
                         On desktop (lg), you see both.
@@ -81,7 +81,7 @@ export default function MessagesLayout({
 					<div
 						className={`${
 							selectedUserId ? 'hidden lg:block' : 'block'
-						} lg:col-span-1 h-full`}
+						} lg:col-span-1 min-h-0 overflow-hidden`}
 					>
 						<ChatSidebar selectedUserId={selectedUserId} />
 					</div>
@@ -90,7 +90,7 @@ export default function MessagesLayout({
 					<div
 						className={`${
 							!selectedUserId ? 'hidden lg:flex' : 'flex'
-						} lg:col-span-2 h-full flex-col`}
+						} lg:col-span-2 min-h-0 flex-col`}
 					>
 						{children}
 					</div>

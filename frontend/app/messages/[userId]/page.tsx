@@ -457,7 +457,7 @@ export default function MessagesPage() {
 	}
 
 	return (
-		<div className="glass rounded-2xl sm:rounded-3xl shadow-xl h-full flex flex-col overflow-hidden animate-slide-up animate-delay-100">
+		<div className="glass rounded-2xl sm:rounded-3xl shadow-xl flex flex-col overflow-hidden animate-slide-up animate-delay-100 h-full min-h-0">
 			{/* Chat Header */}
 			<div className="bg-white/80 backdrop-blur-md border-b p-4 flex items-center justify-between shrink-0 z-10">
 				<div className="flex items-center gap-3">
@@ -624,15 +624,15 @@ export default function MessagesPage() {
 			</div>
 
 			{/* Main Content Area (Chat + Video) */}
-			<div className="flex-1 flex overflow-hidden relative">
+			<div className="flex-1 flex overflow-hidden relative min-h-0">
 				{/* Messages Section */}
 				<div
-					className={`flex-1 flex flex-col ${inCall ? 'hidden lg:flex' : ''}`}
+					className={`flex-1 flex flex-col min-h-0 ${inCall ? 'hidden lg:flex' : ''}`}
 				>
 					{/* Messages List */}
 					<div
 						ref={messagesContainerRef}
-						className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-white/50"
+						className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-white/50 min-h-0"
 					>
 						{loadingMessages ? (
 							<div className="text-center py-8 text-gray-500 animate-pulse">
