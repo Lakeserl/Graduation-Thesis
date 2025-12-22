@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSocket } from '@/lib/socket-context';
+import { useAuth } from '@/lib/auth-context';
 import Link from 'next/link';
 
 interface Friend {
@@ -11,6 +12,13 @@ interface Friend {
 	avatar?: string;
 	isOnline: boolean;
 	lastSeen: Date;
+	lastMessage?: {
+		content: string | null;
+		type: string;
+		createdAt: string;
+		senderId: string;
+	};
+	updatedAt?: string;
 }
 
 interface FriendRequest {
@@ -31,6 +39,7 @@ interface ChatSidebarProps {
 
 export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 	const { socket, isConnected } = useSocket();
+	const { user } = useAuth();
 	const [friends, setFriends] = useState<Friend[]>([]);
 	const [loadingFriends, setLoadingFriends] = useState(true);
 
@@ -97,6 +106,53 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 			);
 		};
 
+		const handleNewMessage = (data: {
+			message: {
+				id: string;
+				content: string | null;
+				type: string;
+				senderId: string;
+				receiverId: string;
+				createdAt: string;
+			};
+		}) => {
+			const message = data.message;
+			const userId = user?.id;
+			if (!userId) return;
+
+			// Determine the friend ID (the other person in the conversation)
+			const friendId =
+				message.senderId === userId ? message.receiverId : message.senderId;
+
+			// Update the friend's last message and move them to the top
+			setFriends((prev) => {
+				const updatedFriends = prev.map((friend) =>
+					friend.id === friendId
+						? {
+								...friend,
+								lastMessage: {
+									content: message.content,
+									type: message.type,
+									createdAt: message.createdAt,
+									senderId: message.senderId,
+								},
+							}
+						: friend
+				);
+
+				// Sort friends by latest message time
+				return updatedFriends.sort((a, b) => {
+					const aTime = a.lastMessage
+						? new Date(a.lastMessage.createdAt).getTime()
+						: 0;
+					const bTime = b.lastMessage
+						? new Date(b.lastMessage.createdAt).getTime()
+						: 0;
+					return bTime - aTime;
+				});
+			});
+		};
+
 		const handleNewFriendRequest = () => {
 			loadFriendRequests();
 		};
@@ -108,16 +164,18 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 
 		socket.on('user-online', handleUserOnline);
 		socket.on('user-offline', handleUserOffline);
+		socket.on('new-message', handleNewMessage);
 		socket.on('new-friend-request', handleNewFriendRequest);
 		socket.on('friend-request-accepted', handleFriendRequestAccepted);
 
 		return () => {
 			socket.off('user-online', handleUserOnline);
 			socket.off('user-offline', handleUserOffline);
+			socket.off('new-message', handleNewMessage);
 			socket.off('new-friend-request', handleNewFriendRequest);
 			socket.off('friend-request-accepted', handleFriendRequestAccepted);
 		};
-	}, [socket, isConnected]);
+	}, [socket, isConnected, user?.id]);
 
 	// Clear blocked users when modal closes
 	useEffect(() => {
@@ -238,6 +296,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 		}, 500);
 
 		return () => clearTimeout(timer);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [globalSearchQuery]);
 
 	const loadFriends = async () => {
@@ -428,10 +487,25 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 										<h3 className="text-sm sm:text-base font-semibold text-gray-900 truncate group-hover:text-indigo-700 transition">
 											{friend.fullName || friend.username}
 										</h3>
-										<span className="text-xs text-gray-400 ml-2">12:30 PM</span>
+										{friend.lastMessage && (
+											<span className="text-xs text-gray-400 ml-2 shrink-0">
+												{new Date(
+													friend.lastMessage.createdAt
+												).toLocaleTimeString([], {
+													hour: '2-digit',
+													minute: '2-digit',
+												})}
+											</span>
+										)}
 									</div>
 									<p className="text-xs sm:text-sm text-gray-500 truncate group-hover:text-indigo-500/70 transition">
-										Click to start chatting...
+										{friend.lastMessage
+											? friend.lastMessage.type === 'VIDEO'
+												? `${friend.lastMessage.senderId === user?.id ? 'You: ' : ''}📹 Video message`
+												: friend.lastMessage.type === 'SIGN_LANGUAGE'
+													? `${friend.lastMessage.senderId === user?.id ? 'You: ' : ''}👋 Sign language`
+													: `${friend.lastMessage.senderId === user?.id ? 'You: ' : ''}${friend.lastMessage.content}`
+											: 'Click to start chatting...'}
 									</p>
 								</div>
 							</Link>

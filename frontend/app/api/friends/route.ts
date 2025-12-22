@@ -6,7 +6,7 @@ export async function GET() {
 	try {
 		const session = await requireAuth();
 
-		// Get all friends (accepted friendships)
+		// Get all friends (accepted friendships) with latest messages
 		const friendships = await FriendshipRepository.getAcceptedFriends(
 			session.user.id
 		);
@@ -32,6 +32,12 @@ export async function GET() {
 				avatar: string | null;
 				lastSeen: Date;
 			};
+			latestMessage?: {
+				content: string | null;
+				type: string;
+				createdAt: Date;
+				senderId: string;
+			} | null;
 		}
 
 		const friends = friendships.map((friendship: FriendshipData) => {
@@ -48,6 +54,7 @@ export async function GET() {
 			return {
 				...friend,
 				isOnline,
+				lastMessage: friendship.latestMessage,
 			};
 		});
 

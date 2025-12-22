@@ -62,10 +62,10 @@ export class FriendshipRepository {
 	}
 
 	/**
-	 * Get all accepted friends for a user
+	 * Get all accepted friends for a user with their latest messages
 	 */
 	static async getAcceptedFriends(userId: string) {
-		return await prisma.friendship.findMany({
+		const friendships = await prisma.friendship.findMany({
 			where: {
 				OR: [{ senderId: userId }, { receiverId: userId }],
 				status: FriendshipStatus.ACCEPTED,
@@ -93,6 +93,51 @@ export class FriendshipRepository {
 			orderBy: {
 				updatedAt: 'desc',
 			},
+		});
+
+		// Get the latest message for each friend
+		const friendshipsWithMessages = await Promise.all(
+			friendships.map(async (friendship) => {
+				const friendId =
+					friendship.senderId === userId
+						? friendship.receiverId
+						: friendship.senderId;
+
+				// Get the most recent message between the user and this friend
+				const latestMessage = await prisma.message.findFirst({
+					where: {
+						OR: [
+							{ senderId: userId, receiverId: friendId },
+							{ senderId: friendId, receiverId: userId },
+						],
+					},
+					orderBy: {
+						createdAt: 'desc',
+					},
+					select: {
+						content: true,
+						type: true,
+						createdAt: true,
+						senderId: true,
+					},
+				});
+
+				return {
+					...friendship,
+					latestMessage,
+				};
+			})
+		);
+
+		// Sort by latest message timestamp if available, otherwise by updatedAt
+		return friendshipsWithMessages.sort((a, b) => {
+			const aTime = a.latestMessage
+				? new Date(a.latestMessage.createdAt).getTime()
+				: new Date(a.updatedAt).getTime();
+			const bTime = b.latestMessage
+				? new Date(b.latestMessage.createdAt).getTime()
+				: new Date(b.updatedAt).getTime();
+			return bTime - aTime;
 		});
 	}
 
