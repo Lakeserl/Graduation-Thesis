@@ -15,7 +15,7 @@ export async function GET(request: Request) {
 
 		// Use UserRepository.searchByUsername (it already excludes current user)
 		// Note: This uses limit of 10 internally, pagination not yet implemented in repo
-		const users = await UserRepository.searchByUsername(query, session.userId);
+		const users = await UserRepository.searchByUsername(query, session.user.id);
 
 		return NextResponse.json({
 			users,

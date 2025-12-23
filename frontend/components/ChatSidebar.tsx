@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useSocket } from '@/lib/socket-context';
+import { useAuth } from '@/lib/auth-context';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 
 interface Friend {
 	id: string;
@@ -11,6 +12,13 @@ interface Friend {
 	avatar?: string;
 	isOnline: boolean;
 	lastSeen: Date;
+	lastMessage?: {
+		content: string | null;
+		type: string;
+		createdAt: string;
+		senderId: string;
+	};
+	updatedAt?: string;
 }
 
 interface FriendRequest {
@@ -27,10 +35,15 @@ interface FriendRequest {
 
 interface ChatSidebarProps {
 	selectedUserId?: string;
+	onFriendClick?: () => void;
 }
 
-export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
-	const router = useRouter();
+export default function ChatSidebar({
+	selectedUserId,
+	onFriendClick,
+}: ChatSidebarProps) {
+	const { socket, isConnected } = useSocket();
+	const { user } = useAuth();
 	const [friends, setFriends] = useState<Friend[]>([]);
 	const [loadingFriends, setLoadingFriends] = useState(true);
 
@@ -76,6 +89,97 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 			);
 		};
 	}, []);
+
+	// Socket.IO: Listen for real-time friend status and new friend requests
+	useEffect(() => {
+		if (!socket || !isConnected) return;
+
+		const handleUserOnline = (data: { userId: string }) => {
+			setFriends((prev) =>
+				prev.map((friend) =>
+					friend.id === data.userId ? { ...friend, isOnline: true } : friend
+				)
+			);
+		};
+
+		const handleUserOffline = (data: { userId: string }) => {
+			setFriends((prev) =>
+				prev.map((friend) =>
+					friend.id === data.userId ? { ...friend, isOnline: false } : friend
+				)
+			);
+		};
+
+		const handleNewMessage = (data: {
+			message: {
+				id: string;
+				content: string | null;
+				type: string;
+				senderId: string;
+				receiverId: string;
+				createdAt: string;
+			};
+		}) => {
+			const message = data.message;
+			const userId = user?.id;
+			if (!userId) return;
+
+			// Determine the friend ID (the other person in the conversation)
+			const friendId =
+				message.senderId === userId ? message.receiverId : message.senderId;
+
+			// Update the friend's last message and move them to the top
+			setFriends((prev) => {
+				const updatedFriends = prev.map((friend) =>
+					friend.id === friendId
+						? {
+								...friend,
+								lastMessage: {
+									content: message.content,
+									type: message.type,
+									createdAt: message.createdAt,
+									senderId: message.senderId,
+								},
+							}
+						: friend
+				);
+
+				// Sort friends by latest message time
+				return updatedFriends.sort((a, b) => {
+					const aTime = a.lastMessage
+						? new Date(a.lastMessage.createdAt).getTime()
+						: 0;
+					const bTime = b.lastMessage
+						? new Date(b.lastMessage.createdAt).getTime()
+						: 0;
+					return bTime - aTime;
+				});
+			});
+		};
+
+		const handleNewFriendRequest = () => {
+			loadFriendRequests();
+		};
+
+		const handleFriendRequestAccepted = () => {
+			loadFriends();
+			loadFriendRequests();
+		};
+
+		socket.on('user-online', handleUserOnline);
+		socket.on('user-offline', handleUserOffline);
+		socket.on('new-message', handleNewMessage);
+		socket.on('new-friend-request', handleNewFriendRequest);
+		socket.on('friend-request-accepted', handleFriendRequestAccepted);
+
+		return () => {
+			socket.off('user-online', handleUserOnline);
+			socket.off('user-offline', handleUserOffline);
+			socket.off('new-message', handleNewMessage);
+			socket.off('new-friend-request', handleNewFriendRequest);
+			socket.off('friend-request-accepted', handleFriendRequestAccepted);
+		};
+	}, [socket, isConnected, user?.id]);
 
 	// Clear blocked users when modal closes
 	useEffect(() => {
@@ -196,6 +300,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 		}, 500);
 
 		return () => clearTimeout(timer);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [globalSearchQuery]);
 
 	const loadFriends = async () => {
@@ -358,6 +463,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 							<Link
 								key={friend.id}
 								href={`/messages/${friend.id}`}
+								onClick={onFriendClick}
 								className={`flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl sm:rounded-2xl transition duration-200 group animate-fade-in ${
 									selectedUserId === friend.id
 										? 'bg-indigo-100 border-l-4 border-indigo-500'
@@ -386,10 +492,25 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 										<h3 className="text-sm sm:text-base font-semibold text-gray-900 truncate group-hover:text-indigo-700 transition">
 											{friend.fullName || friend.username}
 										</h3>
-										<span className="text-xs text-gray-400 ml-2">12:30 PM</span>
+										{friend.lastMessage && (
+											<span className="text-xs text-gray-400 ml-2 shrink-0">
+												{new Date(
+													friend.lastMessage.createdAt
+												).toLocaleTimeString([], {
+													hour: '2-digit',
+													minute: '2-digit',
+												})}
+											</span>
+										)}
 									</div>
 									<p className="text-xs sm:text-sm text-gray-500 truncate group-hover:text-indigo-500/70 transition">
-										Click to start chatting...
+										{friend.lastMessage
+											? friend.lastMessage.type === 'VIDEO'
+												? `${friend.lastMessage.senderId === user?.id ? 'You: ' : ''}📹 Video message`
+												: friend.lastMessage.type === 'SIGN_LANGUAGE'
+													? `${friend.lastMessage.senderId === user?.id ? 'You: ' : ''}👋 Sign language`
+													: `${friend.lastMessage.senderId === user?.id ? 'You: ' : ''}${friend.lastMessage.content}`
+											: 'Click to start chatting...'}
 									</p>
 								</div>
 							</Link>
@@ -461,7 +582,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 												className="block p-4 cursor-pointer"
 											>
 												<div className="flex items-center gap-3 mb-3">
-													<div className="w-12 h-12 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-sm">
+													<div className="w-12 h-12 bg-linear-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-sm">
 														{request.sender.avatar ? (
 															<img
 																src={request.sender.avatar}
@@ -646,7 +767,7 @@ export default function ChatSidebar({ selectedUserId }: ChatSidebarProps) {
 												onClick={() => setIsSearchModalOpen(false)}
 												className="flex items-center gap-3 p-3 hover:bg-indigo-50 rounded-xl transition group"
 											>
-												<div className="w-10 h-10 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-sm">
+												<div className="w-10 h-10 bg-linear-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-sm">
 													{result.avatar ? (
 														<img
 															src={result.avatar}

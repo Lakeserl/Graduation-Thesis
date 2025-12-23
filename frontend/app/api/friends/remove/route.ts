@@ -15,7 +15,7 @@ export async function POST(request: Request) {
 		}
 
 		// Remove the friend (with authorization check inside)
-		await FriendshipRepository.removeFriend(session.userId, friendshipId);
+		await FriendshipRepository.removeFriend(session.user.id, friendshipId);
 
 		return NextResponse.json({
 			success: true,

@@ -18,7 +18,7 @@ export async function GET(
 
 		// Check friendship status
 		const friendship = await FriendshipRepository.findBetweenUsers(
-			session.userId,
+			session.user.id,
 			userId
 		);
 
@@ -26,9 +26,11 @@ export async function GET(
 			user,
 			friendshipStatus: friendship ? friendship.status : 'NONE',
 			friendshipId: friendship?.id,
-			isSender: friendship ? friendship.senderId === session.userId : undefined,
+			isSender: friendship
+				? friendship.senderId === session.user.id
+				: undefined,
 			isReceiver: friendship
-				? friendship.receiverId === session.userId
+				? friendship.receiverId === session.user.id
 				: undefined,
 		});
 	} catch (error) {

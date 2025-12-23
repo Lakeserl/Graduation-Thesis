@@ -15,7 +15,7 @@ export async function POST(request: Request) {
 		}
 
 		// Unblock the user (only blocker can unblock)
-		await FriendshipRepository.unblockUser(session.userId, friendshipId);
+		await FriendshipRepository.unblockUser(session.user.id, friendshipId);
 
 		return NextResponse.json({
 			success: true,

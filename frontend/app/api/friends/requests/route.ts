@@ -11,7 +11,7 @@ export async function GET(request: Request) {
 
 		// Get pending friend requests where the current user is the RECEIVER
 		const result = await FriendshipRepository.getPendingRequests(
-			session.userId,
+			session.user.id,
 			{
 				limit,
 				...(cursor && { cursor: new Date(cursor) }),

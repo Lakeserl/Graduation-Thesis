@@ -27,8 +27,8 @@ export async function POST(request: Request) {
 		// Make sure the current user is the receiver
 		// or sender of the friend request
 		if (
-			friendRequest.receiverId !== session.userId &&
-			friendRequest.senderId !== session.userId
+			friendRequest.receiverId !== session.user.id &&
+			friendRequest.senderId !== session.user.id
 		) {
 			return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
 		}

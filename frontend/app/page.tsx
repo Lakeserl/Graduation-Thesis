@@ -8,7 +8,7 @@ export default function Home() {
 	const { user } = useAuth();
 
 	return (
-		<div className="min-h-screen bg-linear-to-br from-indigo-500 via-purple-500 to-pink-500 animate-gradient bg-[length:400%_400%]">
+		<div className="min-h-screen bg-linear-to-br from-indigo-500 via-purple-500 to-pink-500 animate-gradient bg-size-[400%_400%]">
 			{/* Navigation */}
 			<nav className="fixed w-full z-50 glass shadow-sm transition-all duration-300">
 				<div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4 flex items-center justify-between">

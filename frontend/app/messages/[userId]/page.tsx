@@ -1,6 +1,7 @@
 'use client';
 
 import { useAuth } from '@/lib/auth-context';
+import { useSocket } from '@/lib/socket-context';
 import { useRouter, useParams } from 'next/navigation';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import HandTracking from '@/components/HandTracking';
@@ -35,6 +36,7 @@ interface Friend {
 
 export default function MessagesPage() {
 	const { user, loading } = useAuth();
+	const { socket, isConnected } = useSocket();
 	const router = useRouter();
 	const params = useParams();
 	const friendId = params.userId as string;
@@ -186,7 +188,6 @@ export default function MessagesPage() {
 				body: JSON.stringify({ friendshipId: friend.friendshipId }),
 			});
 			if (res.ok) {
-				const data = await res.json();
 				await loadFriend();
 				setIsInfoModalOpen(false);
 				setConfirmModal({ isOpen: false, type: null });
@@ -215,7 +216,6 @@ export default function MessagesPage() {
 				body: JSON.stringify({ friendshipId: friend.friendshipId }),
 			});
 			if (res.ok) {
-				const data = await res.json();
 				await loadFriend();
 				setIsInfoModalOpen(false);
 				setConfirmModal({ isOpen: false, type: null });
@@ -296,6 +296,52 @@ export default function MessagesPage() {
 		}
 	}, [user, friendId, loadMessages, loadFriend]);
 
+	// Socket.IO: Join room and listen for new messages
+	useEffect(() => {
+		if (!socket || !isConnected || !user || !friendId) return;
+
+		// Join the conversation room
+		socket.emit('join-conversation', { userId: user.id, friendId });
+
+		// Listen for new messages
+		const handleNewMessage = (data: { message: Message }) => {
+			const message = data.message;
+			// Don't add messages sent by current user (already added via optimistic UI)
+			if (message.senderId === user.id) return;
+
+			setMessages((prev) => {
+				// Avoid duplicates
+				if (prev.some((m) => m.id === message.id)) return prev;
+				return [...prev, message];
+			});
+		};
+
+		socket.on('new-message', handleNewMessage);
+
+		// Listen for friend online status
+		const handleUserOnline = (data: { userId: string }) => {
+			if (data.userId === friendId) {
+				setFriend((prev) => (prev ? { ...prev, isOnline: true } : null));
+			}
+		};
+
+		const handleUserOffline = (data: { userId: string }) => {
+			if (data.userId === friendId) {
+				setFriend((prev) => (prev ? { ...prev, isOnline: false } : null));
+			}
+		};
+
+		socket.on('user-online', handleUserOnline);
+		socket.on('user-offline', handleUserOffline);
+
+		return () => {
+			socket.off('new-message', handleNewMessage);
+			socket.off('user-online', handleUserOnline);
+			socket.off('user-offline', handleUserOffline);
+			socket.emit('leave-conversation', { userId: user.id, friendId });
+		};
+	}, [socket, isConnected, user, friendId]);
+
 	// Setup Intersection Observer for lazy loading
 	useEffect(() => {
 		if (!loadMoreTriggerRef.current) return;
@@ -321,19 +367,48 @@ export default function MessagesPage() {
 	const sendMessage = async () => {
 		if (!newMessage.trim()) return;
 
+		const messageContent = newMessage;
+		const tempId = Date.now().toString();
+		const optimisticMessage: Message = {
+			id: tempId,
+			content: messageContent,
+			type: 'TEXT',
+			senderId: user!.id,
+			createdAt: new Date().toISOString(),
+			sender: {
+				id: user!.id,
+				username: user!.username,
+			},
+		};
+
+		// Optimistic UI update
+		setMessages((prev) => [...prev, optimisticMessage]);
+		setNewMessage('');
+
 		try {
 			const res = await fetch(`/api/messages/${friendId}`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ content: newMessage, type: 'TEXT' }),
+				body: JSON.stringify({ content: messageContent, type: 'TEXT' }),
 			});
 
 			if (res.ok) {
 				const data = await res.json();
-				setMessages((prev) => [...prev, data.message]);
-				setNewMessage('');
+				// API already emitted the event via Socket.IO
+				// Replace optimistic message with real one
+				setMessages((prev) =>
+					prev.map((m) => (m.id === tempId ? data.message : m))
+				);
+			} else {
+				// Remove optimistic message and restore text on error
+				setMessages((prev) => prev.filter((m) => m.id !== tempId));
+				setNewMessage(messageContent);
+				console.error('Failed to send message');
 			}
 		} catch (error) {
+			// Remove optimistic message and restore text on error
+			setMessages((prev) => prev.filter((m) => m.id !== tempId));
+			setNewMessage(messageContent);
 			console.error('Failed to send message:', error);
 		}
 	};
@@ -353,7 +428,7 @@ export default function MessagesPage() {
 	}, []);
 
 	const webSocket = useWebSocket({
-		url: process.env.NEXT_PUBLIC_BACKEND_WS_URL || 'ws://localhost:8000',
+		url: process.env.NEXT_PUBLIC_BACKEND_WS_URL || 'ws://localhost:3000',
 		userId: user?.id || '',
 		roomId: `${user?.id}-${friendId}`,
 		onSignLanguage: handleSignLanguageReceived,
@@ -382,14 +457,14 @@ export default function MessagesPage() {
 	}
 
 	return (
-		<div className="glass rounded-2xl sm:rounded-3xl shadow-xl h-full flex flex-col overflow-hidden animate-slide-up animate-delay-100">
+		<div className="glass rounded-2xl sm:rounded-3xl shadow-xl flex flex-col overflow-hidden animate-slide-up animate-delay-100 h-full min-h-0">
 			{/* Chat Header */}
 			<div className="bg-white/80 backdrop-blur-md border-b p-4 flex items-center justify-between shrink-0 z-10">
 				<div className="flex items-center gap-3">
 					{friend ? (
 						<>
 							<div className="relative">
-								<div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-md">
+								<div className="w-10 h-10 sm:w-12 sm:h-12 bg-linear-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-md">
 									{friend.avatar ? (
 										<img
 											src={friend.avatar}
@@ -549,15 +624,15 @@ export default function MessagesPage() {
 			</div>
 
 			{/* Main Content Area (Chat + Video) */}
-			<div className="flex-1 flex overflow-hidden relative">
+			<div className="flex-1 flex overflow-hidden relative min-h-0">
 				{/* Messages Section */}
 				<div
-					className={`flex-1 flex flex-col ${inCall ? 'hidden lg:flex' : ''}`}
+					className={`flex-1 flex flex-col min-h-0 ${inCall ? 'hidden lg:flex' : ''}`}
 				>
 					{/* Messages List */}
 					<div
 						ref={messagesContainerRef}
-						className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-white/50"
+						className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-white/50 min-h-0"
 					>
 						{loadingMessages ? (
 							<div className="text-center py-8 text-gray-500 animate-pulse">
@@ -699,7 +774,7 @@ export default function MessagesPage() {
 								<span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
 								AI Translation
 							</h3>
-							<div className="bg-gray-700/50 rounded-lg p-3 min-h-[60px]">
+							<div className="bg-gray-700/50 rounded-lg p-3 min-h-15">
 								<p className="text-gray-200 text-lg">
 									{signLanguageText || (
 										<span className="text-gray-500 italic text-sm">
@@ -735,7 +810,7 @@ export default function MessagesPage() {
 						onClick={(e) => e.stopPropagation()}
 					>
 						{/* Modal Header */}
-						<div className="bg-gradient-to-r from-indigo-500 to-purple-600 p-6 text-white relative">
+						<div className="bg-linear-to-r from-indigo-500 to-purple-600 p-6 text-white relative">
 							<button
 								onClick={() => setIsInfoModalOpen(false)}
 								className="absolute top-4 right-4 p-2 hover:bg-white/20 rounded-full transition"

@@ -25,13 +25,25 @@ export async function POST(request: Request) {
 		}
 
 		// Make sure the current user is the receiver
-		if (friendRequest.receiverId !== session.userId) {
+		if (friendRequest.receiverId !== session.user.id) {
 			return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
 		}
 
 		// Update the friendship status to ACCEPTED
 		const updatedFriendship =
 			await FriendshipRepository.acceptFriendRequest(requestId);
+
+		// Emit friend request accepted via Socket.IO
+		const io = (global as any).io;
+		if (io) {
+			// Notify the sender that their request was accepted
+			io.emit('friend-request-accepted', {
+				senderId: friendRequest.senderId,
+				receiverId: session.user.id,
+				receiverUsername: session.user.username,
+				receiverAvatar: session.user.avatar,
+			});
+		}
 
 		return NextResponse.json({
 			success: true,

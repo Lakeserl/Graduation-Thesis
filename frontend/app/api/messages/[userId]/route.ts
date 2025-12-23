@@ -5,11 +5,11 @@ import { prisma } from '@/lib/db';
 
 export async function GET(
 	request: NextRequest,
-	{ params }: { params: { userId: string } }
+	{ params }: { params: Promise<{ userId: string }> }
 ) {
 	try {
 		const session = await requireAuth();
-		const friendId = params.userId;
+		const { userId: friendId } = await params;
 
 		// Get pagination parameters from query string
 		const { searchParams } = new URL(request.url);
@@ -19,8 +19,8 @@ export async function GET(
 		// Build query conditions
 		const whereCondition = {
 			OR: [
-				{ senderId: session.userId, receiverId: friendId },
-				{ senderId: friendId, receiverId: session.userId },
+				{ senderId: session.user.id, receiverId: friendId },
+				{ senderId: friendId, receiverId: session.user.id },
 			],
 		};
 
@@ -78,19 +78,36 @@ export async function GET(
 
 export async function POST(
 	request: NextRequest,
-	{ params }: { params: { userId: string } }
+	{ params }: { params: Promise<{ userId: string }> }
 ) {
 	try {
 		const session = await requireAuth();
 		const { content, type = 'TEXT' } = await request.json();
-		const receiverId = params.userId;
+		const { userId: receiverId } = await params;
 
 		const message = await MessageRepository.create({
 			content,
 			type: type as 'TEXT' | 'VIDEO' | 'SIGN_LANGUAGE',
-			senderId: session.userId,
+			senderId: session.user.id,
 			receiverId,
 		});
+
+		// Emit new message via Socket.IO
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const io = (global as any).io;
+		if (io) {
+			const roomId = [session.user.id, receiverId].sort().join('-');
+			io.to(roomId).emit('new-message', {
+				message: {
+					...message,
+					sender: {
+						id: session.user.id,
+						username: session.user.username,
+						avatar: session.user.avatar,
+					},
+				},
+			});
+		}
 
 		return NextResponse.json({ message });
 	} catch (error) {

@@ -2,10 +2,11 @@
 	"name": "frontend",
 	"version": "0.1.0",
 	"private": true,
+	"type": "module",
 	"scripts": {
-		"dev": "next dev",
+		"dev": "node server.js",
 		"build": "next build",
-		"start": "next start",
+		"start": "NODE_ENV=production node server.js",
 		"lint": "eslint .",
 		"lint:fix": "eslint . --fix",
 		"format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,css,md}\"",
@@ -31,6 +32,7 @@
 		"prisma": "^7.1.0",
 		"react": "19.2.1",
 		"react-dom": "19.2.1",
+		"socket.io": "^4.8.2",
 		"socket.io-client": "^4.8.1"
 	},
 	"devDependencies": {
