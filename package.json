@@ -1,32 +1,44 @@
 {
-  "name": "sign-connect",
-  "version": "0.1.0",
-  "private": true,
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
-  },
-  "dependencies": {
-    "@clerk/nextjs": "^6.36.5",
-    "@prisma/adapter-pg": "^7.2.0",
-    "@prisma/client": "^7.2.0",
-    "next": "16.1.1",
-    "prisma": "^7.2.0",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "socket.io": "^4.8.3",
-    "socket.io-client": "^4.8.3"
-  },
-  "devDependencies": {
-    "@tailwindcss/postcss": "^4.1.18",
-    "@types/node": "^20.19.27",
-    "@types/react": "^19.2.7",
-    "@types/react-dom": "^19.2.3",
-    "eslint": "^9.39.2",
-    "eslint-config-next": "16.1.1",
-    "tailwindcss": "^4.1.18",
-    "typescript": "^5.9.3"
-  }
+	"name": "sign-connect",
+	"version": "0.1.0",
+	"private": true,
+	"scripts": {
+		"dev": "tsx src/server.ts",
+		"build": "next build",
+		"start": "NODE_ENV=production tsx src/server.ts",
+		"lint": "eslint .",
+		"lint:fix": "eslint . --fix",
+		"format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,css,md}\"",
+		"format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,css,md}\"",
+		"prisma:generate": "prisma generate",
+		"prisma:migrate": "prisma migrate dev",
+		"prisma:push": "prisma db push",
+		"prisma:studio": "prisma studio"
+	},
+	"dependencies": {
+		"@clerk/nextjs": "^6.36.5",
+		"@prisma/adapter-pg": "^7.2.0",
+		"@prisma/client": "^7.2.0",
+		"@reduxjs/toolkit": "^2.11.2",
+		"next": "16.1.1",
+		"prettier": "^3.7.4",
+		"prisma": "^7.2.0",
+		"react": "19.2.3",
+		"react-dom": "19.2.3",
+		"react-redux": "^9.2.0",
+		"react-toastify": "^11.0.5",
+		"socket.io": "^4.8.3",
+		"socket.io-client": "^4.8.3"
+	},
+	"devDependencies": {
+		"@tailwindcss/postcss": "^4.1.18",
+		"@types/node": "^20.19.27",
+		"@types/react": "^19.2.7",
+		"@types/react-dom": "^19.2.3",
+		"eslint": "^9.39.2",
+		"eslint-config-next": "16.1.1",
+		"tailwindcss": "^4.1.18",
+		"tsx": "^4.21.0",
+		"typescript": "^5.9.3"
+	}
 }
