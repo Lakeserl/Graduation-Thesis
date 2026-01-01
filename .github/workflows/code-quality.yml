@@ -1,0 +1,77 @@
+# =============================================================================
+# CODE QUALITY CHECKS - GitHub Actions Workflow
+# =============================================================================
+# This workflow runs the same quality checks as the pre-commit hook, but in CI.
+# It ensures that all code pushed to the repository meets quality standards.
+#
+# Triggers:
+#   - Push to main or develop branches
+#   - Pull requests targeting main or develop branches
+#
+# Jobs:
+#   1. ESLint - Checks code for linting errors
+#   2. Prettier - Verifies code formatting
+#   3. TypeScript - Type checking
+#   4. Build - Ensures the project compiles successfully
+#
+# If any check fails, the workflow will fail and block merging (if required).
+# =============================================================================
+
+name: Code Quality Checks
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  quality-checks:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [20.x]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 8
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Check 1: Run ESLint to find code quality issues
+      - name: Run ESLint
+        run: pnpm run lint
+
+      # Check 2: Verify code formatting with Prettier
+      - name: Check code formatting
+        run: pnpm run format:check
+
+      # Check 3: Run TypeScript type checking
+      - name: Run TypeScript type check
+        run: pnpm run type-check
+
+      # Check 4: Test that the project builds successfully
+      - name: Test build
+        run: pnpm run build
+
+      # Upload build artifacts if the build fails (for debugging)
+      - name: Upload build artifacts (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: .next/
+          retention-days: 7
