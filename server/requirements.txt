@@ -1,4 +1,6 @@
 tensorflow
+fastapi
+uvicorn
 opencv-python
 mediapipe
 gtts

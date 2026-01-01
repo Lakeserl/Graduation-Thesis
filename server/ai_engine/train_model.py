@@ -9,6 +9,8 @@ from tqdm import tqdm
 from sklearn.model_selection import train_test_split
 from collections import defaultdict, Counter
 
+SAVE_PATH = 'data/sign_encoder_best.pth'
+os.makedirs('data', exist_ok=True)
 class SignLanguageDataset(Dataset):
     def __init__(self, data_dir='data/Dataset_Processed', split='train', train_ratio=0.8, seed=42):
         self.data_dir = data_dir
@@ -333,7 +335,6 @@ def main():
         print(f"Epoch {epoch + 1}/{EPOCHS}")
         print(f"{'=' * 60}")
 
-        # --- TRAINING ---
         model.train()
         train_loss = 0
         steps = 0
@@ -347,7 +348,7 @@ def main():
             embeddings = model(landmarks)
             loss = criterion(embeddings, labels)
 
-            if loss.item() > 0:  # Only backprop if there are valid triplets
+            if loss.item() > 0:
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 optimizer.step()
@@ -377,7 +378,7 @@ def main():
                 'optimizer_state_dict': optimizer.state_dict(),
                 'train_loss': avg_train_loss,
                 'val_acc': val_acc,
-            }, 'sign_encoder_best.pth')
+            }, SAVE_PATH)
             print(f"✅ New Best Model! Accuracy: {val_acc:.2f}%")
             patience_counter = 0
         else:

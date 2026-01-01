@@ -1,113 +1,94 @@
-import torch
+import cv2
 import numpy as np
+import mediapipe as mp
+import torch
 import faiss
 import pickle
-from collections import deque, Counter
-import json
-import sys
-import os
+from collections import Counter
 
-sys.path.append('.')
+# Import model
 from train_model import SignLanguageEncoder
 
 
-class SignRecognitionEngine:
-
-    def __init__(
-            self,
-            model_path='sign_encoder_best.pth',
-            index_path='sign_vector_store.index',
-            metadata_path='metadata.pkl',
-            label_map_path='data/Dataset_Processed/label_map.npy'
-    ):
-        print("🚀 Initializing SignRecognitionEngine...")
+class ImprovedSignLanguageInference:
+    def __init__(self,
+                 model_path='data/sign_encoder_best.pth',
+                 index_path='data/sign_vector_store.index',
+                 metadata_path='data/metadata.pkl',
+                 confidence_threshold=0.65):
 
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-        print(f"   Device: {self.device}")
+        self.confidence_threshold = confidence_threshold
 
-        print("📦 Loading model...")
-        self.model = SignLanguageEncoder(
-            input_dim=201,
-            hidden_dim=256,
-            embedding_dim=128
-        )
-
+        # Load model
+        self.model = SignLanguageEncoder(input_dim=201, hidden_dim=256, embedding_dim=128)
         checkpoint = torch.load(model_path, map_location=self.device)
 
         if isinstance(checkpoint, dict) and 'model_state_dict' in checkpoint:
             self.model.load_state_dict(checkpoint['model_state_dict'])
-            print(f"   ✅ Loaded checkpoint from epoch {checkpoint.get('epoch', 'unknown')}")
-            if 'val_acc' in checkpoint:
-                print(f"   Training accuracy: {checkpoint['val_acc']:.2f}%")
         else:
             self.model.load_state_dict(checkpoint)
-            print("   ✅ Loaded model state_dict")
 
-        self.model = self.model.to(self.device)
+        self.model.to(self.device)
         self.model.eval()
-        print(f"   ✅ Model ready")
 
-        print("📚 Loading FAISS index...")
-        if not os.path.exists(index_path):
-            raise FileNotFoundError(f"FAISS index not found: {index_path}")
-
+        # Load FAISS index
         self.index = faiss.read_index(index_path)
-        print(f"   ✅ Loaded index: {self.index.ntotal:,} vectors")
 
-        print("📋 Loading metadata...")
-        if not os.path.exists(metadata_path):
-            raise FileNotFoundError(f"Metadata not found: {metadata_path}")
-
+        # Load metadata
         with open(metadata_path, 'rb') as f:
             self.metadata = pickle.load(f)
 
-        print(f"   ✅ Metadata: {self.metadata['num_classes']:,} classes")
+        self.label_map = self.metadata.get('label_map', {})
 
-        print("🏷️  Loading label map...")
+        # Create reverse mapping: class_id -> label_text
+        self.id_to_label = {}
+        for label_text, class_id in self.label_map.items():
+            self.id_to_label[class_id] = label_text
 
-        if 'label_map' in self.metadata:
-            self.label_map = self.metadata['label_map']
-            print(f"   ✅ Loaded from metadata: {len(self.label_map)} labels")
-        elif os.path.exists(label_map_path):
-            try:
-                if label_map_path.endswith('.npy'):
-                    self.label_map = np.load(label_map_path, allow_pickle=True).item()
-                elif label_map_path.endswith('.json'):
-                    with open(label_map_path, 'r', encoding='utf-8') as f:
-                        self.label_map = json.load(f)
-                else:
-                    try:
-                        self.label_map = np.load(label_map_path, allow_pickle=True).item()
-                    except:
-                        with open(label_map_path, 'r', encoding='utf-8') as f:
-                            self.label_map = json.load(f)
-                print(f"   ✅ Loaded from file: {len(self.label_map)} labels")
-            except Exception as e:
-                print(f"   ⚠️ Error loading label map: {e}")
-                self.label_map = None
-        else:
-            print(f"   ⚠️  Label map not found, using class IDs")
-            self.label_map = None
+        # Mediapipe
+        self.mp_holistic = mp.solutions.holistic
+        self.holistic = self.mp_holistic.Holistic(
+            min_detection_confidence=0.5,
+            min_tracking_confidence=0.5,
+            model_complexity=1
+        )
 
-        if self.label_map:
-            self.id_to_label = {v: k for k, v in self.label_map.items()}
-        else:
-            self.id_to_label = {i: f"Class_{i}" for i in set(self.metadata['labels'])}
+        print(f"✅ Model loaded: {len(self.label_map)} classes")
+        print(f"✅ FAISS index: {self.index.ntotal} vectors")
+        print(f"✅ Confidence threshold: {self.confidence_threshold}")
 
-        self.landmark_buffer = deque(maxlen=60)
-        self.prediction_history = deque(maxlen=5)
+    def extract_keypoints(self, results):
+        """Extract landmarks từ MediaPipe"""
+        N_UPPER_BODY_POSE = 25
+        N_HAND_LANDMARKS = 21
 
-        print("✨ Engine ready!\n")
+        pose_kps = np.zeros((N_UPPER_BODY_POSE, 3))
+        left_hand_kps = np.zeros((N_HAND_LANDMARKS, 3))
+        right_hand_kps = np.zeros((N_HAND_LANDMARKS, 3))
 
-    def normalize_landmarks(self, landmarks):
-        if len(landmarks.shape) == 1:
-            landmarks = landmarks.reshape(1, -1)
+        if results.pose_landmarks:
+            for i in range(min(N_UPPER_BODY_POSE, len(results.pose_landmarks.landmark))):
+                lm = results.pose_landmarks.landmark[i]
+                pose_kps[i] = [lm.x, lm.y, lm.z]
 
+        if results.left_hand_landmarks:
+            left_hand_kps = np.array([[lm.x, lm.y, lm.z] for lm in results.left_hand_landmarks.landmark])
+
+        if results.right_hand_landmarks:
+            right_hand_kps = np.array([[lm.x, lm.y, lm.z] for lm in results.right_hand_landmarks.landmark])
+
+        keypoints = np.concatenate([pose_kps, left_hand_kps, right_hand_kps])
+        return keypoints.flatten()
+
+    def normalize_landmarks(self, sequence):
+        """Normalize theo vai (giống preprocessing)"""
         LEFT_SHOULDER_IDX = 11
         RIGHT_SHOULDER_IDX = 12
 
-        normalized = []
-        for frame_flat in landmarks:
+        normalized_sequence = []
+
+        for frame_flat in sequence:
             frame = frame_flat.reshape(-1, 3)
 
             ls = frame[LEFT_SHOULDER_IDX, :3]
@@ -120,189 +101,279 @@ class SignRecognitionEngine:
                 shoulder_width = 1.0
 
             normalized_frame = (frame - center) / shoulder_width
-            normalized.append(normalized_frame.flatten())
+            normalized_sequence.append(normalized_frame.flatten())
 
-        return np.array(normalized)
+        return np.array(normalized_sequence)
 
-    def add_frame(self, landmarks):
+    def interpolate_to_60_frames(self, sequence, target_len=60):
+        """Interpolate về 60 frames"""
+        from scipy.interpolate import interp1d
 
-        normalized = self.normalize_landmarks(landmarks)[0]
-        self.landmark_buffer.append(normalized)
+        if len(sequence) < 2:
+            return np.zeros((target_len, sequence.shape[1]))
 
-    def should_predict(self):
-        return len(self.landmark_buffer) >= 30
+        if len(sequence) == target_len:
+            return sequence
 
-    def predict(self, confidence_threshold=0.7):
-        if len(self.landmark_buffer) < 30:
-            return None, 0.0, None
+        x_old = np.linspace(0, 1, len(sequence))
+        x_new = np.linspace(0, 1, target_len)
 
-        sequence = np.array(list(self.landmark_buffer))
+        interpolated = np.zeros((target_len, sequence.shape[1]))
 
-        if len(sequence) < 60:
-            # Pad with zeros
-            pad_size = 60 - len(sequence)
-            padding = np.zeros((pad_size, 201))
-            sequence = np.vstack([sequence, padding])
-        elif len(sequence) > 60:
-            # Take last 60
-            sequence = sequence[-60:]
+        for feature_idx in range(sequence.shape[1]):
+            f = interp1d(x_old, sequence[:, feature_idx], kind='linear')
+            interpolated[:, feature_idx] = f(x_new)
 
+        return interpolated
+
+    def process_video(self, video_path):
+        """Process video và extract sequence"""
+        cap = cv2.VideoCapture(video_path)
+        raw_sequence = []
+
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
+
+            # Convert to RGB
+            image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            image.flags.writeable = False
+            results = self.holistic.process(image)
+
+            # Extract keypoints
+            keypoints = self.extract_keypoints(results)
+            raw_sequence.append(keypoints)
+
+        cap.release()
+
+        if len(raw_sequence) < 5:
+            raise ValueError("Video quá ngắn! Cần ít nhất 5 frames")
+
+        raw_sequence = np.array(raw_sequence)
+
+        # Normalize
+        normalized = self.normalize_landmarks(raw_sequence)
+
+        # Interpolate to 60 frames
+        sequence_60 = self.interpolate_to_60_frames(normalized, 60)
+
+        return sequence_60
+
+    def predict_with_debug(self, sequence, k=10):
+        """
+        Predict với debug info chi tiết
+
+        Args:
+            sequence: (60, 201) normalized landmarks
+            k: số lượng neighbors để check
+
+        Returns:
+            dict với thông tin chi tiết
+        """
+        # Convert to tensor
         x = torch.FloatTensor(sequence).unsqueeze(0).to(self.device)
 
+        # Get embedding
         with torch.no_grad():
-            query_embedding = self.model(x).cpu().numpy()
+            embedding = self.model(x).cpu().numpy()
 
-        faiss.normalize_L2(query_embedding)
+        # Normalize embedding (critical!)
+        faiss.normalize_L2(embedding)
 
-        distances, indices = self.index.search(query_embedding, k=5)
+        # Search top-k
+        distances, indices = self.index.search(embedding, k)
 
-        top_idx = indices[0][0]
-        top_distance = distances[0][0]
+        # Get labels của top-k
+        top_labels = [self.metadata['labels'][idx] for idx in indices[0]]
+        top_scores = distances[0]
 
-        confidence = float(top_distance)
+        # Majority voting trong top-5
+        top5_labels = top_labels[:5]
+        label_counts = Counter(top5_labels)
+        predicted_class_id = label_counts.most_common(1)[0][0]
 
-        if confidence < confidence_threshold:
-            return None, confidence, None
+        # Lấy tên label
+        predicted_label = self.id_to_label.get(predicted_class_id, f"Unknown_{predicted_class_id}")
 
-        class_id = self.metadata['labels'][top_idx]
-        label_text = self.id_to_label.get(class_id, f"Unknown_{class_id}")
+        # Top-1 confidence
+        top1_confidence = float(top_scores[0])
 
-        return label_text, confidence, class_id
+        # Check confidence threshold
+        is_confident = top1_confidence >= self.confidence_threshold
 
-    def predict_smooth(self, confidence_threshold=0.7):
-        label, confidence, class_id = self.predict(confidence_threshold)
+        # Tính consistency (bao nhiêu % trong top-5 cùng class)
+        consistency = label_counts.most_common(1)[0][1] / 5.0
 
-        if label is None:
-            return None, 0.0, None
+        # Gap giữa top-1 và top-2
+        gap = top_scores[0] - top_scores[1] if len(top_scores) > 1 else 1.0
 
-        self.prediction_history.append((label, confidence, class_id))
+        # Debug info
+        debug_info = {
+            'top_k_predictions': [
+                {
+                    'rank': i + 1,
+                    'class_id': int(top_labels[i]),
+                    'label': self.id_to_label.get(top_labels[i], f"Unknown_{top_labels[i]}"),
+                    'score': float(top_scores[i])
+                }
+                for i in range(min(k, len(top_labels)))
+            ],
+            'top5_consistency': f"{consistency * 100:.1f}%",
+            'top1_top2_gap': f"{gap:.4f}"
+        }
 
-        if len(self.prediction_history) < 3:
-            return None, 0.0, None
+        # Rejection reasons
+        rejection_reasons = []
+        if top1_confidence < self.confidence_threshold:
+            rejection_reasons.append(f"Low confidence ({top1_confidence:.2%} < {self.confidence_threshold:.2%})")
+        if gap < 0.05:
+            rejection_reasons.append(f"Ambiguous (gap={gap:.4f})")
+        if consistency < 0.6:
+            rejection_reasons.append(f"Inconsistent top-5 ({consistency * 100:.0f}%)")
 
-        recent_labels = [l for l, c, cid in self.prediction_history]
-        counter = Counter(recent_labels)
-        most_common_label, count = counter.most_common(1)[0]
+        return {
+            'status': 'accepted' if is_confident and not rejection_reasons else 'rejected',
+            'predicted_class_id': int(predicted_class_id),
+            'predicted_label': predicted_label,
+            'confidence': top1_confidence,
+            'rejection_reasons': rejection_reasons if rejection_reasons else None,
+            'debug': debug_info
+        }
 
-        if count >= 3:
-            avg_confidence = np.mean([
-                c for l, c, cid in self.prediction_history if l == most_common_label
-            ])
+    def predict_video(self, video_path, verbose=True):
+        """
+        Predict từ video file
+        """
+        # Process video
+        sequence = self.process_video(video_path)
 
-            for l, c, cid in self.prediction_history:
-                if l == most_common_label:
-                    return most_common_label, avg_confidence, cid
+        # Predict
+        result = self.predict_with_debug(sequence, k=10)
 
-        return None, 0.0, None
+        if verbose:
+            self._print_result(result)
 
-    def clear_buffer(self):
-        self.landmark_buffer.clear()
-        self.prediction_history.clear()
+        return result
 
-    def get_top_k_predictions(self, k=5, confidence_threshold=0.5):
-        if len(self.landmark_buffer) < 30:
-            return []
+    def _print_result(self, result):
+        """In kết quả đẹp"""
+        print("\n" + "=" * 60)
+        print("🎯 PREDICTION RESULT")
+        print("=" * 60)
 
-        sequence = np.array(list(self.landmark_buffer))
+        if result['status'] == 'accepted':
+            print(f"✅ Status: ACCEPTED")
+            print(f"📝 Prediction: {result['predicted_label']}")
+            print(f"🎲 Confidence: {result['confidence']:.2%}")
+        else:
+            print(f"❌ Status: REJECTED")
+            print(f"⚠️  Reasons:")
+            for reason in result['rejection_reasons']:
+                print(f"   - {reason}")
+            print(f"\n💡 Best guess: {result['predicted_label']} ({result['confidence']:.2%})")
 
-        if len(sequence) < 60:
-            pad_size = 60 - len(sequence)
-            sequence = np.vstack([sequence, np.zeros((pad_size, 201))])
-        elif len(sequence) > 60:
-            sequence = sequence[-60:]
+        print(f"\n📊 Top-5 consistency: {result['debug']['top5_consistency']}")
+        print(f"📏 Top-1 vs Top-2 gap: {result['debug']['top1_top2_gap']}")
 
-        x = torch.FloatTensor(sequence).unsqueeze(0).to(self.device)
+        print(f"\n🔝 Top-10 predictions:")
+        for pred in result['debug']['top_k_predictions'][:10]:
+            marker = "👉" if pred['rank'] == 1 else "  "
+            print(f"{marker} {pred['rank']:2d}. {pred['label']:25s} - Score: {pred['score']:.4f}")
 
-        with torch.no_grad():
-            query_embedding = self.model(x).cpu().numpy()
+        print("=" * 60 + "\n")
 
-        faiss.normalize_L2(query_embedding)
 
-        distances, indices = self.index.search(query_embedding, k=k)
+# ==========================================
+# DEBUGGING TOOLS
+# ==========================================
 
-        results = []
-        for dist, idx in zip(distances[0], indices[0]):
-            confidence = float(dist)
-
-            if confidence < confidence_threshold:
-                continue
-
-            class_id = self.metadata['labels'][idx]
-            label_text = self.id_to_label.get(class_id, f"Unknown_{class_id}")
-
-            results.append((label_text, confidence, class_id))
-
-        return results
-
-def main():
-
-    print("=" * 60)
-    print("TESTING SIGN LANGUAGE RECOGNITION ENGINE")
-    print("=" * 60)
-
-    try:
-        engine = SignRecognitionEngine()
-    except FileNotFoundError as e:
-        print(f"\n❌ Error: {e}")
-        print("\nMake sure you have:")
-        print("  1. sign_encoder_best.pth (trained model)")
-        print("  2. sign_vector_store.index (FAISS index)")
-        print("  3. metadata.pkl (metadata file)")
-        print("\nRun build_faiss_index.py first!")
-        return
-    except Exception as e:
-        print(f"\n❌ Unexpected error: {e}")
-        import traceback
-        traceback.print_exc()
-        return
-
-    test_sample_path = 'data/Dataset_Processed/0/0.npz'
-
-    if not os.path.exists(test_sample_path):
-        print(f"\n⚠️  Test sample not found: {test_sample_path}")
-        print("Using first available sample...")
-
-        data_dir = 'data/Dataset_Processed'
-        for class_id in sorted(os.listdir(data_dir)):
-            class_path = os.path.join(data_dir, class_id)
-            if os.path.isdir(class_path):
-                files = [f for f in os.listdir(class_path) if f.endswith(('.npy', '.npz'))]
-                if files:
-                    test_sample_path = os.path.join(class_path, files[0])
-                    break
-
-    print(f"\n📂 Loading test sample: {test_sample_path}")
-
-    if test_sample_path.endswith('.npz'):
-        data = np.load(test_sample_path)
-        test_landmarks = data['sequence']
-    else:
-        test_landmarks = np.load(test_sample_path)
-
-    print(f"   Shape: {test_landmarks.shape}")
-
-    print("\n🎬 Simulating streaming...")
-    for frame_idx, frame in enumerate(test_landmarks):
-        engine.add_frame(frame)
-
-        if engine.should_predict() and frame_idx % 5 == 0:
-            label, confidence, class_id = engine.predict_smooth(confidence_threshold=0.6)
-
-            if label:
-                print(f"   Frame {frame_idx:2d}: ✓ {label} (confidence: {confidence:.3f})")
-
-    print("\n🎯 Final top-5 predictions:")
-    top_k = engine.get_top_k_predictions(k=5, confidence_threshold=0.5)
-
-    if not top_k:
-        print("   No predictions above threshold")
-    else:
-        for i, (label, conf, cid) in enumerate(top_k, 1):
-            print(f"   {i}. {label:<30} confidence: {conf:.3f}")
-
-    print("\n✅ Test complete!")
+def verify_label_map(metadata_path='data/metadata.pkl'):
+    """Kiểm tra label map có đúng không"""
+    print("\n🔍 VERIFYING LABEL MAP...")
     print("=" * 60)
 
+    with open(metadata_path, 'rb') as f:
+        metadata = pickle.load(f)
+
+    label_map = metadata.get('label_map', {})
+
+    print(f"Total classes: {len(label_map)}")
+    print("\nAll labels:")
+
+    # Sort by class_id
+    sorted_labels = sorted(label_map.items(), key=lambda x: x[1])
+
+    for label_text, class_id in sorted_labels:
+        # Count samples in this class
+        count = sum(1 for l in metadata['labels'] if l == class_id)
+        print(f"  {class_id:3d}: {label_text:30s} ({count} samples)")
+
+    print("=" * 60)
+
+    return label_map
+
+
+def analyze_predictions(inference_engine, test_samples=5):
+    """Test trên vài samples ngẫu nhiên từ dataset"""
+    print("\n🧪 ANALYZING RANDOM SAMPLES...")
+    print("=" * 60)
+
+    metadata = inference_engine.metadata
+
+    # Lấy random samples
+    import random
+    sample_indices = random.sample(range(len(metadata['labels'])), test_samples)
+
+    for idx in sample_indices:
+        sample_path = metadata['metadata'][idx]['path']
+        true_label_id = metadata['labels'][idx]
+        true_label = inference_engine.id_to_label.get(true_label_id, "Unknown")
+
+        print(f"\n📁 Sample: {sample_path}")
+        print(f"✅ True label: {true_label} (ID: {true_label_id})")
+
+        # Load sequence
+        sequence = np.load(sample_path)
+
+        # Predict
+        result = inference_engine.predict_with_debug(sequence, k=10)
+
+        # Compare
+        is_correct = result['predicted_class_id'] == true_label_id
+        print(f"🎯 Predicted: {result['predicted_label']} (ID: {result['predicted_class_id']})")
+        print(f"📊 Result: {'✅ CORRECT' if is_correct else '❌ WRONG'}")
+        print(f"🎲 Confidence: {result['confidence']:.2%}")
+
+        if not is_correct:
+            print(f"\n⚠️  Top-5 predictions:")
+            for pred in result['debug']['top_k_predictions'][:5]:
+                marker = "✓" if pred['class_id'] == true_label_id else " "
+                print(f"   {marker} {pred['rank']}. {pred['label']} - {pred['score']:.4f}")
+
+
+# ==========================================
+# MAIN USAGE
+# ==========================================
 
 if __name__ == "__main__":
-    main()
+    # 1. Verify label map first
+    print("STEP 1: Verify Label Map")
+    label_map = verify_label_map()
+
+    # 2. Initialize inference engine
+    print("\nSTEP 2: Initialize Inference Engine")
+    inference = ImprovedSignLanguageInference(
+        confidence_threshold=0.65  # Có thể điều chỉnh 0.5-0.8
+    )
+
+    # 3. Analyze random samples
+    print("\nSTEP 3: Analyze Random Samples")
+    analyze_predictions(inference, test_samples=10)
+
+    # 4. Test trên video mới (nếu có)
+    print("\n" + "=" * 60)
+    print("READY FOR REAL-TIME INFERENCE!")
+    print("=" * 60)
+    print("\nUsage:")
+    print("  result = inference.predict_video('path/to/video.mp4')")
