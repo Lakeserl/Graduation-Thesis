@@ -1,15 +1,13 @@
 'use client';
 
-import GuestBackground from '@/components/GuestBackground';
-import { HASH_ROUTES, PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
-import { useAuth } from '@clerk/nextjs';
-import Link from 'next/link';
+import { AuthConditionalButton } from '@/components/auth/AuthConditionalButton';
+import { LinearPurpleBackground } from '@/components/layouts/LinearPurpleBackground';
+import { Button } from '@/components/ui/Button';
+import { HASH_ROUTES } from '@/lib/constants';
 
 export default function Home() {
-	const { userId } = useAuth();
-
 	return (
-		<GuestBackground>
+		<LinearPurpleBackground>
 			{/* Navigation */}
 			<nav className="fixed w-full z-50 glass shadow-sm transition-all duration-300">
 				<div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4 flex items-center justify-between">
@@ -17,29 +15,11 @@ export default function Home() {
 						Sign Connect
 					</h1>
 					<div className="flex gap-2 sm:gap-4">
-						{userId ? (
-							<Link
-								href={PROTECTED_ROUTES.MESSAGES}
-								className="px-4 sm:px-6 py-2 text-sm sm:text-base bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full hover:shadow-lg hover:scale-105 transition font-medium"
-							>
-								Go to Messages
-							</Link>
-						) : (
-							<>
-								<Link
-									href={ROUTES.LOGIN}
-									className="px-4 sm:px-6 py-2 text-sm sm:text-base text-indigo-600 hover:bg-indigo-50 rounded-full transition font-medium"
-								>
-									Login
-								</Link>
-								<Link
-									href={ROUTES.REGISTER}
-									className="px-4 sm:px-6 py-2 text-sm sm:text-base bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full hover:shadow-lg hover:scale-105 transition font-medium"
-								>
-									Sign Up
-								</Link>
-							</>
-						)}
+						<AuthConditionalButton
+							size="sm"
+							authenticatedText="Go to Messages"
+							unauthenticatedText="Sign Up"
+						/>
 					</div>
 				</div>
 			</nav>
@@ -59,27 +39,20 @@ export default function Home() {
 							video calling and real-time sign language recognition.
 						</p>
 						<div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center animate-slide-up animate-delay-200 px-4">
-							{userId ? (
-								<Link
-									href={PROTECTED_ROUTES.MESSAGES}
-									className="px-6 sm:px-8 py-3 sm:py-4 bg-white text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-indigo-50 transition shadow-xl hover:scale-105 active:scale-95"
-								>
-									Go to Messages
-								</Link>
-							) : (
-								<Link
-									href={ROUTES.REGISTER}
-									className="px-6 sm:px-8 py-3 sm:py-4 bg-white text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-indigo-50 transition shadow-xl hover:scale-105 active:scale-95"
-								>
-									Get Started Free
-								</Link>
-							)}
-							<Link
+							<AuthConditionalButton
+								variant="secondary"
+								size="md"
+								authenticatedText="Go to Messages"
+								unauthenticatedText="Get Started Free"
+							/>
+							<Button
+								variant="secondary"
+								size="md"
 								href={HASH_ROUTES.FEATURES}
-								className="px-6 sm:px-8 py-3 sm:py-4 glass text-indigo-600 rounded-full text-base sm:text-lg font-bold hover:bg-white/20 transition shadow-xl hover:scale-105 active:scale-95"
+								className="glass"
 							>
 								Learn More
-							</Link>
+							</Button>
 						</div>
 					</div>
 				</div>
@@ -158,21 +131,12 @@ export default function Home() {
 							Join Sign Connect today and experience the future of deaf
 							communication. It&apos;s free, secure, and easy to use.
 						</p>
-						{userId ? (
-							<Link
-								href={PROTECTED_ROUTES.MESSAGES}
-								className="inline-block px-8 sm:px-10 py-3 sm:py-4 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full text-base sm:text-lg font-bold hover:shadow-lg hover:scale-105 transition"
-							>
-								Go to Messages
-							</Link>
-						) : (
-							<Link
-								href={ROUTES.REGISTER}
-								className="inline-block px-8 sm:px-10 py-3 sm:py-4 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-full text-base sm:text-lg font-bold hover:shadow-lg hover:scale-105 transition"
-							>
-								Create Free Account
-							</Link>
-						)}
+						<AuthConditionalButton
+							variant="primary"
+							size="lg"
+							authenticatedText="Go to Messages"
+							unauthenticatedText="Create Free Account"
+						/>
 					</div>
 				</div>
 			</div>
@@ -181,6 +145,6 @@ export default function Home() {
 			<footer className="bg-white/80 backdrop-blur-md py-8 text-center text-gray-600">
 				<p>© 2025 Sign Connect. All rights reserved.</p>
 			</footer>
-		</GuestBackground>
+		</LinearPurpleBackground>
 	);
 }

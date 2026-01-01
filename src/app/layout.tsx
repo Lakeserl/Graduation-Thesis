@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-	title: 'VietSign Connect - Video Calling for the Deaf',
+	title: 'Sign Connect - Video Calling for the Deaf',
 	description:
 		'Connect with the deaf community through video calls and real-time sign language recognition.',
 };

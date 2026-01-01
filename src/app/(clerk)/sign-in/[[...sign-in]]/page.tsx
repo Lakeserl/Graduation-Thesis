@@ -1,12 +1,13 @@
-import GuestBackground from '@/components/GuestBackground';
+import { CenteredLayout } from '@/components/layouts/CenteredLayout';
+import { LinearPurpleBackground } from '@/components/layouts/LinearPurpleBackground';
 import { SignIn } from '@clerk/nextjs';
 
 export default function Page() {
 	return (
-		<GuestBackground>
-			<div className="flex justify-center items-center h-screen">
+		<LinearPurpleBackground>
+			<CenteredLayout>
 				<SignIn withSignUp={true} />
-			</div>
-		</GuestBackground>
+			</CenteredLayout>
+		</LinearPurpleBackground>
 	);
 }
