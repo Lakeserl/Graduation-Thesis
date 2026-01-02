@@ -21,7 +21,7 @@
 		"paths": {
 			"@/*": ["./src/*"]
 		},
-		"typeRoots": ["./types", "./node_modules/@types"]
+		"typeRoots": ["src/types", "./node_modules/@types"]
 	},
 	"include": [
 		"next-env.d.ts",
@@ -30,7 +30,7 @@
 		".next/types/**/*.ts",
 		".next/dev/types/**/*.ts",
 		"**/*.mts",
-		"types/*.d.ts",
+		"src/types/*.d.ts",
 		".next/dev/dev/types/**/*.ts"
 	],
 	"exclude": ["node_modules"]

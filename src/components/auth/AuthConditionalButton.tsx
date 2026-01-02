@@ -18,7 +18,7 @@ export function AuthConditionalButton({
 	authenticatedText = 'Go to Messages',
 	unauthenticatedText = 'Get Started Free',
 	authenticatedHref = PROTECTED_ROUTES.MESSAGES,
-	unauthenticatedHref = ROUTES.REGISTER,
+	unauthenticatedHref = ROUTES.LOGIN,
 	variant = 'primary',
 	size = 'md',
 	className = '',
