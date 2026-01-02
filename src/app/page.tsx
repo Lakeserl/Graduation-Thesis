@@ -3,7 +3,7 @@
 import { AuthConditionalButton } from '@/components/auth/AuthConditionalButton';
 import { LinearPurpleBackground } from '@/components/layouts/LinearPurpleBackground';
 import { Button } from '@/components/ui/Button';
-import { HASH_ROUTES } from '@/lib/constants';
+import { HASH_ROUTES, ROUTES } from '@/lib/constants';
 
 export default function Home() {
 	return (
@@ -15,6 +15,12 @@ export default function Home() {
 						Sign Connect
 					</h1>
 					<div className="flex gap-2 sm:gap-4">
+						<AuthConditionalButton
+							size="sm"
+							authenticatedText=""
+							unauthenticatedText="Sign In"
+							unauthenticatedHref={ROUTES.LOGIN}
+						/>
 						<AuthConditionalButton
 							size="sm"
 							authenticatedText="Go to Messages"

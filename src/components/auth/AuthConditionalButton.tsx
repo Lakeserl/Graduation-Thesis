@@ -1,8 +1,8 @@
 'use client';
 
-import { useAuth } from '@clerk/nextjs';
-import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
 import { Button, ButtonSize, ButtonVariant } from '@/components/ui/Button';
+import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
+import { useAuth } from '@clerk/nextjs';
 
 interface AuthConditionalButtonProps {
 	authenticatedText?: string;
@@ -24,6 +24,8 @@ export function AuthConditionalButton({
 	className = '',
 }: AuthConditionalButtonProps) {
 	const { userId } = useAuth();
+
+	if (authenticatedText === '' && userId) return <></>;
 
 	return (
 		<Button
