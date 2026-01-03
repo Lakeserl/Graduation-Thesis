@@ -53,6 +53,9 @@ export function NoPermissionResponse() {
 export function UnauthorizedResponse() {
 	return ErrorResponse(new Error(ResponseText.Unauthorized));
 }
+export function CannotBeEmptyResponse(variable: string) {
+	return ErrorResponse(new Error(ResponseText.CannotBeEmpty(variable)));
+}
 // Custom Response.
 export function SomethingWentWrongResponse() {
 	return ErrorResponse(new Error(ResponseText.SomethingWentWrong));

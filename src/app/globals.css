@@ -70,6 +70,10 @@ select {
 	color: var(--color-black);
 }
 
+button {
+	cursor: pointer;
+}
+
 /* Custom Utilities */
 .glass {
 	background: rgba(255, 255, 255, 0.7);

@@ -81,6 +81,9 @@ export const ResponseText = {
 	TooWeak: (variable: string) => {
 		return `${variable} is too weak.`;
 	},
+	CannotBeEmpty: (variable: string) => {
+		return `${variable} cannot be empty.`;
+	},
 	BadRequest: `Bad Request.`,
 	NoPermission: `You do not have permission to access this resource.`,
 	Unauthorized: `Unauthorized.`,
