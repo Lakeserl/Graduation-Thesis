@@ -1,22 +1,15 @@
 'use client';
 
-import { useUser } from '@clerk/nextjs';
+import { useClerkUser } from '@/context/ClerkUserContext';
 import { useState } from 'react';
 
 export default function ProfilePage() {
-	const { user } = useUser();
+	const { user } = useClerkUser();
 
 	const [editing, setEditing] = useState(false);
 	const [firstName, setFirstName] = useState(user?.firstName ?? '');
 	const [lastName, setLastName] = useState(user?.lastName ?? '');
-	/**
-	 * Honestly, unsafeMetadata is fine here since it's user-provided content
-	 * and not sensitive. Just need to be careful about XSS when rendering.
-	 */
-	const unsafeBio = user?.unsafeMetadata?.bio;
-	const [bio, setBio] = useState(
-		typeof unsafeBio === 'string' ? unsafeBio : ''
-	);
+	const [bio, setBio] = useState(user?.bio ?? '');
 	const [saving, setSaving] = useState(false);
 
 	const handleSave = async () => {
@@ -125,7 +118,7 @@ export default function ProfilePage() {
 								/>
 							) : (
 								<div className="text-sm sm:text-base text-gray-800">
-									{bio || 'No bio yet'}
+									{bio || '*No bio yet*'}
 								</div>
 							)}
 						</div>
