@@ -1,0 +1,40 @@
+1. Precision, Recall và F1-Score
+
+Đây là bộ ba không thể thiếu khi Accuracy không nói lên tất cả.
+
+    Precision (Độ chính xác trên kết quả dự đoán): Trong số những lần máy đoán là chữ "A", có bao nhiêu lần nó thực sự là chữ "A"? (Quan trọng để tránh bắt nhầm tín hiệu).
+
+    Recall (Độ nhạy): Trong số tất cả các chữ "A" xuất hiện, máy nhận diện được bao nhiêu cái? (Quan trọng để không bỏ lỡ tín hiệu của người dùng).
+
+    F1-Score: Là trung bình điều hòa giữa Precision và Recall. Nếu F1-Score thấp, nghĩa là mô hình của bạn đang bị lệch (học tủ hoặc đoán mò).
+
+2. Confusion Matrix (Ma trận nhầm lẫn)
+
+Đây là công cụ cực kỳ quyền lực để giải thích tại sao bạn muốn đổi từ Metric Learning sang phương pháp khác.
+
+    Nó cho bạn thấy lớp nào đang bị nhầm với lớp nào.
+
+    Ví dụ: Trong thủ ngữ VSL, dấu "O" và dấu "D" có thể có khung hình khá giống nhau. Confusion Matrix sẽ chỉ rõ: "Thưa thầy, máy đang bị nhầm 30% dấu O sang dấu D, nên em cần bổ sung thêm đặc trưng về handsign".
+
+3. Loss (Hàm mất mát)
+
+Bạn cần quan sát biểu đồ Loss qua các Epoch:
+
+    Training Loss vs. Validation Loss: Nếu Training Loss giảm mà Validation Loss lại đi ngang hoặc tăng lên, bạn đang bị Overfitting (mô hình học vẹt dữ liệu train nhưng không hiểu dữ liệu thực tế).
+
+    Với Metric Learning, bạn cần quan tâm đến các loại Loss đặc thù như Triplet Loss hoặc Contrastive Loss (xem khoảng cách giữa các vector đặc trưng có thực sự tách rời nhau không).
+
+4. Inference Time (Thời gian suy luận/độ trễ)
+
+Vì dự án của bạn hướng tới việc demo thực tế (và có thể là giao tiếp thời gian thực), tham số này cực kỳ quan trọng:
+
+    FPS (Frames Per Second): Mô hình xử lý được bao nhiêu khung hình/giây?
+
+    Latency: Mất bao nhiêu mili giây để nhận diện xong một cử chỉ? Nếu Accuracy 99% mà mất 2 giây mới nhận diện xong 1 dấu thì sẽ không dùng để giao tiếp được.
+
+5. Robustness (Tính bền vững)
+
+Đây không phải là một con số trong lúc train, nhưng bạn cần test để báo cáo:
+    Độ sáng (Lighting): Mô hình còn đúng khi thiếu sáng không?
+    Khoảng cách: Tay xa hay gần camera có làm sai lệch kết quả không?
+    Nền (Background): Nếu nền phía sau lộn xộn, mô hình có bị nhiễu không?

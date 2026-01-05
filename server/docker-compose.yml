@@ -1,0 +1,6 @@
+services:
+  redis:
+    image: redis:latest
+    container_name: redis_auth
+    ports:
+      - "6388:6379"

@@ -1,6 +1,4 @@
 tensorflow
-fastapi
-uvicorn
 opencv-python
 mediapipe
 gtts
@@ -18,3 +16,19 @@ huggingface_hub
 webdriver_manager
 torch
 faiss-cpu
+
+#BACKEND
+uvicorn
+fastapi
+pydantic
+pydantic-settings==2.9.1
+pydantic_core==2.33.1
+SQLAlchemy==2.0.34
+python-dotenv==1.0.0
+PYYAML
+alembic
+requests
+psycopg2-binary
+python-jose
+passlib[argon2]
+redis

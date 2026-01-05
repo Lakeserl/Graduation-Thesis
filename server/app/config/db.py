@@ -1,73 +1,86 @@
 import os
+import logging
+from typing import AsyncGenerator
 
+import redis
 from dotenv import load_dotenv
-from sqlalchemy.ext.asyncio import create_async_engine
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.ext.asyncio import AsyncSession
-from contextlib import asynccontextmanager
-from config.database.factory import DatabaseFactory
 from config.settings import DATABASE_URL
-from utils.db_decorator import enable_proactive_sequence_sync
-
-import logging
 
 logger = logging.getLogger(__name__)
 load_dotenv(override=True)
+
+# engine = create_async_engine(
+#     DATABASE_URL,
+#     pool_size=20,
+#     max_overflow=30,
+#     pool_timeout=60,
+#     pool_recycle=1800,
+#     pool_pre_ping=True
+#     )
+#     ĐỪNG XÓA, PHÒNG HỜ THÔI CHỨ DELL XÀI
 
 engine = create_async_engine(
     DATABASE_URL,
     echo=False,
     future=True,
 )
-SessionLocal = sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
 
+SessionLocal = sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False
+)
 
-async def get_gesys_database():
-    try:
-        database = DatabaseFactory.get_database(
-            db_type="rdbms",
-            db_url=DATABASE_URL,
-            engine=engine,
-            session_factory=SessionLocal
+redis_client: Redis = None
+
+async def get_redis() -> Redis:
+    global redis_client
+    if redis_client is None:
+        redis_client = Redis.from_url(
+            f"redis://:{os.getenv('REDIS_PASSWORD')}@localhost:6388",
+            encoding="utf-8",
+            decode_responses=True,
+            max_connections=50
         )
-        crud = database.create_crud_operations()
+    return redis_client
 
-        yield crud
+async def close_redis():
+    global redis_client
+    if redis_client:
+        await redis_client.close()
+        redis_client = None
 
-    except Exception as e:
-        raise e
-
-
-async def get_db():
-    db = SessionLocal()
-    enable_proactive_sequence_sync(db)
-    try:
-
-        yield db
-        await db.commit()
-    except Exception as e:
-        await db.rollback()
-        raise e
-    finally:
-        await db.close()
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    async with SessionLocal() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception as e:
+            await session.rollback()
+            raise
+        finally:
+            await session.close()
 
 sync_database_url = DATABASE_URL.replace('+asyncpg', '').replace('+aiomysql', '+pymysql')
 
 if sync_database_url.startswith("sqlite"):
-    # SQLite does not support pool_size, max_overflow, pool_timeout
-    sync_engine = create_engine(sync_database_url)
+    sync_engine = create_engine(sync_database_url, echo=False)
 else:
     sync_engine = create_engine(
         sync_database_url,
+        echo=False,
         pool_size=10,
         max_overflow=20,
         pool_timeout=30,
         pool_recycle=1800,
         pool_pre_ping=True
     )
-SyncSessionLocal = sessionmaker(bind=sync_engine, expire_on_commit=False)
 
+SyncSessionLocal = sessionmaker(bind=sync_engine, expire_on_commit=False)
 
 def get_db_sync():
     db = SyncSessionLocal()
@@ -75,7 +88,9 @@ def get_db_sync():
         yield db
         db.commit()
     except Exception as e:
+        logger.error(f"Sync database error: {e}")
         db.rollback()
-        raise e
+        raise
     finally:
         db.close()
+

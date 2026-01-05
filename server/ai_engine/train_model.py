@@ -360,7 +360,6 @@ def main():
 
         avg_train_loss = train_loss / max(steps, 1)
 
-        # --- VALIDATION ---
         val_acc = compute_accuracy(model, val_loader, DEVICE, k=5)
 
         current_lr = optimizer.param_groups[0]['lr']

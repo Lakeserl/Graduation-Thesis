@@ -1,34 +1,27 @@
 import os
 
-from asol.config.loader import ConfigLoader
 from dotenv import load_dotenv
-
 
 load_dotenv()
 
-config_loader = ConfigLoader()
+DATABASE_URL = os.getenv("DATABASE_URL")
 
-AWS_RDS_URL = config["AWS"]["aws_rds_url"]
-DATABASE_URL =AWS_RDS_URL
+#JWT
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
 
-try:
-    redis_section = config["REDIS"]
-except KeyError:
-    redis_section = None
+if not JWT_SECRET_KEY:
+    raise ValueError("JWT_SECRET_KEY must be set in environment variables")
 
-def _get_redis_config_value(key: str) -> str | None:
-    if not redis_section:
-        return None
-    try:
-        return redis_section.get(key, fallback=None)  # type: ignore[attr-defined]
-    except Exception:
-        return None
+JWT_ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 15
+REFRESH_TOKEN_EXPIRE_DAYS = 7
 
-_raw_redis_url = os.getenv("REDIS_URL") or _get_redis_config_value("redis_url") or "redis://localhost:6379/0"
-_raw_redis_username = os.getenv("REDIS_USERNAME") or _get_redis_config_value("redis_username")
-_raw_redis_password = os.getenv("REDIS_PASSWORD") or _get_redis_config_value("redis_password")
+REDIS_URL = f"redis://:{os.getenv('REDIS_PASSWORD')}@localhost:6388"
+REDIS_PASSWORD = os.getenv("REDIS_PASSWORD")
 
-MASTER_PASSWORD_ENABLED = config["MASTER_PASSWORD"]["enabled"]
-MASTER_PASSWORD_HASHED = os.getenv("MASTER_PASSWORD_HASHED", "a-very-secure-password")
+RATE_LIMIT_PER_MINUTE = 60
+RATE_LIMIT_LOGIN_PER_HOUR = 5
 
-
+ARGON2_TIME_COST = 2
+ARGON2_MEMORY_COST = 65536
+ARGON2_PARALLELISM = 4
