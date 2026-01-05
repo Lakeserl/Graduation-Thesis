@@ -13,6 +13,7 @@ model User {
     email     String?
     firstName String
     lastName  String
+    avatar    String?
     createdAt DateTime @default(now())
     lastSeen  DateTime @default(now())
     updatedAt DateTime @updatedAt
@@ -23,6 +24,9 @@ model User {
     sentMessages           Message[]    @relation("SentMessages")
     receivedMessages       Message[]    @relation("ReceivedMessages")
     callLogs               CallLog[]
+
+    conversationsAsUser1 Conversation[] @relation("User1Conversations")
+    conversationsAsUser2 Conversation[] @relation("User2Conversations")
 }
 
 enum FriendshipStatus {
@@ -54,7 +58,6 @@ enum MessageType {
     TEXT
     IMAGE
     VIDEO
-    SIGN_LANGUAGE
     SYSTEM
 }
 
@@ -71,6 +74,8 @@ model Message {
 
     receiverId String
     receiver   User   @relation("ReceivedMessages", fields: [receiverId], references: [userId], onDelete: Cascade)
+
+    conversationAsLatest Conversation? @relation("LatestMessage")
 
     @@index([senderId])
     @@index([receiverId])
@@ -102,4 +107,24 @@ model CallLog {
     @@index([callerId])
     @@index([receiverId])
     @@index([startedAt])
+}
+
+model Conversation {
+    id String @id @default(uuid())
+
+    user1Id String
+    user1   User   @relation("User1Conversations", fields: [user1Id], references: [userId], onDelete: Cascade)
+
+    user2Id String
+    user2   User   @relation("User2Conversations", fields: [user2Id], references: [userId], onDelete: Cascade)
+
+    latestMessageId String?  @unique
+    latestMessage   Message? @relation("LatestMessage", fields: [latestMessageId], references: [id])
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@unique([user1Id, user2Id])
+    @@index([user1Id])
+    @@index([user2Id])
 }

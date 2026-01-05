@@ -1,5 +1,6 @@
 'use client';
 
+import { AvatarFrame } from '@/components/ui/AvatarFrame';
 import { useClerkUser } from '@/context/ClerkUserContext';
 import { useState } from 'react';
 
@@ -50,18 +51,12 @@ export default function ProfilePage() {
 				<div className="bg-white rounded-xl shadow-lg p-6 sm:p-8">
 					<div className="text-center place-items-center mb-6 sm:mb-8">
 						<div className="my-2">
-							{user?.imageUrl ? (
-								// eslint-disable-next-line @next/next/no-img-element
-								<img
-									src={user.imageUrl}
-									alt={user.firstName || 'User'}
-									className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover shadow-md group-hover:scale-110 transition border-2 border-b-purple-400"
-								/>
-							) : (
-								<div className="w-20 h-20 sm:w-24 sm:h-24 bg-linear-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-md group-hover:scale-110 transition text-sm sm:text-base">
-									{user?.firstName?.[0] || 'U'}
-								</div>
-							)}
+							<AvatarFrame
+								avatarUrl={user?.imageUrl}
+								username={user?.firstName}
+								frameWidth={20}
+								className="sm:w-24 sm:h-24"
+							/>
 						</div>
 						<h1 className="text-2xl sm:text-3xl font-bold text-gray-800">
 							{user?.firstName ?? ''} {user?.lastName ?? ''}

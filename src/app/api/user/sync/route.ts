@@ -16,6 +16,7 @@ export async function POST() {
 			email: user.primaryEmailAddress?.emailAddress,
 			firstName: user.firstName,
 			lastName: user.lastName,
+			avatar: user.hasImage ? user.imageUrl : null,
 		});
 
 		return Response({

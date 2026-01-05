@@ -12,6 +12,7 @@ export async function GET(request: Request) {
 		email: user.primaryEmailAddress?.emailAddress,
 		firstName: user.firstName,
 		lastName: user.lastName,
+		avatar: user.hasImage ? user.imageUrl : null,
 	});
 
 	return NextResponse.redirect(new URL(ROUTES.HOME, request.url));

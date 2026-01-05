@@ -4,6 +4,7 @@ import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
 import { useAuth, useUser } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { AvatarFrame } from './AvatarFrame';
 
 export function MessagesHeader() {
 	const { user } = useUser();
@@ -51,18 +52,11 @@ export function MessagesHeader() {
 						onClick={() => setShowUserMenu(!showUserMenu)}
 						className="flex items-center gap-2 sm:gap-3 hover:bg-white/50 px-2 sm:px-4 py-2 rounded-full transition group"
 					>
-						{user?.imageUrl ? (
-							// eslint-disable-next-line @next/next/no-img-element
-							<img
-								src={user.imageUrl}
-								alt={user.firstName || 'User'}
-								className="w-10 h-10 rounded-full object-cover shadow-md group-hover:scale-110 transition border-2 border-b-purple-400"
-							/>
-						) : (
-							<div className="w-10 h-10 bg-linear-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold shadow-md group-hover:scale-110 transition text-sm sm:text-base">
-								{user?.firstName?.[0] || 'U'}
-							</div>
-						)}
+						<AvatarFrame
+							avatarUrl={user?.imageUrl}
+							username={user?.firstName}
+							frameWidth={10}
+						/>
 						<span className="hidden sm:inline font-medium text-gray-700 group-hover:text-indigo-600 transition">
 							{user?.firstName || 'User'}
 						</span>

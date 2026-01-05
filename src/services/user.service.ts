@@ -6,11 +6,13 @@ class UserService extends BaseService {
 		email,
 		firstName,
 		lastName,
+		avatar,
 	}: {
 		userId: string;
 		email?: string | null;
 		firstName?: string | null;
 		lastName?: string | null;
+		avatar?: string | null;
 	}) {
 		email ??= '';
 		firstName ??= '';
@@ -18,12 +20,18 @@ class UserService extends BaseService {
 
 		return this.prisma.user.upsert({
 			where: { userId: userId },
-			update: { firstName: firstName, lastName: lastName, email: email },
+			update: {
+				firstName: firstName,
+				lastName: lastName,
+				email: email,
+				avatar: avatar,
+			},
 			create: {
 				userId: userId,
 				firstName: firstName,
 				lastName: lastName,
 				email: email,
+				avatar: avatar,
 			},
 		});
 	}
