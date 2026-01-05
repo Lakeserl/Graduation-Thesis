@@ -9,12 +9,13 @@ datasource db {
 }
 
 model User {
-    userId    String    @unique
-    dob       DateTime?
-    bio       String?
-    createdAt DateTime  @default(now())
-    lastSeen  DateTime  @default(now())
-    updatedAt DateTime  @updatedAt
+    userId    String   @unique
+    email     String?
+    firstName String
+    lastName  String
+    createdAt DateTime @default(now())
+    lastSeen  DateTime @default(now())
+    updatedAt DateTime @updatedAt
 
     // Relationships
     sentFriendRequests     Friendship[] @relation("SentRequests")

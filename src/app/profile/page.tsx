@@ -14,7 +14,7 @@ export default function ProfilePage() {
 
 	const handleSave = async () => {
 		setSaving(true);
-		await user!
+		const clerkUpdated = await user!
 			.update({
 				firstName,
 				lastName,
@@ -23,16 +23,24 @@ export default function ProfilePage() {
 					bio,
 				},
 			})
-			.then(() => {
-				setEditing(false);
-			})
-			.catch((error) => {
-				console.error('Error updating profile:', error);
-				alert('There was an error saving your profile. Please try again.');
-			})
-			.finally(() => {
-				setSaving(false);
-			});
+			.catch((err) => err);
+
+		if (clerkUpdated instanceof Error) {
+			console.error('Error updating Clerk profile:', clerkUpdated);
+			alert('There was an error saving your profile. Please try again.');
+			setSaving(false);
+			return;
+		}
+
+		await fetch('/api/user/sync', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+			},
+		}).catch((err) => err);
+
+		setSaving(false);
+		setEditing(false);
 	};
 
 	return (
@@ -129,7 +137,7 @@ export default function ProfilePage() {
 									<button
 										onClick={handleSave}
 										disabled={saving}
-										className="flex-1 bg-indigo-600 text-white py-2 sm:py-3 rounded-lg font-semibold hover:bg-indigo-700 transition disabled:opacity-50 text-sm sm:text-base"
+										className="flex-1 bg-indigo-600 text-white py-2 sm:py-3 rounded-lg font-semibold hover:bg-indigo-700 transition text-sm sm:text-base"
 									>
 										{saving ? 'Saving...' : 'Save Changes'}
 									</button>
@@ -140,6 +148,7 @@ export default function ProfilePage() {
 											setLastName(user?.lastName || '');
 											setBio((user!.unsafeMetadata?.bio as string) || '');
 										}}
+										disabled={saving}
 										className="flex-1 bg-gray-200 text-gray-700 py-2 sm:py-3 rounded-lg font-semibold hover:bg-gray-300 transition text-sm sm:text-base"
 									>
 										Cancel
