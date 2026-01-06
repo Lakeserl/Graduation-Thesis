@@ -1,50 +1,33 @@
 import { MessageType } from '../../.prisma/generated';
 import { BaseService } from './base.services';
+import { conversationService } from './conversation.service';
 
 class MessageService extends BaseService {
+	get _() {
+		return this.prisma.message;
+	}
+
 	async createMessage(data: {
 		senderId: string;
 		receiverId: string;
 		content?: string;
 		type: MessageType;
 	}) {
-		// Create the message
-		const message = await this.prisma.message.create({
+		const newMessage = await this._.create({
 			data,
-		});
-
-		// Update or create conversation
-		await this.updateConversation(data.senderId, data.receiverId, message.id);
-
-		return message;
-	}
-
-	private async updateConversation(
-		senderId: string,
-		receiverId: string,
-		latestMessageId: string
-	) {
-		// Ensure user1Id is always the smaller ID for consistency
-		const [user1Id, user2Id] =
-			senderId < receiverId ? [senderId, receiverId] : [receiverId, senderId];
-
-		// Upsert conversation: create if doesn't exist, update if it does
-		await this.prisma.conversation.upsert({
-			where: {
-				user1Id_user2Id: {
-					user1Id,
-					user2Id,
-				},
-			},
-			create: {
-				user1Id,
-				user2Id,
-				latestMessageId,
-			},
-			update: {
-				latestMessageId,
+			select: {
+				id: true,
+				createdAt: true,
 			},
 		});
+
+		await conversationService.syncConversation(
+			data.senderId,
+			data.receiverId,
+			newMessage.id
+		);
+
+		return newMessage;
 	}
 
 	async getMessagesBetweenUsers(
@@ -58,7 +41,7 @@ class MessageService extends BaseService {
 		const limit = options?.limit ?? 50;
 		const skip = options?.skip ?? 0;
 
-		return this.prisma.message.findMany({
+		return this._.findMany({
 			where: {
 				OR: [
 					{ senderId: user1Id, receiverId: user2Id },
@@ -70,69 +53,61 @@ class MessageService extends BaseService {
 			},
 			take: limit,
 			skip: skip,
-			include: {
-				sender: {
-					select: {
-						userId: true,
-					},
-				},
-				receiver: {
-					select: {
-						userId: true,
-					},
-				},
+			select: {
+				id: true,
+				content: true,
+				type: true,
+				senderId: true,
+				createdAt: true,
 			},
 		});
 	}
 
-	async retrieveConversation(
-		userId: string,
+	async getMessagesBetweenUsersByCursor(
+		user1Id: string,
+		user2Id: string,
 		options?: {
 			limit?: number;
-			skip?: number;
+			cursor?: string;
 		}
 	) {
 		const limit = options?.limit ?? 50;
-		const skip = options?.skip ?? 0;
+		const cursor = options?.cursor;
 
-		return this.prisma.conversation.findMany({
-			where: {
-				OR: [{ user1Id: userId }, { user2Id: userId }],
-			},
-			include: {
-				user1: {
-					select: {
-						userId: true,
-						email: true,
-						firstName: true,
-						lastName: true,
-						avatar: true,
-					},
-				},
-				user2: {
-					select: {
-						userId: true,
-						email: true,
-						firstName: true,
-						lastName: true,
-						avatar: true,
-					},
-				},
-				latestMessage: {
-					select: {
-						id: true,
-						content: true,
-						type: true,
-						createdAt: true,
-						senderId: true,
-					},
-				},
-			},
-			orderBy: {
-				updatedAt: 'desc',
-			},
+		const whereCondition = {
+			OR: [
+				{ senderId: user1Id, receiverId: user2Id },
+				{ senderId: user2Id, receiverId: user1Id },
+			],
+		};
+
+		return this._.findMany({
+			where: cursor
+				? {
+						AND: [
+							whereCondition,
+							{
+								createdAt: {
+									lt: (
+										await this._.findUnique({
+											where: { id: cursor },
+											select: { createdAt: true },
+										})
+									)?.createdAt,
+								},
+							},
+						],
+					}
+				: whereCondition,
+			orderBy: { createdAt: 'desc' },
 			take: limit,
-			skip: skip,
+			select: {
+				id: true,
+				content: true,
+				type: true,
+				senderId: true,
+				createdAt: true,
+			},
 		});
 	}
 }

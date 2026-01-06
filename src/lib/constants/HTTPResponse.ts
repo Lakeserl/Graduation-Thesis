@@ -89,6 +89,7 @@ export const ResponseText = {
 	Unauthorized: `Unauthorized.`,
 	InvalidEmailOrPassword: `Invalid email or password.`,
 	DataIsMissing: `Data is missing.`,
+	SelfActionNotAllowed: `You cannot perform this action on yourself.`,
 
 	// Custom
 	SomethingWentWrong: `Something went wrong... Please try again or contact website owner for more informations.`,

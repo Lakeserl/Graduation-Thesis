@@ -1,0 +1,102 @@
+import {
+	BadRequestResponse,
+	CannotBeEmptyResponse,
+	InternalServerErrorResponse,
+	InvalidResponse,
+	InvalidTypeResponse,
+	MessageDataMapper,
+	Response,
+	SelfActionNotAllowedResponse,
+	UnauthorizedResponse,
+} from '@/lib/utilities';
+import { messageService } from '@/services/message.service';
+import { currentUser } from '@clerk/nextjs/server';
+
+interface RouteParams {
+	userId: string;
+}
+
+export async function GET(
+	request: Request,
+	{ params }: { params: Promise<RouteParams> }
+) {
+	try {
+		const user = await currentUser();
+		if (!user) return UnauthorizedResponse();
+
+		const { userId } = await params;
+		if (userId === user.id) return SelfActionNotAllowedResponse();
+
+		// Get pagination parameters from query string
+		const { searchParams } = new URL(request.url);
+
+		// Cursor-based pagination
+		const cursor = searchParams.get('cursor');
+		// Limit
+		const rawLimit = parseInt(searchParams.get('limit') || '50', 10);
+		if (isNaN(rawLimit) || rawLimit <= 0) return InvalidResponse('limit');
+		const limit = Math.min(rawLimit, 50); // Enforce maximum limit
+
+		const messages = await messageService.getMessagesBetweenUsersByCursor(
+			user.id,
+			userId,
+			{
+				limit,
+				cursor: cursor || undefined,
+			}
+		);
+
+		const mappedMessages = messages.map((msg) => MessageDataMapper(user.id, msg));
+
+		// Reverse to show oldest first
+		const reversedMessages = mappedMessages.reverse();
+
+		// Check if there are more messages
+		const hasMore = messages.length === limit;
+
+		return Response({
+			messages: reversedMessages,
+			hasMore,
+			nextCursor: messages.length > 0 ? messages[0].id : null,
+		});
+	} catch {
+		return InternalServerErrorResponse('Failed to fetch messages.');
+	}
+}
+
+export async function POST(
+	request: Request,
+	{ params }: { params: Promise<RouteParams> }
+) {
+	try {
+		const user = await currentUser();
+		if (!user) return UnauthorizedResponse();
+
+		const { userId: receiverId } = await params;
+		if (receiverId === user.id) return SelfActionNotAllowedResponse();
+
+		const reqPayload = await request.json().catch((e) => e);
+		if (reqPayload instanceof Error) return BadRequestResponse();
+		const { content, type = 'TEXT' } = reqPayload;
+
+		if (typeof content !== 'string')
+			return InvalidTypeResponse('content', 'string');
+		if (content.trim().length === 0) return CannotBeEmptyResponse('content');
+
+		const newMessage = await messageService.createMessage({
+			content,
+			type,
+			senderId: user.id,
+			receiverId,
+		});
+
+		// todo: Emit real-time event via WebSocket or Push Notification here
+
+		return Response({
+			...newMessage,
+		});
+	} catch (err) {
+		console.log(err);
+		return InternalServerErrorResponse('Failed to send message.');
+	}
+}

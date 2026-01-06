@@ -2,6 +2,10 @@ import { FriendshipStatus } from '../../.prisma/generated';
 import { BaseService } from './base.services';
 
 class FriendshipService extends BaseService {
+	get _() {
+		return this.prisma.friendship;
+	}
+
 	getAcceptedFriends(
 		userId: string,
 		options?: {
@@ -12,7 +16,7 @@ class FriendshipService extends BaseService {
 		const limit = options?.limit ?? 50;
 		const skip = options?.skip ?? 0;
 
-		return this.prisma.friendship.findMany({
+		return this._.findMany({
 			where: {
 				OR: [{ senderId: userId }, { receiverId: userId }],
 				status: FriendshipStatus.ACCEPTED,

@@ -1,6 +1,10 @@
 import { BaseService } from './base.services';
 
 class UserService extends BaseService {
+	get _() {
+		return this.prisma.user;
+	}
+
 	async syncUser({
 		userId,
 		email,
@@ -18,7 +22,7 @@ class UserService extends BaseService {
 		firstName ??= '';
 		lastName ??= '';
 
-		return this.prisma.user.upsert({
+		return this._.upsert({
 			where: { userId: userId },
 			update: {
 				firstName: firstName,
@@ -37,7 +41,7 @@ class UserService extends BaseService {
 	}
 
 	async updateLastSeen(userId: string) {
-		return this.prisma.user.update({
+		return this._.update({
 			where: { userId: userId },
 			data: { lastSeen: new Date() },
 		});
