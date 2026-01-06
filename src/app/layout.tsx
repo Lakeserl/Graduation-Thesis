@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import Script from 'next/script';
 import './globals.css';
+import StoreProvider from './StoreProvider';
 
 const geistSans = Geist({
 	variable: '--font-geist-sans',
@@ -29,19 +30,21 @@ export default function RootLayout({
 	return (
 		<ClerkProvider>
 			<ClerkUserProvider>
-				<html lang="en" suppressHydrationWarning>
-					<head>
-						<Script
-							src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"
-							crossOrigin="anonymous"
-						></Script>
-					</head>
-					<body
-						className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-					>
-						{children}
-					</body>
-				</html>
+				<StoreProvider>
+					<html lang="en" suppressHydrationWarning>
+						<head>
+							<Script
+								src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"
+								crossOrigin="anonymous"
+							></Script>
+						</head>
+						<body
+							className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+						>
+							{children}
+						</body>
+					</html>
+				</StoreProvider>
 			</ClerkUserProvider>
 		</ClerkProvider>
 	);

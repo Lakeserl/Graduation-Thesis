@@ -1,10 +1,12 @@
 import { configureStore } from '@reduxjs/toolkit';
-import FriendRequestsCountSlice from './friendRequests/FriendRequestsSlice';
+import { conversationsReducer } from './conversations/ConversationsSlice';
+import { friendRequestsReducer } from './friendRequests/FriendRequestsSlice';
 
 export const makeStore = () => {
 	return configureStore({
 		reducer: {
-			friendRequestsCount: FriendRequestsCountSlice,
+			friendRequests: friendRequestsReducer,
+			conversations: conversationsReducer,
 		},
 	});
 };

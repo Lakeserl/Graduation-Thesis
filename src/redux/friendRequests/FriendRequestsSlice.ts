@@ -18,4 +18,4 @@ const friendRequestsSlice = createSlice({
 });
 
 export const friendRequestsActions = friendRequestsSlice.actions;
-export default friendRequestsSlice.reducer;
+export const friendRequestsReducer = friendRequestsSlice.reducer;

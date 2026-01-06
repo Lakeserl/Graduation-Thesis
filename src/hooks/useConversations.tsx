@@ -1,0 +1,59 @@
+'use client';
+
+import { conversationsActions } from '@/redux/conversations/ConversationsSlice';
+import { useAppDispatch, useAppSelector } from '@/redux/hooks';
+import { useEffect, useRef } from 'react';
+
+export function useConversations(userId: string) {
+	const { setConversations, setLoading } = conversationsActions;
+
+	const dispatch = useAppDispatch();
+	const { conversations, isLoading } = useAppSelector(
+		(state) => state.conversations
+	);
+
+	// Use ref to track if we've already fetched
+	const hasFetchedRef = useRef(false);
+
+	useEffect(() => {
+		// Only fetch if:
+		// 1. We have a userId
+		// 2. We haven't fetched yet
+		// 3. We're not currently loading
+		// 4. We don't have conversations yet
+		if (
+			userId &&
+			!hasFetchedRef.current &&
+			!isLoading &&
+			conversations.length === 0
+		) {
+			hasFetchedRef.current = true;
+
+			const fetchConversations = async () => {
+				dispatch(setLoading(true));
+				try {
+					const response = await fetch(`/api/messages`);
+					const { data } = await response.json();
+					dispatch(setConversations(data.conversations));
+				} catch (error) {
+					console.error('Failed to fetch conversations:', error);
+					// Reset on error so it can retry
+					hasFetchedRef.current = false;
+				} finally {
+					dispatch(setLoading(false));
+				}
+			};
+
+			fetchConversations();
+		}
+	}, [
+		userId,
+		isLoading,
+		conversations.length,
+		dispatch,
+		setConversations,
+		setLoading,
+	]);
+
+	return { conversations, isLoading };
+}

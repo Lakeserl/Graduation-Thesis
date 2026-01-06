@@ -46,7 +46,9 @@ export async function GET(
 			}
 		);
 
-		const mappedMessages = messages.map((msg) => MessageDataMapper(user.id, msg));
+		const mappedMessages = messages.map((msg) =>
+			MessageDataMapper(user.id, msg)
+		);
 
 		// Reverse to show oldest first
 		const reversedMessages = mappedMessages.reverse();

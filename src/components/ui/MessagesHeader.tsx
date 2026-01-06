@@ -1,5 +1,6 @@
 'use client';
 
+import { useConversations } from '@/hooks/useConversations';
 import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
 import { useAuth, useUser } from '@clerk/nextjs';
 import Link from 'next/link';
@@ -35,6 +36,9 @@ export function MessagesHeader() {
 		console.log('Logging out...');
 		await auth.signOut({ redirectUrl: ROUTES.LOGIN });
 	};
+
+	// Fetch conversations
+	useConversations(user?.id || '');
 
 	return (
 		<header className="glass z-40 shadow-sm shrink-0">
