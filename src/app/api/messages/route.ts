@@ -41,7 +41,7 @@ export async function GET(request: Request) {
 			const oppositeUser = msg.user1Id === user.id ? msg.user2 : msg.user1;
 
 			return {
-				id: oppositeUser.userId,
+				userId: oppositeUser.userId,
 				firstName: oppositeUser.firstName,
 				lastName: oppositeUser.lastName,
 				avatar: oppositeUser.avatar,
