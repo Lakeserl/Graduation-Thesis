@@ -46,6 +46,7 @@ export async function GET(request: Request) {
 				lastName: oppositeUser.lastName,
 				avatar: oppositeUser.avatar,
 				lastMessage: MessageDataMapper(user.id, msg.lastMessage),
+				updateAt: msg.updatedAt,
 			};
 		});
 
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
 		const hasMore = conversations.length === limit;
 
 		return Response({
-			messages: reversedConversations,
+			conversations: reversedConversations,
 			hasMore,
 			nextCursor: limit,
 		});

@@ -48,9 +48,7 @@ class ConversationService extends BaseService {
 				OR: [{ user1Id: userId }, { user2Id: userId }],
 			},
 			orderBy: {
-				lastMessage: {
-					createdAt: 'desc',
-				},
+				updatedAt: 'desc',
 			},
 			take: limit,
 			skip: skip,
