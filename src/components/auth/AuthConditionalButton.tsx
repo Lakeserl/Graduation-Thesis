@@ -1,6 +1,10 @@
 'use client';
 
-import { Button, ButtonSize, ButtonVariant } from '@/components/ui/Button';
+import {
+	Button,
+	ButtonSize,
+	ButtonVariant,
+} from '@/components/ui/atoms/Button';
 import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
 import { useAuth } from '@clerk/nextjs';
 

@@ -5,7 +5,7 @@ import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
 import { useAuth, useUser } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { AvatarFrame } from './AvatarFrame';
+import { AvatarFrame } from '../display/AvatarFrame';
 
 export function MessagesHeader() {
 	const { user } = useUser();

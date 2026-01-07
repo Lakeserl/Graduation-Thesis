@@ -1,7 +1,7 @@
 'use client';
 
-import { LoadingAnimation } from '@/components/ui/LoadingAnimation';
-import { MessagesHeader } from '@/components/ui/MessagesHeader';
+import { LoadingAnimation } from '@/components/ui/feedback/LoadingAnimation';
+import { MessagesHeader } from '@/components/ui/features/MessagesHeader';
 import { useUser } from '@clerk/nextjs';
 
 interface LayoutWrapperProps {

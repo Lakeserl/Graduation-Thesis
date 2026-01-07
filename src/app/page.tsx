@@ -2,7 +2,7 @@
 
 import { AuthConditionalButton } from '@/components/auth/AuthConditionalButton';
 import { LinearPurpleBackground } from '@/components/layouts/LinearPurpleBackground';
-import { Button } from '@/components/ui/Button';
+import { Button } from '@/components/ui/atoms/Button';
 import { HASH_ROUTES, ROUTES } from '@/lib/constants';
 
 export default function Home() {

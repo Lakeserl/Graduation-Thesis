@@ -1,6 +1,6 @@
 'use client';
 
-import { AvatarFrame } from '@/components/ui/AvatarFrame';
+import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
 import { useClerkUser } from '@/context/ClerkUserContext';
 import { useState } from 'react';
 
