@@ -5,6 +5,15 @@ class UserService extends BaseService {
 		return this.prisma.user;
 	}
 
+	async isUserExists(userId: string) {
+		const user = await this._.findUnique({
+			where: { userId: userId },
+			select: { userId: true },
+		});
+
+		return !!user;
+	}
+
 	async syncUser({
 		userId,
 		email,
