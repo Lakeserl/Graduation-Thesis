@@ -46,7 +46,7 @@ export async function GET(request: Request) {
 				lastName: oppositeUser.lastName,
 				avatar: oppositeUser.avatar,
 				lastMessage: MessageDataMapper(user.id, msg.lastMessage),
-				updateAt: msg.updatedAt,
+				updatedAt: msg.updatedAt,
 			};
 		});
 

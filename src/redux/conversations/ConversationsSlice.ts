@@ -13,7 +13,7 @@ type Conversation = {
 		createdAt: Date;
 		sentByUser: boolean;
 	};
-	updateAt: Date;
+	updatedAt: Date;
 };
 
 interface ConversationsState {
@@ -40,10 +40,10 @@ const conversationsSlice = createSlice({
 			} else {
 				state.conversations.unshift(action.payload);
 			}
-			// Re-sort by updateAt
+			// Re-sort by updatedAt
 			state.conversations.sort(
 				(a, b) =>
-					new Date(b.updateAt).getTime() - new Date(a.updateAt).getTime()
+					new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
 			);
 		},
 		setLoading: (state, action: PayloadAction<boolean>) => {
