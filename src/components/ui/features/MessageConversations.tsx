@@ -27,7 +27,7 @@ export function MessageConversations({
 	const friendRequests = [];
 
 	return (
-		<div className="glass rounded-2xl sm:rounded-3xl shadow-xl p-4 sm:p-5 flex flex-col animate-slide-up h-[calc(100vh-7rem)] sm:h-[calc(100vh-10rem)]">
+		<div className="glass rounded-2xl sm:rounded-3xl shadow-xl p-4 sm:p-5 flex flex-col animate-slide-up h-[calc(100vh-7rem)] sm:h-[calc(100vh-10rem)] overflow-hidden">
 			<div className="flex items-center justify-between mb-4 sm:mb-6">
 				<h2 className="text-xl sm:text-2xl font-bold text-gray-800">
 					Conversations

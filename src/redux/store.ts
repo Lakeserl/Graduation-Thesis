@@ -1,12 +1,14 @@
 import { configureStore } from '@reduxjs/toolkit';
 import { conversationsReducer } from './conversations/ConversationsSlice';
 import { friendRequestsReducer } from './friendRequests/FriendRequestsSlice';
+import { messagesReducer } from './messages/MessagesSlice';
 
 export const makeStore = () => {
 	return configureStore({
 		reducer: {
 			friendRequests: friendRequestsReducer,
 			conversations: conversationsReducer,
+			messages: messagesReducer,
 		},
 	});
 };

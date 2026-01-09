@@ -50,16 +50,14 @@ export async function GET(request: Request) {
 			};
 		});
 
-		// Reverse to show oldest first
-		const reversedConversations = mappedConversations.reverse();
-
 		// Check if there are more messages
-		const hasMore = conversations.length === limit;
+		const conversationCount = mappedConversations.length;
+		const hasMore = conversationCount === limit;
 
 		return Response({
-			conversations: reversedConversations,
+			conversations: mappedConversations,
 			hasMore,
-			nextCursor: limit,
+			nextCursor: conversationCount,
 		});
 	} catch {
 		return InternalServerErrorResponse('Failed to fetch messages.');

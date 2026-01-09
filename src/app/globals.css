@@ -122,4 +122,5 @@ button:disabled {
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
 	background: #a5b4fc;
+	cursor: auto;
 }

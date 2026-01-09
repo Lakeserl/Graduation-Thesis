@@ -19,6 +19,8 @@ type Conversation = {
 interface ConversationsState {
 	conversations: Conversation[];
 	isLoading: boolean;
+	hasMore: boolean;
+	nextCursor: string | null;
 }
 
 const conversationsSlice = createSlice({
@@ -26,11 +28,15 @@ const conversationsSlice = createSlice({
 	initialState: {
 		conversations: [],
 		isLoading: false,
+		hasMore: false,
+		nextCursor: null,
 	} as ConversationsState,
 	reducers: {
+		// Set the entire conversations list
 		setConversations: (state, action: PayloadAction<Conversation[]>) => {
 			state.conversations = action.payload;
 		},
+		// Update or add a conversation
 		updateConversation: (state, action: PayloadAction<Conversation>) => {
 			const index = state.conversations.findIndex(
 				(c) => c.userId === action.payload.userId
@@ -46,8 +52,28 @@ const conversationsSlice = createSlice({
 					new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
 			);
 		},
+
+		// Set loading state
 		setLoading: (state, action: PayloadAction<boolean>) => {
 			state.isLoading = action.payload;
+		},
+
+		// Set hasMore flag
+		setHasMore: (state, action: PayloadAction<boolean>) => {
+			state.hasMore = action.payload;
+		},
+
+		// Set nextCursor for pagination
+		setNextCursor: (state, action: PayloadAction<string | null>) => {
+			state.nextCursor = action.payload;
+		},
+
+		// Dispose/Clear all conversations (e.g., on logout)
+		Dispose: (state) => {
+			state.conversations = [];
+			state.isLoading = false;
+			state.hasMore = false;
+			state.nextCursor = null;
 		},
 	},
 });

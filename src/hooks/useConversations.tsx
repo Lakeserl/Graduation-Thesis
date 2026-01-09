@@ -5,10 +5,11 @@ import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { useEffect, useRef } from 'react';
 
 export function useConversations(userId: string) {
-	const { setConversations, setLoading } = conversationsActions;
+	const { setConversations, setLoading, setHasMore, setNextCursor } =
+		conversationsActions;
 
 	const dispatch = useAppDispatch();
-	const { conversations, isLoading } = useAppSelector(
+	const { conversations, isLoading, hasMore, nextCursor } = useAppSelector(
 		(state) => state.conversations
 	);
 
@@ -34,7 +35,10 @@ export function useConversations(userId: string) {
 				try {
 					const response = await fetch(`/api/messages`);
 					const { data } = await response.json();
+
 					dispatch(setConversations(data.conversations));
+					dispatch(setHasMore(data.hasMore));
+					dispatch(setNextCursor(data.nextCursor));
 				} catch (error) {
 					console.error('Failed to fetch conversations:', error);
 					// Reset on error so it can retry
@@ -53,6 +57,10 @@ export function useConversations(userId: string) {
 		dispatch,
 		setConversations,
 		setLoading,
+		setHasMore,
+		setNextCursor,
+		hasMore,
+		nextCursor,
 	]);
 
 	return { conversations, isLoading };

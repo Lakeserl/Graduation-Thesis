@@ -22,6 +22,7 @@ export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 	return (
 		<div className="flex flex-col overflow-hidden">
 			<MessagesHeader />
+
 			{children}
 		</div>
 	);

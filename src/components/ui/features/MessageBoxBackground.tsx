@@ -4,7 +4,7 @@ interface MessageBoxBackgroundProps {
 
 export function MessageBoxBackground({ children }: MessageBoxBackgroundProps) {
 	return (
-		<div className="flex items-center justify-center glass rounded-2xl sm:rounded-3xl shadow-xl p-6 sm:p-8 h-full animate-slide-up">
+		<div className="flex items-center justify-center glass rounded-2xl sm:rounded-3xl shadow-xl animate-slide-up h-[calc(100vh-7rem)] sm:h-[calc(100vh-10rem)] overflow-hidden">
 			{children}
 		</div>
 	);

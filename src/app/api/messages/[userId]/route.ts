@@ -54,12 +54,13 @@ export async function GET(
 		const reversedMessages = mappedMessages.reverse();
 
 		// Check if there are more messages
-		const hasMore = messages.length === limit;
+		const messageCount = reversedMessages.length;
+		const hasMore = messageCount === limit;
 
 		return Response({
 			messages: reversedMessages,
 			hasMore,
-			nextCursor: messages.length > 0 ? messages[0].id : null,
+			nextCursor: hasMore ? (reversedMessages[0]?.id ?? null) : null,
 		});
 	} catch {
 		return InternalServerErrorResponse('Failed to fetch messages.');
