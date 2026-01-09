@@ -2,6 +2,9 @@
 
 import { useConversations } from '@/hooks/useConversations';
 import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
+import { conversationsActions } from '@/redux/conversations/ConversationsSlice';
+import { useAppDispatch } from '@/redux/hooks';
+import { messagesActions } from '@/redux/messages/MessagesSlice';
 import { useAuth, useUser } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -10,6 +13,11 @@ import { AvatarFrame } from '../display/AvatarFrame';
 export function MessagesHeader() {
 	const { user } = useUser();
 	const auth = useAuth();
+
+	// Dispose/Clean up on logout
+	const dispatch = useAppDispatch();
+	const { ConversationDispose } = conversationsActions;
+	const { MessagesDispose } = messagesActions;
 
 	// For user dropdown menu
 	const [showUserMenu, setShowUserMenu] = useState(false);
@@ -34,7 +42,11 @@ export function MessagesHeader() {
 
 	const handleLogout = async () => {
 		console.log('Logging out...');
-		await auth.signOut({ redirectUrl: ROUTES.LOGIN });
+
+		await auth.signOut({ redirectUrl: ROUTES.LOGIN }).then(() => {
+			dispatch(ConversationDispose());
+			dispatch(MessagesDispose());
+		});
 	};
 
 	// Fetch conversations

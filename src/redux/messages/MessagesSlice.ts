@@ -137,7 +137,7 @@ const messagesSlice = createSlice({
 		},
 
 		// Dispose/Clear all messages (e.g., on logout)
-		Dispose: (state) => {
+		MessagesDispose: (state) => {
 			state.messagesByUser = {};
 			state.loadingByUser = {};
 			state.hasMoreByUser = {};

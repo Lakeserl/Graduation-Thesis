@@ -69,7 +69,7 @@ const conversationsSlice = createSlice({
 		},
 
 		// Dispose/Clear all conversations (e.g., on logout)
-		Dispose: (state) => {
+		ConversationDispose: (state) => {
 			state.conversations = [];
 			state.isLoading = false;
 			state.hasMore = false;
