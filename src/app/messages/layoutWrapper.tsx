@@ -5,7 +5,6 @@ import { MessagesHeader } from '@/components/ui/features/MessagesHeader';
 import { LoadingAnimation } from '@/components/ui/feedback/LoadingAnimation';
 import { useUser } from '@clerk/nextjs';
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
 
 interface LayoutWrapperProps {
 	children: React.ReactNode;
@@ -15,18 +14,6 @@ export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 	const { isLoaded } = useUser();
 	const params = useParams();
 	const selectedUserId = params.userId as string | undefined;
-	// For mobile sidebar toggling
-	const [showSidebar, setShowSidebar] = useState(false);
-
-	// Close sidebar when selecting a user on mobile
-	useEffect(() => {
-		const timer = setTimeout(() => {
-			if (selectedUserId) {
-				setShowSidebar(false);
-			}
-		}, 0);
-		return () => clearTimeout(timer);
-	}, [selectedUserId]);
 
 	if (!isLoaded) {
 		return (
@@ -43,8 +30,8 @@ export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 			{/* Main Content */}
 			<div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-4 sm:py-8 flex flex-col min-h-0">
 				<div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 flex-1 min-h-0 relative">
-					{/* Sidebar - Overlay on mobile when toggled, static on desktop */}
-					<MessageConversations />
+					{/* Sidebar */}
+					<MessageConversations selectedUserId={selectedUserId} />
 
 					{/* Chat Area */}
 					<div

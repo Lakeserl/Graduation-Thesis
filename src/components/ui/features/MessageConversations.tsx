@@ -27,7 +27,9 @@ export function MessageConversations({
 	const friendRequests = [];
 
 	return (
-		<div className="glass rounded-2xl sm:rounded-3xl shadow-xl p-4 sm:p-5 flex flex-col animate-slide-up h-[calc(100vh-7rem)] sm:h-[calc(100vh-10rem)] overflow-hidden">
+		<div
+			className={`${selectedUserId ? 'hidden lg:flex' : 'flex'} glass rounded-2xl sm:rounded-3xl shadow-xl p-4 sm:p-5 flex-col animate-slide-up h-[calc(100vh-7rem)] sm:h-[calc(100vh-10rem)] overflow-hidden`}
+		>
 			<div className="flex items-center justify-between mb-4 sm:mb-6">
 				<h2 className="text-xl sm:text-2xl font-bold text-gray-800">
 					Conversations
@@ -146,17 +148,6 @@ export function MessageConversations({
 								style={{ animationDelay: `${index * 50}ms` }}
 							>
 								<div className="relative">
-									{/* <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-blue-400 to-indigo-500 rounded-full flex items-center justify-center text-white font-bold text-base sm:text-lg shadow-sm group-hover:scale-105 transition">
-									{friend.avatar ? (
-										<img
-											src={friend.avatar}
-											alt={friend.username}
-											className="w-full h-full rounded-full object-cover"
-										/>
-									) : (
-										friend.username[0].toUpperCase()
-									)}
-								</div> */}
 									<AvatarFrame
 										avatarUrl={conversation.avatar ?? undefined}
 										username={fullName}

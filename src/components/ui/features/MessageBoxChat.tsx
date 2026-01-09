@@ -1,5 +1,6 @@
 'use client';
 
+import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useMessages } from '@/hooks/useMessages';
 import { useUser } from '@clerk/nextjs';
 import { useParams } from 'next/navigation';
@@ -10,6 +11,8 @@ export function MessageBoxChat() {
 	const { user } = useUser();
 	const params = useParams();
 	const receiverId = params.userId as string;
+
+	const { isDesktop } = useBreakpoint();
 
 	const { messages, isLoading, hasMore, loadMore, sendMessage } = useMessages(
 		user?.id || '',
@@ -182,7 +185,7 @@ export function MessageBoxChat() {
 							adjustTextareaHeight();
 						}}
 						onKeyDown={handleKeyDown}
-						placeholder="Type a message... (Shift+Enter for new line)"
+						placeholder={`Type a message...${isDesktop ? ' (Shift+Enter for new line)' : ''}`}
 						disabled={isSending}
 						rows={1}
 						className="flex-1 px-4 py-2 bg-gray-100 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 resize-none max-h-22 overflow-y-auto custom-scrollbar"
