@@ -32,3 +32,6 @@ psycopg2-binary
 python-jose
 passlib[argon2]
 redis
+alembic
+websockets
+asyncpg

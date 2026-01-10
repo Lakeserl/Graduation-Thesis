@@ -1,0 +1,242 @@
+import asyncio
+import json
+import logging
+import secrets
+from datetime import datetime
+from logging import handlers
+from typing import Dict, List
+import websockets
+from app.config.config import Config
+from app.config.constant import OpCode
+from app.config.db import logger
+from app.models.RoomData import RoomData
+from app.models.user_session import UserSession
+from app.config.websocket import ServerProtocol
+from app.utils.send_message import send_message, send_error
+
+class SignConnectServer:
+    def __init__(self):
+        self.config = Config()
+        self.sessions: Dict[str, UserSession] = {}
+        self.rooms: Dict[str, RoomData] = {}
+        self.rate_limits: Dict[str, List[datetime]] = {}
+
+    async def start(self):
+        logger.info(f"Server starting on {self.config.HOST}:{self.config.PORT}")
+        asyncio.create_task(self.cleanup_expired_sessions())
+
+        async with websockets.serve(
+                self.handle_client,
+                self.config.HOST,
+                self.config.PORT,
+                ping_interval=30,
+                ping_timeout=10
+        ):
+            logger.info(f"Server running on ws://{self.config.HOST}:{self.config.PORT}")
+            await asyncio.Future()
+
+    async def handle_client(self, websocket: ServerProtocol):
+        user_id = secrets.token_urlsafe(16)
+        session_id = secrets.token_urlsafe(16)
+
+        session = UserSession(
+            user_id=user_id,
+            session_id=session_id,
+            websocket=websocket,
+            authenticated=False,
+            connected_at=datetime.now(),
+            last_activity=datetime.now(),
+        )
+
+        self.sessions[user_id] = session
+
+        try:
+            await send_message(websocket, OpCode.AUTH_REQUEST, {
+                "message": "No auth detected. Log in within 5 seconds or get kicked.",
+                "session_id": session_id,
+            })
+
+            try:
+                raw_message = await asyncio.wait_for(websocket.recv(), timeout=5.0)
+                await self.handle_message(user_id, raw_message)
+            except asyncio.TimeoutError:
+                logging.warning(f"Auth timeout for {user_id}. Kicking...")
+                await send_error(websocket, OpCode.ERROR_UNAUTHORIZED, "Auth timeout: 5s")
+                await websocket.close(1008, "Authentication Timeout")
+                return
+
+            if session.authenticated:
+                async for message in websocket:
+                    await self.handle_message(user_id, message)
+            else:
+                logging.warning(f"Auth failed for {user_id}. Closing.")
+                await websocket.close(1008, "Authentication Failed")
+
+
+        except websockets.exceptions.ConnectionClosed:
+            pass
+        except Exception as e:
+            logging.error(f"❌ Error handling client {user_id}: {e}", exc_info=True)
+        finally:
+            await self.handle_disconnect(user_id)
+
+    async def handle_disconnect(self, user_id: str):
+        if user_id not in self.sessions:
+            return
+
+        session = self.sessions[user_id]
+
+        if session.room_id and session.room_id in self.rooms:
+            room = self.rooms[session.room_id]
+            room.participants.discard(user_id)
+
+            await self.broadcast_to_room(session.room_id, OpCode.NOTIFY_USER_LEFT, {"user_id": user_id})
+
+            if not room.participants:
+                del self.rooms[session.room_id]
+
+        del self.sessions[user_id]
+        logging.info(f"Disconnected: {user_id}")
+
+    async def handle_message(self, user_id: str, raw_message: str):
+        session = self.sessions.get(user_id)
+        if not session: return
+
+        try:
+            data = json.loads(raw_message)
+            opcode = data.get("op")
+            payload = data.get("d", {})
+
+            if opcode is None:
+                await send_error(session.websocket, OpCode.ERROR_INVALID_PAYLOAD, "Missing opcode")
+                return
+
+            session.update_activity()
+
+            # Rate limit check
+            if not self.check_rate_limit(user_id):
+                await send_error(session.websocket, OpCode.ERROR_RATE_LIMIT, "Slow down!")
+                return
+
+            # Kiểm tra quyền (phải auth mới được dùng opcode khác)
+            if opcode != OpCode.AUTH_REQUEST and not session.authenticated:
+                await send_error(session.websocket, OpCode.ERROR_UNAUTHORIZED, "Not authenticated")
+                return
+
+            await self.route_to_handler(user_id, opcode, payload)
+
+        except json.JSONDecodeError:
+            await send_error(session.websocket, OpCode.ERROR_INVALID_PAYLOAD, "Invalid JSON")
+
+    async def route_to_handler(self, user_id: str, opcode: int, payload: dict):
+        session = self.sessions.get(user_id)
+
+        handlers = {
+            OpCode.AUTH_REQUEST: self.handle_auth,
+            OpCode.AUTH_REFRESH: self.handle_auth_refresh,
+            #
+            # OpCode.ROOM_CREATE: self.handle_room_create,
+            # OpCode.ROOM_JOIN: self.handle_room_join,
+            # OpCode.ROOM_LEAVE: self.handle_room_leave,
+            # OpCode.ROOM_LIST: self.handle_room_list,
+            # OpCode.ROOM_INFO: self.handle_room_info,
+            #
+            # OpCode.AI_LANDMARKS_STREAM: self.handle_ai_coordinates,
+            #
+            # OpCode.CHAT_MESSAGE: self.handle_chat_message,
+            # OpCode.CHAT_TYPING: self.handle_chat_typing,
+            #
+            # OpCode.MEDIA_MUTE_AUDIO: self.handle_media_control,
+            # OpCode.MEDIA_UNMUTE_AUDIO: self.handle_media_control,
+            # OpCode.MEDIA_MUTE_VIDEO: self.handle_media_control,
+            # OpCode.MEDIA_UNMUTE_VIDEO: self.handle_media_control,
+            #
+            # OpCode.USER_STATUS_ONLINE: self.handle_user_status,
+            # OpCode.USER_STATUS_AWAY: self.handle_user_status,
+            # OpCode.USER_STATUS_BUSY: self.handle_user_status,
+            # OpCode.USER_STATUS_OFFLINE: self.handle_user_status,
+            #
+            # OpCode.PING: self.handle_ping,
+            # OpCode.HEARTBEAT: self.handle_heartbeat,
+        }
+
+        handler = handlers.get(opcode)
+
+        if handler:
+            await handler(user_id, payload)
+        else:
+            await self.handle_todo(user_id, opcode, payload)
+
+    async def handle_auth(self, user_id: str, payload: dict):
+        session = self.sessions[user_id]
+        api_key = payload.get("api_key", "")
+
+        if api_key == self.config.API_KEY:
+            session.authenticated = True
+            session.username = payload.get("username", f"User_{user_id[:8]}")
+            session.user_status = "online"
+
+            await send_message(session.websocket, OpCode.AUTH_SUCCESS, {
+                "status": "ok",
+                "session": session.to_dict()
+            })
+        else:
+            await send_message(session.websocket, OpCode.AUTH_FAILED, {
+                "message": "Invalid API key",
+            })
+
+    async def handle_todo(self, user_id, opcode, payload):
+        session = self.sessions.get(user_id)
+        logging.info(f"🛠 TODO: Opcode {opcode} called by {user_id}")
+        await send_message(session.websocket, opcode, {
+            "coordinate": 1,
+            "status": "ok",
+            "message": "Feature pending implementation"
+        })
+
+    async def handle_auth_refresh(self, user_id: str, payload: dict):
+        """Refresh session"""
+        session = self.sessions[user_id]
+        if session.authenticated:
+            session.update_activity()
+            await send_message(session.websocket, OpCode.AUTH_REFRESH, {
+                "message": "Session refreshed",
+                "session": session.to_dict()
+            })
+        else:
+            await send_error(
+                session.websocket,
+                OpCode.ERROR_UNAUTHORIZED,
+                "Invalid session"
+            )
+
+    def check_rate_limit(self, user_id: str) -> bool:
+        now = datetime.now()
+        if user_id not in self.rate_limits:
+            self.rate_limits[user_id] = []
+
+        self.rate_limits[user_id] = [t for t in self.rate_limits[user_id]
+                                     if (now - t).seconds < self.config.RATE_LIMIT_WINDOW]
+
+        if len(self.rate_limits[user_id]) >= self.config.RATE_LIMIT_MAX_REQUESTS:
+            return False
+
+        self.rate_limits[user_id].append(now)
+        return True
+
+    async def broadcast_to_room(self, room_id, opcode, data, exclude=None):
+        if room_id not in self.rooms: return
+        exclude = exclude or set()
+        for uid in self.rooms[room_id].participants:
+            if uid not in exclude and uid in self.sessions:
+                await send_message(self.sessions[uid].websocket, opcode, data)
+
+    async def cleanup_expired_sessions(self):
+        while True:
+            await asyncio.sleep(60)
+            now = datetime.now()
+            expired = [uid for uid, sess in self.sessions.items()
+                       if sess.is_expired(self.config.SESSION_TIMEOUT)]
+            for uid in expired:
+                logging.info(f"🧹 Cleanup expired: {uid}")
+                await self.handle_disconnect(uid)

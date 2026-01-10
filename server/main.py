@@ -2,9 +2,6 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-# Import các Router từ thư mục api/
-from app.api import ai_routes, signaling
-
 app = FastAPI(title="SignConnect Backend")
 
 app.add_middleware(
@@ -14,10 +11,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-app.include_router(ai_routes.router, prefix="/ai", tags=["AI Recognition"])
-
-app.include_router(signaling.router, prefix="/rtc", tags=["WebRTC Signaling"])
 
 @app.get("/")
 def home():

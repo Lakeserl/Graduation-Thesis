@@ -8,7 +8,8 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from config.settings import DATABASE_URL
+
+from app.config.settings import DATABASE_URL
 
 logger = logging.getLogger(__name__)
 load_dotenv(override=True)

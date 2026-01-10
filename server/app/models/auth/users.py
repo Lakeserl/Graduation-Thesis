@@ -1,6 +1,7 @@
 from sqlalchemy import String, Column, Integer, DateTime, Boolean, ForeignKey
-from models.base import Base
 from sqlalchemy.dialects.postgresql import TIMESTAMP
+
+from app.models.base import Base
 
 users_table_name ="users"
 roles_table_name ="roles"
