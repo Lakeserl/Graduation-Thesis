@@ -3,15 +3,15 @@
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useMessages } from '@/hooks/useMessages';
 import { useUser } from '@clerk/nextjs';
-import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { MessageBoxChatContent } from './MessageBoxChatComponents/MessageBoxChatContent';
 
-export function MessageBoxChat() {
-	const { user } = useUser();
-	const params = useParams();
-	const receiverId = params.userId as string;
+interface MessageBoxChatProps {
+	receiverId: string;
+}
 
+export function MessageBoxChat({ receiverId }: MessageBoxChatProps) {
+	const { user } = useUser();
 	const { isDesktop } = useBreakpoint();
 
 	const { messages, isLoading, hasMore, loadMore, sendMessage } = useMessages(

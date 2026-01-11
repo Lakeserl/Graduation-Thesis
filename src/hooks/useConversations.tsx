@@ -10,8 +10,13 @@ import { useEffect, useRef } from 'react';
  * * Top-level: As this hook should be used only once and early in the app lifecycle.
  */
 export function useConversations(userId: string) {
-	const { setConversations, setLoading, setHasMore, setNextCursor } =
-		conversationsActions;
+	const {
+		setConversations,
+		setLoading,
+		setHasMore,
+		setNextCursor,
+		markInitialized,
+	} = conversationsActions;
 	const { setUsers } = usersActions;
 
 	const dispatch = useAppDispatch();
@@ -47,6 +52,7 @@ export function useConversations(userId: string) {
 					dispatch(setUsers(data.conversations));
 					dispatch(setHasMore(data.hasMore));
 					dispatch(setNextCursor(data.nextCursor));
+					dispatch(markInitialized());
 				} catch (error) {
 					console.error('Failed to fetch conversations:', error);
 					// Reset on error so it can retry
@@ -69,6 +75,7 @@ export function useConversations(userId: string) {
 		setNextCursor,
 		hasMore,
 		nextCursor,
+		markInitialized,
 		setUsers,
 	]);
 

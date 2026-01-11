@@ -18,6 +18,10 @@ interface ConversationsState {
 	isLoading: boolean;
 	hasMore: boolean;
 	nextCursor: string | null;
+	/**
+	 * Indicates if the conversations have been initialized/fetched at least once
+	 */
+	isInitialized: boolean;
 }
 
 /**
@@ -38,6 +42,7 @@ const conversationsSlice = createSlice({
 		isLoading: false,
 		hasMore: false,
 		nextCursor: null,
+		isInitialized: false,
 	} as ConversationsState,
 	reducers: {
 		// Set the entire conversations list
@@ -76,12 +81,18 @@ const conversationsSlice = createSlice({
 			state.nextCursor = action.payload;
 		},
 
+		// Mark conversations as initialized
+		markInitialized: (state) => {
+			state.isInitialized = true;
+		},
+
 		// Dispose/Clear all conversations (e.g., on logout)
 		ConversationDispose: (state) => {
 			state.conversations = [];
 			state.isLoading = false;
 			state.hasMore = false;
 			state.nextCursor = null;
+			state.isInitialized = false;
 		},
 	},
 });

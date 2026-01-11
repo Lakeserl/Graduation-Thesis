@@ -162,7 +162,7 @@ export function MessageConversations({
 							>
 								<div className="relative">
 									<AvatarFrame
-										avatarUrl={user?.avatar ?? undefined}
+										avatarUrl={user.avatar}
 										username={fullName}
 										frameWidth={10}
 									/>
