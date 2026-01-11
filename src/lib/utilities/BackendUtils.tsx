@@ -20,3 +20,19 @@ export function MessageDataMapper(
 		sentByUser: message.senderId === userId,
 	};
 }
+
+export function UserDataMapper(user: {
+	userId: string;
+	firstName: string;
+	lastName: string;
+	avatar: string | null;
+	bio: string | null;
+}) {
+	return {
+		userId: user.userId,
+		firstName: user.firstName,
+		lastName: user.lastName,
+		avatar: user.avatar,
+		bio: user.bio,
+	};
+}

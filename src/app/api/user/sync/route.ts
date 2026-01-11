@@ -11,12 +11,16 @@ export async function POST() {
 		const user = await currentUser();
 		if (!user) return UnauthorizedResponse();
 
+		const unsafeBio = user.unsafeMetadata?.bio;
+		const bio = typeof unsafeBio === 'string' ? unsafeBio : null;
+
 		await userService.syncUser({
 			userId: user.id,
-			email: user.primaryEmailAddress?.emailAddress,
+			email: user.primaryEmailAddress?.emailAddress || null,
 			firstName: user.firstName,
 			lastName: user.lastName,
 			avatar: user.hasImage ? user.imageUrl : null,
+			bio: bio,
 		});
 
 		return Response({

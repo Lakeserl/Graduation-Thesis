@@ -14,18 +14,33 @@ class UserService extends BaseService {
 		return !!user;
 	}
 
+	async getUserById(userId: string) {
+		return this._.findUnique({
+			where: { userId: userId },
+			select: {
+				userId: true,
+				firstName: true,
+				lastName: true,
+				avatar: true,
+				bio: true,
+			},
+		});
+	}
+
 	async syncUser({
 		userId,
 		email,
 		firstName,
 		lastName,
 		avatar,
+		bio,
 	}: {
 		userId: string;
 		email?: string | null;
 		firstName?: string | null;
 		lastName?: string | null;
 		avatar?: string | null;
+		bio?: string | null;
 	}) {
 		email ??= '';
 		firstName ??= '';
@@ -38,6 +53,7 @@ class UserService extends BaseService {
 				lastName: lastName,
 				email: email,
 				avatar: avatar,
+				bio: bio,
 			},
 			create: {
 				userId: userId,
@@ -45,6 +61,7 @@ class UserService extends BaseService {
 				lastName: lastName,
 				email: email,
 				avatar: avatar,
+				bio: bio,
 			},
 		});
 	}

@@ -4,6 +4,7 @@ import {
 	MessageDataMapper,
 	Response,
 	UnauthorizedResponse,
+	UserDataMapper,
 } from '@/lib/utilities';
 import { conversationService } from '@/services/conversation.service';
 import { currentUser } from '@clerk/nextjs/server';
@@ -41,10 +42,7 @@ export async function GET(request: Request) {
 			const oppositeUser = msg.user1Id === user.id ? msg.user2 : msg.user1;
 
 			return {
-				userId: oppositeUser.userId,
-				firstName: oppositeUser.firstName,
-				lastName: oppositeUser.lastName,
-				avatar: oppositeUser.avatar,
+				...UserDataMapper(oppositeUser),
 				lastMessage: MessageDataMapper(user.id, msg.lastMessage),
 				updatedAt: msg.updatedAt,
 			};
