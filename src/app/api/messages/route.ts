@@ -57,7 +57,8 @@ export async function GET(request: Request) {
 			hasMore,
 			nextCursor: conversationCount,
 		});
-	} catch {
+	} catch (err) {
+		console.error(`Error in GET /api/messages:`, err);
 		return InternalServerErrorResponse('Failed to fetch messages.');
 	}
 }

@@ -23,7 +23,8 @@ export async function GET(
 		const mappedUserData = UserDataMapper(user);
 
 		return Response(mappedUserData);
-	} catch {
+	} catch (err) {
+		console.error(`Error in GET /api/users/[userId]:`, err);
 		return InternalServerErrorResponse('Failed to fetch user.');
 	}
 }

@@ -27,6 +27,7 @@ export async function POST() {
 			message: 'User synced successfully',
 		});
 	} catch (err) {
-		return InternalServerErrorResponse((err as Error).message);
+		console.error(`Error in POST /api/user/sync:`, err);
+		return InternalServerErrorResponse('Failed to sync user.');
 	}
 }

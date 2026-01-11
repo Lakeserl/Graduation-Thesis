@@ -62,7 +62,8 @@ export async function GET(
 			hasMore,
 			nextCursor: hasMore ? (reversedMessages[0]?.id ?? null) : null,
 		});
-	} catch {
+	} catch (err) {
+		console.error(`Error in GET /api/messages/[userId]:`, err);
 		return InternalServerErrorResponse('Failed to fetch messages.');
 	}
 }
@@ -99,7 +100,7 @@ export async function POST(
 			...newMessage,
 		});
 	} catch (err) {
-		console.log(err);
+		console.error(`Error in POST /api/messages/[userId]:`, err);
 		return InternalServerErrorResponse('Failed to send message.');
 	}
 }
