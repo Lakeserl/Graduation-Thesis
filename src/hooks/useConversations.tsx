@@ -2,11 +2,17 @@
 
 import { conversationsActions } from '@/redux/conversations/ConversationsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
+import { usersActions } from '@/redux/users/UsersSlice';
 import { useEffect, useRef } from 'react';
 
+/**
+ * * Hook to fetch and manage user conversations.
+ * * Top-level: As this hook should be used only once and early in the app lifecycle.
+ */
 export function useConversations(userId: string) {
 	const { setConversations, setLoading, setHasMore, setNextCursor } =
 		conversationsActions;
+	const { setUsers } = usersActions;
 
 	const dispatch = useAppDispatch();
 	const { conversations, isLoading, hasMore, nextCursor } = useAppSelector(
@@ -36,7 +42,9 @@ export function useConversations(userId: string) {
 					const response = await fetch(`/api/messages`);
 					const { data } = await response.json();
 
+					// data.conversations also return user data for convenience
 					dispatch(setConversations(data.conversations));
+					dispatch(setUsers(data.conversations));
 					dispatch(setHasMore(data.hasMore));
 					dispatch(setNextCursor(data.nextCursor));
 				} catch (error) {
@@ -61,6 +69,7 @@ export function useConversations(userId: string) {
 		setNextCursor,
 		hasMore,
 		nextCursor,
+		setUsers,
 	]);
 
 	return { conversations, isLoading };

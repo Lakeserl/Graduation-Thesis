@@ -5,6 +5,7 @@ import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
 import { conversationsActions } from '@/redux/conversations/ConversationsSlice';
 import { useAppDispatch } from '@/redux/hooks';
 import { messagesActions } from '@/redux/messages/MessagesSlice';
+import { usersActions } from '@/redux/users/UsersSlice';
 import { useAuth, useUser } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ export function MessagesHeader() {
 	const dispatch = useAppDispatch();
 	const { ConversationDispose } = conversationsActions;
 	const { MessagesDispose } = messagesActions;
+	const { UsersDispose } = usersActions;
 
 	// For user dropdown menu
 	const [showUserMenu, setShowUserMenu] = useState(false);
@@ -46,6 +48,7 @@ export function MessagesHeader() {
 		await auth.signOut({ redirectUrl: ROUTES.LOGIN }).then(() => {
 			dispatch(ConversationDispose());
 			dispatch(MessagesDispose());
+			dispatch(UsersDispose());
 		});
 	};
 

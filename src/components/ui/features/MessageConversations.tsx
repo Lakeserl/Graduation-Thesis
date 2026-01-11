@@ -20,6 +20,7 @@ export function MessageConversations({
 	const { conversations, isLoading: isConversationsLoading } = useAppSelector(
 		(state) => state.conversations
 	);
+	const users = useAppSelector((state) => state.users.value);
 
 	// todo: make search conversations/friends, friend requests, find friends, etc.
 
@@ -104,35 +105,47 @@ export function MessageConversations({
 						 * Determine inline message content based on type.
 						 */
 						let inlineMessageContent: string;
-						switch (conversation.lastMessage.type) {
-							case 'TEXT':
-								inlineMessageContent =
-									conversation.lastMessage.content ?? '*Empty message*';
-								break;
-							case 'VIDEO':
-								inlineMessageContent = '📹 Video message';
-								break;
-							default:
-								inlineMessageContent = '';
-						}
-						if (conversation.lastMessage.sentByUser)
-							inlineMessageContent = `You: ${inlineMessageContent}`;
+						let lastMessageDate: string | null = null;
+						if (
+							typeof conversation.lastMessage === 'undefined' ||
+							conversation.lastMessage === null
+						) {
+							inlineMessageContent =
+								'*This is the beginning of your conversation*';
+						} else {
+							// Determine content based on message type
+							switch (conversation.lastMessage.type) {
+								case 'TEXT':
+									inlineMessageContent =
+										conversation.lastMessage.content ?? '*Empty message*';
+									break;
+								case 'VIDEO':
+									inlineMessageContent = '📹 Video message';
+									break;
+								default:
+									inlineMessageContent = '';
+							}
+							if (conversation.lastMessage.sentByUser)
+								inlineMessageContent = `You: ${inlineMessageContent}`;
 
-						/**
-						 * Format last message date.
-						 */
-						const lastMessageDate = new Date(
-							conversation.lastMessage.createdAt
-						).toLocaleTimeString([], {
-							hour: '2-digit',
-							minute: '2-digit',
-						});
+							/**
+							 * Format last message date.
+							 */
+							lastMessageDate = new Date(
+								conversation.lastMessage.createdAt
+							).toLocaleTimeString([], {
+								hour: '2-digit',
+								minute: '2-digit',
+							});
+						}
+
+						const user = users[conversation.userId];
 
 						/**
 						 * Full name.
 						 */
 						const fullName =
-							`${conversation.firstName} ${conversation.lastName}`.trim() ||
+							`${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim() ||
 							'User';
 
 						return (
@@ -149,7 +162,7 @@ export function MessageConversations({
 							>
 								<div className="relative">
 									<AvatarFrame
-										avatarUrl={conversation.avatar ?? undefined}
+										avatarUrl={user?.avatar ?? undefined}
 										username={fullName}
 										frameWidth={10}
 									/>
@@ -162,9 +175,11 @@ export function MessageConversations({
 										<h3 className="text-sm sm:text-base font-semibold text-gray-900 truncate group-hover:text-indigo-700 transition">
 											{fullName}
 										</h3>
-										<span className="text-xs text-gray-400 ml-2 shrink-0">
-											{lastMessageDate}
-										</span>
+										{lastMessageDate && (
+											<span className="text-xs text-gray-400 ml-2 shrink-0">
+												{lastMessageDate}
+											</span>
+										)}
 									</div>
 									<p className="text-xs sm:text-sm text-gray-500 truncate group-hover:text-indigo-500/70 transition">
 										{inlineMessageContent}

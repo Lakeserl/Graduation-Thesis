@@ -3,16 +3,13 @@ import { MessageType } from '../../../.prisma/generated';
 
 type Conversation = {
 	userId: string;
-	firstName: string;
-	lastName: string;
-	avatar: string | null;
 	lastMessage: {
 		id: string;
 		content: string | null;
 		type: MessageType;
 		createdAt: Date;
 		sentByUser: boolean;
-	};
+	} | null;
 	updatedAt: Date;
 };
 
@@ -22,6 +19,17 @@ interface ConversationsState {
 	hasMore: boolean;
 	nextCursor: string | null;
 }
+
+/**
+ * This will protect against unwanted fields in the conversation payload
+ */
+const conversationMapper = (payload: Conversation): Conversation => {
+	return {
+		userId: payload.userId,
+		lastMessage: payload.lastMessage,
+		updatedAt: payload.updatedAt,
+	};
+};
 
 const conversationsSlice = createSlice({
 	name: 'conversations',
@@ -34,7 +42,7 @@ const conversationsSlice = createSlice({
 	reducers: {
 		// Set the entire conversations list
 		setConversations: (state, action: PayloadAction<Conversation[]>) => {
-			state.conversations = action.payload;
+			state.conversations = action.payload.map(conversationMapper);
 		},
 		// Update or add a conversation
 		updateConversation: (state, action: PayloadAction<Conversation>) => {
@@ -42,9 +50,9 @@ const conversationsSlice = createSlice({
 				(c) => c.userId === action.payload.userId
 			);
 			if (index !== -1) {
-				state.conversations[index] = action.payload;
+				state.conversations[index] = conversationMapper(action.payload);
 			} else {
-				state.conversations.unshift(action.payload);
+				state.conversations.unshift(conversationMapper(action.payload));
 			}
 			// Re-sort by updatedAt
 			state.conversations.sort(
