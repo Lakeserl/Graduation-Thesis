@@ -6,77 +6,63 @@ from redis.asyncio import Redis
 from typing import Optional
 import logging
 
-from config.db import get_db, get_redis
-from config.security.jwtHandler import decode_token
-from config.security.redis_service import RedisService
-from models.users import User
+from app.config.db import get_db, get_redis
+from app.config.security.jwtHandler import decode_token
+from app.config.security.redis_service import RedisService
+from app.models.auth.users import User
 
 logger = logging.getLogger(__name__)
 security = HTTPBearer()
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security), db:AsyncSession = Depends(get_db), redis: Redis = Depends(get_redis)):
+
+async def get_current_user(
+        credentials: HTTPAuthorizationCredentials = Depends(security),
+        db: AsyncSession = Depends(get_db),
+        redis: Redis = Depends(get_redis)
+):
     token = credentials.credentials
     redis_service = RedisService(redis)
 
     payload = decode_token(token)
     if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise HTTPException(status_code=401, detail="Invalid token")
 
     if payload.get("type") != "access":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token type",
-            headers={"WWW-Authenticate": "Bearer"}
-        )
+        raise HTTPException(status_code=401, detail="Invalid token type")
 
     jti = payload.get("jti")
     if jti and await redis_service.is_token_blacklisted(jti):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token has been revoked",
-            headers={"WWW-Authenticate": "Bearer"}
-        )
+        raise HTTPException(status_code=401, detail="Token revoked")
 
     user_id = payload.get("sub")
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token payload"
-        )
 
-    try:
-        result = await db.execute(
-            select(User).where(User.user_id == int(user_id))
-        )
-        user = result.scalar_one_or_none()
-    except Exception as e:
-        logger.error(f"Database error fetching user: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error"
-        )
+    cached_user_data = await redis_service.get_cached_user(user_id)
+
+    if cached_user_data:
+        user = User(**cached_user_data)
+    else:
+        try:
+            result = await db.execute(select(User).where(User.user_id == int(user_id)))
+            user = result.scalar_one_or_none()
+
+            if user:
+                user_dict = {
+                    "user_id": user.user_id,
+                    "email": user.email,
+                    "is_active": user.is_active,
+                    "is_deleted": user.is_deleted,
+                }
+                await redis_service.cache_user(user_id, user_dict, expire=300)
+        except Exception as e:
+            logger.error(f"DB Error: {e}")
+            raise HTTPException(status_code=500, detail="Internal Server Error")
 
     if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found"
-        )
-
+        raise HTTPException(status_code=401, detail="User not found")
     if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is inactive"
-        )
-
+        raise HTTPException(status_code=403, detail="Inactive user")
     if user.is_deleted:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account has been deleted"
-        )
+        raise HTTPException(status_code=403, detail="User deleted")
 
     return user
 

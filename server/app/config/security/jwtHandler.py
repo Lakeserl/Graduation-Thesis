@@ -4,8 +4,9 @@ from typing import Optional, Dict, Any
 
 import logging
 from jose import JWTError, jwt
+from jose.exceptions import ExpiredSignatureError
 from passlib.context import CryptContext
-from config.settings import (
+from app.config.settings import (
     JWT_SECRET_KEY,
     JWT_ALGORITHM,
     ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -14,6 +15,8 @@ from config.settings import (
     ARGON2_MEMORY_COST,
     ARGON2_PARALLELISM
 )
+
+from app.config.db import logger
 
 pwd_context = CryptContext(
     schemes=["argon2"],
@@ -30,7 +33,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
         return pwd_context.verify(plain_password, hashed_password)
     except Exception as e:
-        logger.error(f"Sai pass tml: {e}")
+        logger.error(f"Sai pass tml: {str(e)}")
         return False
 
 def get_password_hash(password: str) -> str:
@@ -57,12 +60,12 @@ def create_refresh_token(data: Dict[str, Any]) -> tuple[str, str]:
     return token, jti
 
 def decode_token(token: str) -> Optional[Dict[str, Any]]:
-    import logging
-    logger = logging.getLogger(__name__)
-    
     try:
         payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
         return payload
+    except ExpiredSignatureError:
+        logger.info("Token expired")
+        return None
     except JWTError as e:
         logger.warning(f"Token decode error: {e}")
         return None

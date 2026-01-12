@@ -1,4 +1,4 @@
-from enum import IntEnum
+from enum import IntEnum, Enum
 
 
 class OpCode(IntEnum):
@@ -151,3 +151,7 @@ class OpCode(IntEnum):
     TODO_CUSTOM_FEATURE_1 = 280
     TODO_CUSTOM_FEATURE_2 = 281
     TODO_CUSTOM_FEATURE_3 = 282
+
+class Gender(Enum):
+    MALE = 0
+    FEMALE = 1

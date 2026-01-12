@@ -1,6 +1,7 @@
+from datetime import datetime
 from typing import Optional
 from redis.asyncio import Redis
-from config.settings import (
+from app.config.settings import (
     REFRESH_TOKEN_EXPIRE_DAYS,
     RATE_LIMIT_PER_MINUTE,
     RATE_LIMIT_LOGIN_PER_HOUR,
@@ -16,7 +17,7 @@ class RedisService:
 
     async def store_refresh_token(self, user_id: int, jti: str) -> bool:
         """Store refresh token JTI - only 1 session per user"""
-        key = f"refresh_token:{user_id}"
+        key = f"refresh_token:{user_id}:{jti}"
         expire_seconds = REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60
         try:
             return await self.redis.setex(key, expire_seconds, jti)
@@ -55,6 +56,12 @@ class RedisService:
         except Exception as e:
             logger.error(f"Error blacklisting token: {e}")
             return False
+
+    async def blacklist_token_with_ttl(self, jti: str, exp_timestamp: int) -> bool:
+        ttl = max(0, exp_timestamp - int(datetime.utcnow().timestamp()))
+        if ttl <= 0:
+            return True
+        return await self.blacklist_token(jti, ttl)
 
     async def check_rate_limit(self, identifier: str, limit: int, window: int) -> bool:
         key = f"rate_limit:{identifier}"

@@ -16,7 +16,6 @@ class UserSession:
     connected_at: datetime
     last_activity: datetime
     room_id: Optional[str] = None
-    user_type: str = "hearing"
     username: Optional[str] = None
     user_status: str = "online"
     coordinates_buffer: List[CoordinateData] = field(default_factory=list)
@@ -38,7 +37,6 @@ class UserSession:
             "session_id": self.session_id,
             "authenticated": self.authenticated,
             "room_id": self.room_id,
-            "user_type": self.user_type,
             "username": self.username,
             "user_status": self.user_status,
             "connected_at": self.connected_at.isoformat(),

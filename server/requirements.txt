@@ -35,3 +35,5 @@ redis
 alembic
 websockets
 asyncpg
+pydantic[email]
+asyncpg

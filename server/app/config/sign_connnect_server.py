@@ -113,7 +113,6 @@ class SignConnectServer:
 
             session.update_activity()
 
-            # Rate limit check
             if not self.check_rate_limit(user_id):
                 await send_error(session.websocket, OpCode.ERROR_RATE_LIMIT, "Slow down!")
                 return
@@ -238,5 +237,5 @@ class SignConnectServer:
             expired = [uid for uid, sess in self.sessions.items()
                        if sess.is_expired(self.config.SESSION_TIMEOUT)]
             for uid in expired:
-                logging.info(f"🧹 Cleanup expired: {uid}")
+                logging.info(f"Cleanup expired: {uid}")
                 await self.handle_disconnect(uid)
