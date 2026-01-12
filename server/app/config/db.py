@@ -1,8 +1,6 @@
-import os
 import logging
 from typing import AsyncGenerator
 
-import redis
 from dotenv import load_dotenv
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
@@ -36,16 +34,15 @@ SessionLocal = sessionmaker(
     expire_on_commit=False
 )
 
-redis_client: Redis = None
+redis_client: Redis | None = None
 
 async def get_redis() -> Redis:
     global redis_client
     if redis_client is None:
         redis_client = Redis.from_url(
-            f"redis://:{os.getenv('REDIS_PASSWORD')}@localhost:6388",
+            "redis://localhost:6388",
             encoding="utf-8",
             decode_responses=True,
-            max_connections=50
         )
     return redis_client
 

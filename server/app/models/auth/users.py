@@ -3,7 +3,7 @@ from sqlalchemy.sql import func
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
 from app.models.base import Base
-from app.config.constant import Gender  # Class Enum của bạn
+from app.config.constant import Gender
 
 users_table_name = "users"
 

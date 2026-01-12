@@ -10,5 +10,4 @@ COPY . .
 
 EXPOSE 8080
 
-# Command to run the application
 CMD ["sh", "start.sh"]

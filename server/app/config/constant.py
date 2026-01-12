@@ -152,6 +152,6 @@ class OpCode(IntEnum):
     TODO_CUSTOM_FEATURE_2 = 281
     TODO_CUSTOM_FEATURE_3 = 282
 
-class Gender(Enum):
-    MALE = 0
-    FEMALE = 1
+class Gender(str, Enum):
+    MALE = "MALE"
+    FEMALE = "FEMALE"
