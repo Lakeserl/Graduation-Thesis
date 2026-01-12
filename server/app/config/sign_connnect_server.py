@@ -3,7 +3,6 @@ import json
 import logging
 import secrets
 from datetime import datetime
-from logging import handlers
 from typing import Dict, List
 import websockets
 from app.config.config import Config
@@ -13,6 +12,8 @@ from app.models.RoomData import RoomData
 from app.models.user_session import UserSession
 from app.config.websocket import ServerProtocol
 from app.utils.send_message import send_message, send_error
+from app.config.security.jwtHandler import decode_token
+
 
 class SignConnectServer:
     def __init__(self):
@@ -36,49 +37,89 @@ class SignConnectServer:
             await asyncio.Future()
 
     async def handle_client(self, websocket: ServerProtocol):
-        user_id = secrets.token_urlsafe(16)
-        session_id = secrets.token_urlsafe(16)
-
-        session = UserSession(
-            user_id=user_id,
-            session_id=session_id,
-            websocket=websocket,
-            authenticated=False,
-            connected_at=datetime.now(),
-            last_activity=datetime.now(),
-        )
-
-        self.sessions[user_id] = session
+        temp_id = secrets.token_urlsafe(16)
+        session = None
 
         try:
             await send_message(websocket, OpCode.AUTH_REQUEST, {
-                "message": "No auth detected. Log in within 5 seconds or get kicked.",
-                "session_id": session_id,
+                "message": "Send access_token within 5 seconds",
             })
 
             try:
                 raw_message = await asyncio.wait_for(websocket.recv(), timeout=5.0)
-                await self.handle_message(user_id, raw_message)
+                data = json.loads(raw_message)
+
+                if data.get("op") != OpCode.AUTH_REQUEST:
+                    await send_error(websocket, OpCode.ERROR_UNAUTHORIZED, "Expected auth request")
+                    await websocket.close(1008, "Auth Required")
+                    return
+
+                access_token = data.get("d", {}).get("access_token")
+                if not access_token:
+                    await send_error(websocket, OpCode.ERROR_UNAUTHORIZED, "Missing access_token")
+                    await websocket.close(1008, "Missing Token")
+                    return
+
+                payload = decode_token(access_token)
+                if not payload:
+                    await send_error(websocket, OpCode.AUTH_FAILED, "Invalid or expired token")
+                    await websocket.close(1008, "Invalid Token")
+                    return
+
+                if payload.get("type") != "access":
+                    await send_error(websocket, OpCode.AUTH_FAILED, "Wrong token type")
+                    await websocket.close(1008, "Wrong Token Type")
+                    return
+
+                user_id = payload.get("sub")
+                email = payload.get("email")
+
+                if not user_id:
+                    await send_error(websocket, OpCode.AUTH_FAILED, "Invalid token payload")
+                    await websocket.close(1008, "Invalid Payload")
+                    return
+
+                session_id = secrets.token_urlsafe(16)
+                session = UserSession(
+                    user_id=user_id,
+                    session_id=session_id,
+                    websocket=websocket,
+                    authenticated=True,
+                    connected_at=datetime.now(),
+                    last_activity=datetime.now(),
+                    username=email.split('@')[0] if email else f"User_{user_id}"
+                )
+
+                self.sessions[user_id] = session
+
+                await send_message(websocket, OpCode.AUTH_SUCCESS, {
+                    "status": "ok",
+                    "session": session.to_dict()
+                })
+
+                logging.info(f"✅ User authenticated: {user_id} ({email})")
+
             except asyncio.TimeoutError:
-                logging.warning(f"Auth timeout for {user_id}. Kicking...")
+                logging.warning(f"Auth timeout for temp_id: {temp_id}")
                 await send_error(websocket, OpCode.ERROR_UNAUTHORIZED, "Auth timeout: 5s")
                 await websocket.close(1008, "Authentication Timeout")
                 return
+            except json.JSONDecodeError:
+                await send_error(websocket, OpCode.ERROR_INVALID_PAYLOAD, "Invalid JSON")
+                await websocket.close(1008, "Invalid JSON")
+                return
 
-            if session.authenticated:
+            if session and session.authenticated:
                 async for message in websocket:
-                    await self.handle_message(user_id, message)
-            else:
-                logging.warning(f"Auth failed for {user_id}. Closing.")
-                await websocket.close(1008, "Authentication Failed")
-
+                    await self.handle_message(session.user_id, message)
 
         except websockets.exceptions.ConnectionClosed:
             pass
         except Exception as e:
-            logging.error(f"❌ Error handling client {user_id}: {e}", exc_info=True)
+            logging.error(f"❌ Error handling client: {e}", exc_info=True)
         finally:
-            await self.handle_disconnect(user_id)
+            if session:
+                await self.handle_disconnect(session.user_id)
 
     async def handle_disconnect(self, user_id: str):
         if user_id not in self.sessions:
@@ -117,11 +158,6 @@ class SignConnectServer:
                 await send_error(session.websocket, OpCode.ERROR_RATE_LIMIT, "Slow down!")
                 return
 
-            # Kiểm tra quyền (phải auth mới được dùng opcode khác)
-            if opcode != OpCode.AUTH_REQUEST and not session.authenticated:
-                await send_error(session.websocket, OpCode.ERROR_UNAUTHORIZED, "Not authenticated")
-                return
-
             await self.route_to_handler(user_id, opcode, payload)
 
         except json.JSONDecodeError:
@@ -131,32 +167,9 @@ class SignConnectServer:
         session = self.sessions.get(user_id)
 
         handlers = {
-            OpCode.AUTH_REQUEST: self.handle_auth,
             OpCode.AUTH_REFRESH: self.handle_auth_refresh,
-            #
             # OpCode.ROOM_CREATE: self.handle_room_create,
             # OpCode.ROOM_JOIN: self.handle_room_join,
-            # OpCode.ROOM_LEAVE: self.handle_room_leave,
-            # OpCode.ROOM_LIST: self.handle_room_list,
-            # OpCode.ROOM_INFO: self.handle_room_info,
-            #
-            # OpCode.AI_LANDMARKS_STREAM: self.handle_ai_coordinates,
-            #
-            # OpCode.CHAT_MESSAGE: self.handle_chat_message,
-            # OpCode.CHAT_TYPING: self.handle_chat_typing,
-            #
-            # OpCode.MEDIA_MUTE_AUDIO: self.handle_media_control,
-            # OpCode.MEDIA_UNMUTE_AUDIO: self.handle_media_control,
-            # OpCode.MEDIA_MUTE_VIDEO: self.handle_media_control,
-            # OpCode.MEDIA_UNMUTE_VIDEO: self.handle_media_control,
-            #
-            # OpCode.USER_STATUS_ONLINE: self.handle_user_status,
-            # OpCode.USER_STATUS_AWAY: self.handle_user_status,
-            # OpCode.USER_STATUS_BUSY: self.handle_user_status,
-            # OpCode.USER_STATUS_OFFLINE: self.handle_user_status,
-            #
-            # OpCode.PING: self.handle_ping,
-            # OpCode.HEARTBEAT: self.handle_heartbeat,
         }
 
         handler = handlers.get(opcode)
@@ -165,24 +178,6 @@ class SignConnectServer:
             await handler(user_id, payload)
         else:
             await self.handle_todo(user_id, opcode, payload)
-
-    async def handle_auth(self, user_id: str, payload: dict):
-        session = self.sessions[user_id]
-        api_key = payload.get("api_key", "")
-
-        if api_key == self.config.API_KEY:
-            session.authenticated = True
-            session.username = payload.get("username", f"User_{user_id[:8]}")
-            session.user_status = "online"
-
-            await send_message(session.websocket, OpCode.AUTH_SUCCESS, {
-                "status": "ok",
-                "session": session.to_dict()
-            })
-        else:
-            await send_message(session.websocket, OpCode.AUTH_FAILED, {
-                "message": "Invalid API key",
-            })
 
     async def handle_todo(self, user_id, opcode, payload):
         session = self.sessions.get(user_id)
@@ -194,7 +189,6 @@ class SignConnectServer:
         })
 
     async def handle_auth_refresh(self, user_id: str, payload: dict):
-        """Refresh session"""
         session = self.sessions[user_id]
         if session.authenticated:
             session.update_activity()
