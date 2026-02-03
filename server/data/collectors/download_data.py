@@ -114,7 +114,7 @@ def load_progress():
     if os.path.exists(PROGRESS_FILE):
         with open(PROGRESS_FILE, 'r') as f:
             return json.load(f)
-    return {'last_page': 0, 'downloaded_videos': set(), 'failed_videos': []}
+    return {'last_page': 1, 'downloaded_videos': set(), 'failed_videos': []}
 
 
 def save_progress(progress):
@@ -174,7 +174,7 @@ def add_to_csv(video_id, filename, label):
 
 def verify_video_url(url, timeout=5):
     try:
-        response = requests.head(url, timeout=timeout, allow_redirects=True)
+        response = requests.head(url, timeout=timeout, allow_redirects=True, verify=False)
 
         if response.status_code == 200:
             content_length = int(response.headers.get('content-length', 0))
@@ -219,45 +219,97 @@ def scrape_page(driver, page_num):
 
     try:
         logger.info(f"Scraping page {page_num}...")
-        WebDriverWait(driver, 15).until(
-            EC.presence_of_element_located((By.CSS_SELECTOR, "section"))
+        
+        # Wait longer and look for the video grid container
+        WebDriverWait(driver, 20).until(
+            EC.presence_of_element_located((By.TAG_NAME, "section"))
         )
+        
+        # Additional wait for dynamic content
+        time.sleep(2)
 
-        selectors = [
-            "section:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > a",
-            "div.video-grid a",
-            "a[href*='videos']"
-        ]
-
-        video_elements = []
-        for selector in selectors:
-            try:
-                video_elements = driver.find_elements(By.CSS_SELECTOR, selector)
-                if video_elements:
-                    logger.info(f"Found {len(video_elements)} videos using selector: {selector}")
-                    break
-            except Exception as e:
-                logger.debug(f"Selector failed: {selector} - {e}")
-                continue
-
-        if not video_elements:
-            logger.warning(f"No videos found on page {page_num}")
+        # Find all img elements with thumbs in src - these are the video thumbnails
+        thumbnail_images = driver.find_elements(By.CSS_SELECTOR, "img[src*='thumbs']")
+        logger.info(f"Found {len(thumbnail_images)} thumbnail images")
+        
+        if not thumbnail_images:
+            logger.warning(f"No video thumbnails found on page {page_num}")
+            driver.save_screenshot(f"page_{page_num}_no_videos.png")
             return videos
 
-        for idx, vid_elem in enumerate(video_elements, 1):
+        # Process each thumbnail
+        for idx, img_elem in enumerate(thumbnail_images, 1):
             try:
-                label_elem = vid_elem.find_element(By.CSS_SELECTOR, "p")
-                label = label_elem.text.strip()
-
-                if not label:
-                    logger.warning(f"Empty label for video {idx} on page {page_num}")
+                # Get thumbnail URL
+                thumbs_url = img_elem.get_attribute("src")
+                if not thumbs_url or 'thumbs' not in thumbs_url:
+                    logger.warning(f"Invalid thumbnail URL for image {idx}")
                     continue
 
-                img_elem = vid_elem.find_element(By.CSS_SELECTOR, "img")
-                thumbs_url = img_elem.get_attribute("src")
-
+                # Extract video ID from thumbnail URL
                 video_id = thumbs_url.replace("https://qipedc.moet.gov.vn/thumbs/", "").replace(".png", "")
                 video_url = f"{BASE_URL}/videos/{video_id}.mp4"
+
+                # Find the parent link element that contains this image
+                try:
+                    parent_link = img_elem.find_element(By.XPATH, "./ancestor::a[1]")
+                except:
+                    logger.warning(f"Could not find parent link for image {idx}")
+                    continue
+
+                # Try multiple approaches to get the label text
+                label = None
+                
+                # Method 1: Look for <p> tag as sibling or child of parent
+                try:
+                    label_elem = parent_link.find_element(By.CSS_SELECTOR, "p")
+                    label = label_elem.text.strip()
+                except:
+                    pass
+                
+                # Method 2: Get all text from the parent link
+                if not label:
+                    try:
+                        parent_text = parent_link.text.strip()
+                        if parent_text:
+                            label = parent_text
+                    except:
+                        pass
+                
+                # Method 3: Look in the parent container (div/section)
+                if not label:
+                    try:
+                        container = parent_link.find_element(By.XPATH, "./parent::*")
+                        # Try to find a text element
+                        text_elems = container.find_elements(By.XPATH, ".//*[text()]")
+                        for te in text_elems:
+                            text = te.text.strip()
+                            if text and len(text) > 0 and len(text) < 100:  # Reasonable label length
+                                label = text
+                                break
+                    except:
+                        pass
+                
+                # Method 4: Look for any text near the image
+                if not label:
+                    try:
+                        # Go up to grandparent and get all text
+                        grandparent = parent_link.find_element(By.XPATH, "./parent::*/parent::*")
+                        all_text = grandparent.text.strip()
+                        # Take first line if multiple lines
+                        if all_text:
+                            label = all_text.split('\n')[0].strip()
+                    except:
+                        pass
+
+                if not label or len(label) == 0:
+                    logger.warning(f"Empty label for video {idx} (ID: {video_id}) on page {page_num}")
+                    # Log the HTML for debugging
+                    try:
+                        logger.debug(f"Parent HTML: {parent_link.get_attribute('outerHTML')[:200]}")
+                    except:
+                        pass
+                    continue
 
                 videos.append({
                     'video_id': video_id,
@@ -265,49 +317,83 @@ def scrape_page(driver, page_num):
                     'video_url': video_url,
                     'page': page_num
                 })
+                
+                logger.debug(f"Extracted video {idx}: {video_id} - {label}")
 
             except Exception as e:
                 logger.warning(f"Error extracting video {idx} on page {page_num}: {e}")
                 continue
 
         logger.info(f"Successfully scraped {len(videos)} videos from page {page_num}")
+        
+        if len(videos) == 0 and len(thumbnail_images) > 0:
+            # We found images but no labels - save HTML for debugging
+            try:
+                with open(f'page_{page_num}_source.html', 'w', encoding='utf-8') as f:
+                    f.write(driver.page_source)
+                logger.warning(f"Saved page source to page_{page_num}_source.html for debugging")
+            except:
+                pass
+        
         return videos
 
     except TimeoutException:
         logger.error(f"Timeout waiting for page {page_num} to load")
+        driver.save_screenshot(f"page_{page_num}_timeout.png")
         return videos
     except Exception as e:
         logger.error(f"Error scraping page {page_num}: {e}")
+        driver.save_screenshot(f"page_{page_num}_error.png")
+        import traceback
+        logger.error(traceback.format_exc())
         return videos
 
 
 def navigate_to_page(driver, target_page):
     try:
+        # Wait for pagination buttons to load
+        time.sleep(2)
+        
         buttons = driver.find_elements(By.CSS_SELECTOR, "button")
+        
+        logger.info(f"Found {len(buttons)} buttons on the page")
 
+        # Try to find the specific page button
         for btn in buttons:
             try:
                 btn_text = btn.text.strip()
                 if btn_text == str(target_page):
+                    logger.info(f"Clicking page button: {target_page}")
+                    driver.execute_script("arguments[0].scrollIntoView(true);", btn)
+                    time.sleep(0.5)
                     btn.click()
-                    time.sleep(2)
+                    time.sleep(3)  # Wait for page to load
                     logger.info(f"Navigated to page {target_page}")
                     return True
             except Exception as e:
+                logger.debug(f"Error clicking page button {btn_text}: {e}")
                 continue
 
+        # If direct page button not found, try "Next" button
         for btn in buttons:
             try:
                 aria_label = btn.get_attribute("aria-label")
-                if aria_label and "next" in aria_label.lower():
+                btn_text = btn.text.strip()
+                
+                if (aria_label and "next" in aria_label.lower()) or ">" in btn_text or "next" in btn_text.lower():
+                    logger.info("Clicking 'Next' button")
+                    driver.execute_script("arguments[0].scrollIntoView(true);", btn)
+                    time.sleep(0.5)
                     btn.click()
-                    time.sleep(2)
+                    time.sleep(3)  # Wait for page to load
                     logger.info(f"Clicked 'Next' button")
                     return True
             except Exception as e:
+                logger.debug(f"Error clicking next button: {e}")
                 continue
 
         logger.warning(f"Could not navigate to page {target_page}")
+        driver.save_screenshot(f"navigation_failed_page_{target_page}.png")
         return False
 
     except Exception as e:
@@ -326,6 +412,8 @@ def crawl_videos(start_page=1, max_pages=220):
     options.add_argument('--disable-gpu')
     options.add_argument('--window-size=1920,1080')
     options.add_argument('--disable-blink-features=AutomationControlled')
+    options.add_argument('--ignore-certificate-errors')
+    options.add_argument('--allow-insecure-localhost')
 
     driver = webdriver.Chrome(options=options)
 
@@ -334,9 +422,10 @@ def crawl_videos(start_page=1, max_pages=220):
     try:
         driver.get(f"{BASE_URL}/dictionary")
         logger.info("Connected to QIPEDC dictionary")
-        time.sleep(3)
+        time.sleep(5)  # Increased wait time for initial page load
 
-        current_page = start_page
+        # Scrape first page (page 1)
+        current_page = 1
         consecutive_failures = 0
 
         while current_page <= max_pages:
@@ -345,14 +434,16 @@ def crawl_videos(start_page=1, max_pages=220):
             if videos:
                 all_videos.extend(videos)
                 consecutive_failures = 0
+                logger.info(f"Total videos collected so far: {len(all_videos)}")
             else:
                 consecutive_failures += 1
                 logger.warning(f"Failed to scrape page {current_page} ({consecutive_failures} consecutive failures)")
 
-                if consecutive_failures >= 3:
+                if consecutive_failures >= 5:
                     logger.error("Too many consecutive failures. Stopping crawler.")
                     break
 
+            # Navigate to next page
             if current_page < max_pages:
                 success = navigate_to_page(driver, current_page + 1)
                 if not success:
@@ -360,13 +451,15 @@ def crawl_videos(start_page=1, max_pages=220):
                     break
 
             current_page += 1
-            time.sleep(1)
+            time.sleep(2)  # Wait between pages
 
         logger.info(f"Crawling completed. Found {len(all_videos)} videos total")
 
     except Exception as e:
         logger.error(f"Critical error during crawling: {e}")
         driver.save_screenshot("error_screenshot.png")
+        import traceback
+        logger.error(traceback.format_exc())
 
     finally:
         driver.quit()
@@ -415,7 +508,7 @@ def download_video(video_data, progress, existing_entries):
             return False, video_id, filename, error_msg
 
         logger.info(f"Downloading: {filename} (expected: {expected_size} bytes)")
-        response = requests.get(video_url, stream=True, timeout=60)
+        response = requests.get(video_url, stream=True, timeout=60, verify=False)
         response.raise_for_status()
 
         total_size = int(response.headers.get('content-length', 0))
@@ -559,19 +652,97 @@ def create_dataset_card():
 license: mit
 task_categories:
 - video-classification
+- sign-language-recognition
 language:
 - vi
+size_categories:
+- 1K<n<10K
 tags:
 - sign-language
-pretty_name: SignConnect Dataset
+- vietnamese
+- video
+- accessibility
+pretty_name: SignConnect - Vietnamese Sign Language Dataset
 ---
+
 # SignConnect - Vietnamese Sign Language Dataset
-Total Videos: {video_count} | Labels: {label_count}
-Source: https://qipedc.moet.gov.vn
+
+## Dataset Description
+
+This dataset contains Vietnamese sign language videos collected from the QIPEDC (Từ điển Ngôn ngữ Ký hiệu Việt Nam) platform.
+
+### Dataset Summary
+
+- **Total Videos:** {video_count}
+- **Total Labels:** {label_count}
+- **Language:** Vietnamese (vi)
+- **Format:** MP4 videos
+- **Source:** [QIPEDC](https://qipedc.moet.gov.vn)
+
+### Supported Tasks
+
+- Sign language recognition
+- Video classification
+- Gesture recognition
+- Accessibility research
+
+## Dataset Structure
+
+```
+Dataset/
+├── Videos/           # Video files (.mp4)
+└── Text/
+    ├── label.csv     # Video labels and metadata
+    └── videos_list.json  # Complete video information
+```
+
+### Data Fields
+
+The `label.csv` file contains:
+- `ID`: Unique identifier
+- `VIDEO`: Video filename
+- `LABEL`: Sign language label (Vietnamese text)
+
+## Usage
+
+```python
+from datasets import load_dataset
+
+dataset = load_dataset("Lakeserl/SignConnect")
+```
+
+## Data Collection
+
+Videos were collected from the official Vietnamese Sign Language Dictionary (QIPEDC) maintained by the Ministry of Education and Training of Vietnam.
+
+## Licensing
+
+Please refer to the original source [QIPEDC](https://qipedc.moet.gov.vn) for usage terms and conditions.
+
+## Citation
+
+If you use this dataset, please cite:
+
+```
+@dataset{{signconnect2024,
+  title={{SignConnect - Vietnamese Sign Language Dataset}},
+  author={{Lakeserl}},
+  year={{2024}},
+  publisher={{Hugging Face}},
+  url={{https://huggingface.co/datasets/Lakeserl/SignConnect}}
+}}
+```
+
+## Contact
+
+For questions or issues, please open an issue on the dataset repository.
 """
+
     with open(readme_path, 'w', encoding='utf-8') as f:
         f.write(readme_content)
-    logger.info(f"Created README: {readme_path}")
+
+    logger.info(f"Created dataset card: {readme_path}")
+
 
 def upload_to_huggingface(auto_upload=True):
     logger.info("=" * 60)
@@ -637,116 +808,12 @@ def upload_to_huggingface(auto_upload=True):
         return False
 
 
-def create_dataset_card():
-    """Create a README.md file for the Hugging Face dataset"""
-    readme_path = os.path.join(DATASET_ROOT, "README.md")
-
-    # Count videos and labels
-    video_count = len([f for f in os.listdir(VIDEOS_DIR) if f.endswith('.mp4')])
-
-    label_count = 0
-    if os.path.exists(CSV_PATH):
-        with open(CSV_PATH, 'r', encoding='utf-8') as f:
-            label_count = sum(1 for _ in f) - 1
-
-    readme_content = f"""---
-        license: mit
-        task_categories:
-        - video-classification
-        - sign-language-recognition
-        language:
-        - vi
-        size_categories:
-        - 1K<n<10K
-        tags:
-        - sign-language
-        - vietnamese
-        - video
-        - accessibility
-        pretty_name: SignConnect - Vietnamese Sign Language Dataset
-        ---
-        
-        # SignConnect - Vietnamese Sign Language Dataset
-        
-        ## Dataset Description
-        
-        This dataset contains Vietnamese sign language videos collected from the QIPEDC (Từ điển Ngôn ngữ Ký hiệu Việt Nam) platform.
-        
-        ### Dataset Summary
-        
-        - **Total Videos:** {video_count}
-        - **Total Labels:** {label_count}
-        - **Language:** Vietnamese (vi)
-        - **Format:** MP4 videos
-        - **Source:** [QIPEDC](https://qipedc.moet.gov.vn)
-        
-        ### Supported Tasks
-        
-        - Sign language recognition
-        - Video classification
-        - Gesture recognition
-        - Accessibility research
-        
-        ## Dataset Structure
-        
-        ```
-        Dataset/
-        ├── Videos/           # Video files (.mp4)
-        └── Text/
-            ├── label.csv     # Video labels and metadata
-            └── videos_list.json  # Complete video information
-        ```
-        
-        ### Data Fields
-        
-        The `label.csv` file contains:
-        - `ID`: Unique identifier
-        - `VIDEO`: Video filename
-        - `LABEL`: Sign language label (Vietnamese text)
-        
-        ## Usage
-        
-        ```python
-        from datasets import load_dataset
-        
-        dataset = load_dataset("Lakeserl/SignConnect")
-        ```
-        
-        ## Data Collection
-        
-        Videos were collected from the official Vietnamese Sign Language Dictionary (QIPEDC) maintained by the Ministry of Education and Training of Vietnam.
-        
-        ## Licensing
-        
-        Please refer to the original source [QIPEDC](https://qipedc.moet.gov.vn) for usage terms and conditions.
-        
-        ## Citation
-        
-        If you use this dataset, please cite:
-        
-        ```
-        @dataset{{signconnect2024,
-          title={{SignConnect - Vietnamese Sign Language Dataset}},
-          author={{Lakeserl}},
-          year={{2024}},
-          publisher={{Hugging Face}},
-          url={{https://huggingface.co/datasets/Lakeserl/SignConnect}}
-        }}
-        ```
-        
-        ## Contact
-        
-        For questions or issues, please open an issue on the dataset repository.
-        """
-
-    with open(readme_path, 'w', encoding='utf-8') as f:
-        f.write(readme_content)
-
-    logger.info(f"Created dataset card: {readme_path}")
-
-
 def main():
     try:
+        # Disable SSL warnings for requests
+        import urllib3
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        
         download_chrome_driver()
 
         progress = load_progress()
@@ -759,6 +826,11 @@ def main():
 
         if not videos:
             logger.warning("⚠ No videos found. Check crawler.log for details.")
+            logger.warning("Possible issues:")
+            logger.warning("  1. Website structure changed")
+            logger.warning("  2. SSL certificate issues")
+            logger.warning("  3. Network connectivity problems")
+            logger.warning("Check the screenshots generated in the current directory")
             return
 
         videos_list_path = os.path.join(TEXT_DIR, "videos_list.json")
@@ -768,7 +840,7 @@ def main():
 
         download_all_videos(videos, max_workers=3)
 
-        logger.info("\n Crawler completed successfully!")
+        logger.info("\n✅ Crawler completed successfully!")
 
         print("\n" + "=" * 60)
         upload_choice = input("Do you want to upload to Hugging Face? (yes/no): ")
@@ -780,9 +852,9 @@ def main():
             logger.info("You can upload later by calling: upload_to_huggingface()")
 
     except KeyboardInterrupt:
-        logger.warning("\n Crawler interrupted by user")
+        logger.warning("\n⚠ Crawler interrupted by user")
     except Exception as e:
-        logger.error(f"\n Crawler failed: {e}", exc_info=True)
+        logger.error(f"\n❌ Crawler failed: {e}", exc_info=True)
 
 
 if __name__ == "__main__":
