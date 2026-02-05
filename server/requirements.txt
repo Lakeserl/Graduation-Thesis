@@ -3,12 +3,12 @@ opencv-python
 mediapipe
 gtts
 pygame
-scipy
 matplotlib
 pandas
 tqdm
 selenium
 scipy
+cv2
 requests
 scikit-learn
 pandas
@@ -71,7 +71,6 @@ python-dateutil==2.9.0.post0
 pytz==2024.1
 requests==2.32.3
 scikit-learn==1.5.1
-scipy==1.14.0
 six==1.16.0
 sounddevice==0.4.7
 threadpoolctl==3.5.0
