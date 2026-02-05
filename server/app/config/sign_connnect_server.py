@@ -160,6 +160,10 @@ class SignConnectServer:
                 await send_error(session.websocket, OpCode.ERROR_RATE_LIMIT, "Slow down!")
                 return
 
+            if opcode != OpCode.AUTH_REQUEST and not session.authenticated:
+                await send_error(session.websocket, OpCode.ERROR_UNAUTHORIZED, "Not authenticated")
+                return
+
             await self.route_to_handler(user_id, opcode, payload)
 
         except json.JSONDecodeError:
