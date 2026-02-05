@@ -53,7 +53,7 @@ class SignConnectServer:
         try:
             await send_message(websocket, OpCode.AUTH_REQUEST, {
                 "message": "No auth detected. Log in within 5 seconds or get kicked.",
-                "session_id": session_id,
+                "vsl_data_processor.py session_id": session_id,
             })
 
             try:
