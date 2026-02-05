@@ -117,7 +117,6 @@ class SignConnectServer:
                 await send_error(session.websocket, OpCode.ERROR_RATE_LIMIT, "Slow down!")
                 return
 
-            # Kiểm tra quyền (phải auth mới được dùng opcode khác)
             if opcode != OpCode.AUTH_REQUEST and not session.authenticated:
                 await send_error(session.websocket, OpCode.ERROR_UNAUTHORIZED, "Not authenticated")
                 return

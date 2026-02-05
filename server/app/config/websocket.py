@@ -4,7 +4,7 @@ try:
     import websockets
     from websockets.server import ServerProtocol
 except ImportError:
-    print("❌ Please install: pip install websockets")
+    print("Please install: pip install websockets")
     raise
 
 # Configure logging
