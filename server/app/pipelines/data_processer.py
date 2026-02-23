@@ -22,6 +22,16 @@ LANDMARKS_DIM = N_TOTAL_LANDMARKS * 3
 
 TARGET_FRAMES = 60
 NUM_AUGMENTATIONS = 9
+RANDOM_SEED = 42
+
+# Preprocessing quality thresholds
+MIN_FRAMES_PER_VIDEO = 5
+MAX_ZERO_FRAME_RATIO = 0.30
+MAX_BOTH_HANDS_MISSING_RATIO = 0.85
+MAX_OUTLIER_FRAME_RATIO = 0.25
+OUTLIER_CLIP_THRESHOLD = 5.0
+MAX_SHORT_GAP_FRAMES = 2
+SMOOTHING_WINDOW = 3
 
 # Paths
 DATASET_PATH = 'data/Dataset'
@@ -85,9 +95,9 @@ def mediapipe_detection(image: np.ndarray, model) -> object:
 
 def extract_keypoints(results) -> np.ndarray:
 
-    pose_kps = np.zeros((N_UPPER_BODY_POSE, 3))
-    left_hand_kps = np.zeros((N_HAND_LANDMARKS, 3))
-    right_hand_kps = np.zeros((N_HAND_LANDMARKS, 3))
+    pose_kps = np.zeros((N_UPPER_BODY_POSE, 3), dtype=np.float32)
+    left_hand_kps = np.zeros((N_HAND_LANDMARKS, 3), dtype=np.float32)
+    right_hand_kps = np.zeros((N_HAND_LANDMARKS, 3), dtype=np.float32)
 
     # Extract pose landmarks (upper body only)
     if results.pose_landmarks:
@@ -100,16 +110,180 @@ def extract_keypoints(results) -> np.ndarray:
         left_hand_kps = np.array([
             [lm.x, lm.y, lm.z] 
             for lm in results.left_hand_landmarks.landmark
-        ])
+        ], dtype=np.float32)
 
     if results.right_hand_landmarks:
         right_hand_kps = np.array([
             [lm.x, lm.y, lm.z] 
             for lm in results.right_hand_landmarks.landmark
-        ])
+        ], dtype=np.float32)
 
     keypoints = np.concatenate([pose_kps, left_hand_kps, right_hand_kps])
-    return keypoints.flatten()
+    return keypoints.flatten().astype(np.float32, copy=False)
+
+
+def _fill_short_gaps_1d(values: np.ndarray, missing_mask: np.ndarray, max_gap: int) -> np.ndarray:
+    """Fill only short missing runs with linear interpolation."""
+    if max_gap < 1 or len(values) < 3:
+        return values
+
+    output = values.copy()
+    i = 0
+    n = len(output)
+
+    while i < n:
+        if not missing_mask[i]:
+            i += 1
+            continue
+
+        start = i
+        while i < n and missing_mask[i]:
+            i += 1
+        end = i - 1
+
+        gap_len = end - start + 1
+        left = start - 1
+        right = end + 1
+
+        # Only fill short internal gaps to avoid fabricating long missing segments.
+        if (
+            gap_len <= max_gap
+            and left >= 0
+            and right < n
+            and not missing_mask[left]
+            and not missing_mask[right]
+        ):
+            output[start:end + 1] = np.linspace(
+                output[left],
+                output[right],
+                gap_len + 2,
+                dtype=np.float32,
+            )[1:-1]
+
+    return output
+
+
+def repair_missing_hand_landmarks(
+    sequence: np.ndarray,
+    max_gap: int = MAX_SHORT_GAP_FRAMES,
+) -> np.ndarray:
+    """
+    Repair short hand-landmark dropouts (0-runs) while preserving long missing spans.
+    Input/Output shape: (T, LANDMARKS_DIM)
+    """
+    if len(sequence) < 3:
+        return sequence
+
+    repaired = sequence.copy()
+    frames = repaired.reshape(len(repaired), -1, 3)
+
+    left_start = N_UPPER_BODY_POSE
+    left_end = left_start + N_HAND_LANDMARKS
+    right_start = left_end
+    right_end = right_start + N_HAND_LANDMARKS
+
+    left_hand = frames[:, left_start:left_end, :]
+    right_hand = frames[:, right_start:right_end, :]
+
+    left_missing_mask = (left_hand == 0).all(axis=2)   # (T, 21)
+    right_missing_mask = (right_hand == 0).all(axis=2)  # (T, 21)
+
+    for lm_idx in range(N_HAND_LANDMARKS):
+        left_lm_missing = left_missing_mask[:, lm_idx]
+        if left_lm_missing.any() and not left_lm_missing.all():
+            for dim in range(3):
+                left_hand[:, lm_idx, dim] = _fill_short_gaps_1d(
+                    left_hand[:, lm_idx, dim],
+                    left_lm_missing,
+                    max_gap=max_gap,
+                )
+
+        right_lm_missing = right_missing_mask[:, lm_idx]
+        if right_lm_missing.any() and not right_lm_missing.all():
+            for dim in range(3):
+                right_hand[:, lm_idx, dim] = _fill_short_gaps_1d(
+                    right_hand[:, lm_idx, dim],
+                    right_lm_missing,
+                    max_gap=max_gap,
+                )
+
+    return frames.reshape(len(repaired), -1).astype(np.float32, copy=False)
+
+
+def temporal_smooth(sequence: np.ndarray, window_size: int = SMOOTHING_WINDOW) -> np.ndarray:
+    """Apply light temporal smoothing to reduce frame-level jitter."""
+    if window_size <= 1 or len(sequence) < window_size:
+        return sequence
+
+    if window_size % 2 == 0:
+        window_size += 1
+
+    kernel = np.ones(window_size, dtype=np.float32) / float(window_size)
+    pad = window_size // 2
+
+    padded = np.pad(sequence, ((pad, pad), (0, 0)), mode='edge')
+    smoothed = np.empty_like(sequence)
+
+    for feature_idx in range(sequence.shape[1]):
+        smoothed[:, feature_idx] = np.convolve(
+            padded[:, feature_idx],
+            kernel,
+            mode='valid',
+        )
+
+    return smoothed.astype(np.float32, copy=False)
+
+
+def compute_sequence_quality_metrics(
+    sequence: np.ndarray,
+    outlier_threshold: float = OUTLIER_CLIP_THRESHOLD,
+) -> Dict[str, float]:
+    """Compute quality signals used for filtering noisy samples."""
+    if sequence.size == 0:
+        return {
+            'zero_frame_ratio': 1.0,
+            'outlier_frame_ratio': 1.0,
+            'left_hand_missing_ratio': 1.0,
+            'right_hand_missing_ratio': 1.0,
+            'both_hands_missing_ratio': 1.0,
+        }
+
+    hand_start = N_UPPER_BODY_POSE * 3
+    left_hand_end = hand_start + N_HAND_LANDMARKS * 3
+    right_hand_end = left_hand_end + N_HAND_LANDMARKS * 3
+
+    zero_frame_ratio = float((sequence == 0).all(axis=1).mean())
+    outlier_frame_ratio = float((np.abs(sequence) > outlier_threshold).any(axis=1).mean())
+
+    left_missing = (sequence[:, hand_start:left_hand_end] == 0).all(axis=1)
+    right_missing = (sequence[:, left_hand_end:right_hand_end] == 0).all(axis=1)
+
+    return {
+        'zero_frame_ratio': zero_frame_ratio,
+        'outlier_frame_ratio': outlier_frame_ratio,
+        'left_hand_missing_ratio': float(left_missing.mean()),
+        'right_hand_missing_ratio': float(right_missing.mean()),
+        'both_hands_missing_ratio': float((left_missing & right_missing).mean()),
+    }
+
+
+def is_sequence_quality_acceptable(metrics: Dict[str, float]) -> Tuple[bool, str]:
+    """Hard filters to keep only usable and stable samples."""
+    if metrics['zero_frame_ratio'] > MAX_ZERO_FRAME_RATIO:
+        return False, "too_many_all_zero_frames"
+    if metrics['both_hands_missing_ratio'] > MAX_BOTH_HANDS_MISSING_RATIO:
+        return False, "both_hands_missing_most_frames"
+    if metrics['outlier_frame_ratio'] > MAX_OUTLIER_FRAME_RATIO:
+        return False, "too_many_outlier_frames"
+    return True, "ok"
+
+
+def clean_sequence(sequence: np.ndarray) -> np.ndarray:
+    """Post-normalization cleanup for stability."""
+    cleaned = sequence.copy()
+    cleaned = np.clip(cleaned, -OUTLIER_CLIP_THRESHOLD, OUTLIER_CLIP_THRESHOLD)
+    cleaned = temporal_smooth(cleaned, window_size=SMOOTHING_WINDOW)
+    return cleaned.astype(np.float32, copy=False)
 
 
 def normalize_landmarks(sequence: np.ndarray) -> np.ndarray:
@@ -136,7 +310,7 @@ def normalize_landmarks(sequence: np.ndarray) -> np.ndarray:
 
         normalized_sequence.append(normalized_frame.flatten())
 
-    return np.array(normalized_sequence)
+    return np.array(normalized_sequence, dtype=np.float32)
 
 
 def interpolate_to_target_frames(
@@ -146,21 +320,21 @@ def interpolate_to_target_frames(
 
     if len(sequence) < 2:
         logger.warning("Sequence too short, returning zeros")
-        return np.zeros((target_len, sequence.shape[1]))
+        return np.zeros((target_len, sequence.shape[1]), dtype=np.float32)
 
     if len(sequence) == target_len:
-        return sequence
+        return sequence.astype(np.float32, copy=False)
 
     x_old = np.linspace(0, 1, len(sequence))
     x_new = np.linspace(0, 1, target_len)
 
-    interpolated = np.zeros((target_len, sequence.shape[1]))
+    interpolated = np.zeros((target_len, sequence.shape[1]), dtype=np.float32)
 
     for feature_idx in range(sequence.shape[1]):
         f = interp1d(x_old, sequence[:, feature_idx], kind='linear')
         interpolated[:, feature_idx] = f(x_new)
 
-    return interpolated
+    return interpolated.astype(np.float32, copy=False)
 
 def augment_rotate(sequence: np.ndarray, angle_range: Tuple[float, float] = (-10, 10)) -> np.ndarray:
     angle = np.radians(random.uniform(*angle_range))
@@ -177,12 +351,12 @@ def augment_rotate(sequence: np.ndarray, angle_range: Tuple[float, float] = (-10
         frame_new = np.column_stack([x_new, y_new, z])
         augmented.append(frame_new.flatten())
 
-    return np.array(augmented)
+    return np.array(augmented, dtype=np.float32)
 
 
 def augment_scale(sequence: np.ndarray, scale_range: Tuple[float, float] = (0.85, 1.15)) -> np.ndarray:
     scale = random.uniform(*scale_range)
-    return sequence * scale
+    return (sequence * scale).astype(np.float32, copy=False)
 
 
 def augment_translate(sequence: np.ndarray, shift_range: Tuple[float, float] = (-0.05, 0.05)) -> np.ndarray:
@@ -196,7 +370,7 @@ def augment_translate(sequence: np.ndarray, shift_range: Tuple[float, float] = (
         frame[:, 1] += dy
         augmented.append(frame.flatten())
 
-    return np.array(augmented)
+    return np.array(augmented, dtype=np.float32)
 
 
 def augment_time_warp(
@@ -211,12 +385,12 @@ def augment_time_warp(
     x_old = np.linspace(0, 1, len(sequence))
     x_new = np.linspace(0, 1, temp_len)
 
-    warped = np.zeros((temp_len, sequence.shape[1]))
+    warped = np.zeros((temp_len, sequence.shape[1]), dtype=np.float32)
     for i in range(sequence.shape[1]):
         f = interp1d(x_old, sequence[:, i], kind='linear')
         warped[:, i] = f(x_new)
 
-    return interpolate_to_target_frames(warped, target_len)
+    return interpolate_to_target_frames(warped, target_len).astype(np.float32, copy=False)
 
 
 def apply_augmentation_strategy(sequence: np.ndarray, aug_id: int) -> np.ndarray:
@@ -263,7 +437,7 @@ def process_single_video(video_path: str, holistic) -> Optional[np.ndarray]:
         logger.error(f"No frames extracted from {video_path}")
         return None
         
-    return np.array(raw_sequence)
+    return np.array(raw_sequence, dtype=np.float32)
 
 class VSLDataProcessor:
     
@@ -285,9 +459,14 @@ class VSLDataProcessor:
             'total_videos': 0,
             'total_samples': 0,
             'failed_videos': [],
+            'filtered_videos': [],
             'label_distribution': {},
             'region_distribution': {},
             'word_distribution': {},
+            'quality_filter_summary': {
+                'accepted_videos': 0,
+                'rejected_videos': 0,
+            },
         }
         
     def load_and_create_labels(self) -> pd.DataFrame:
@@ -331,6 +510,9 @@ class VSLDataProcessor:
         
     def process_dataset(self):
 
+        random.seed(RANDOM_SEED)
+        np.random.seed(RANDOM_SEED)
+
         df = self.load_and_create_labels()
         self.statistics['total_videos'] = len(df)
         
@@ -349,36 +531,61 @@ class VSLDataProcessor:
             model_complexity=1
         ) as holistic:
             
-            for _, row in tqdm(df.iterrows(), total=len(df), desc="Processing Videos"):
-                video_name = row['VIDEO']
-                label_text = row['LABEL']
-                region = row['region']
-                combined_label = row['combined_label']
+            for row in tqdm(df.itertuples(index=False), total=len(df), desc="Processing Videos"):
+                video_name = row.VIDEO
+                label_text = row.LABEL
+                region = row.region
+                combined_label = row.combined_label
                 label_id = self.label_map[combined_label]
                 
                 video_path = self.videos_dir / video_name
                 
                 raw_sequence = process_single_video(str(video_path), holistic)
                 
-                if raw_sequence is None or len(raw_sequence) < 5:
+                if raw_sequence is None or len(raw_sequence) < MIN_FRAMES_PER_VIDEO:
                     logger.warning(f"⚠️  Skipped {video_name}: Too few frames or extraction failed")
                     self.statistics['failed_videos'].append(video_name)
                     continue
+
+                raw_quality_metrics = compute_sequence_quality_metrics(raw_sequence)
+                quality_ok, quality_reason = is_sequence_quality_acceptable(raw_quality_metrics)
+                if not quality_ok:
+                    self.statistics['filtered_videos'].append({
+                        'video_name': video_name,
+                        'reason': quality_reason,
+                        'quality_metrics': raw_quality_metrics,
+                    })
+                    self.statistics['quality_filter_summary']['rejected_videos'] += 1
+                    logger.warning(
+                        f"⚠️  Filtered {video_name}: {quality_reason} "
+                        f"(both_hands_missing={raw_quality_metrics['both_hands_missing_ratio']:.2f}, "
+                        f"zero_frames={raw_quality_metrics['zero_frame_ratio']:.2f})"
+                    )
+                    continue
+
+                repaired_raw_sequence = repair_missing_hand_landmarks(
+                    raw_sequence,
+                    max_gap=MAX_SHORT_GAP_FRAMES,
+                )
                 
                 try:
-                    normalized_sequence = normalize_landmarks(raw_sequence)
+                    normalized_sequence = normalize_landmarks(repaired_raw_sequence)
                 except Exception as e:
                     logger.error(f"❌ Normalization failed for {video_name}: {e}")
                     self.statistics['failed_videos'].append(video_name)
                     continue
+
+                cleaned_sequence = clean_sequence(normalized_sequence)
+                repaired_quality_metrics = compute_sequence_quality_metrics(repaired_raw_sequence)
+                self.statistics['quality_filter_summary']['accepted_videos'] += 1
                 
-                sequence_60 = interpolate_to_target_frames(normalized_sequence, TARGET_FRAMES)
+                sequence_60 = interpolate_to_target_frames(cleaned_sequence, TARGET_FRAMES)
                 
                 video_stem = video_name.replace('.mp4', '').replace('.avi', '')
                 save_dir = self.sequences_dir / str(label_id)
                 
                 orig_path = save_dir / f"{video_stem}_orig.npy"
-                np.save(orig_path, sequence_60)
+                np.save(orig_path, sequence_60.astype(np.float32, copy=False))
                 
                 self.metadata.append({
                     'video_id': video_stem,
@@ -391,17 +598,19 @@ class VSLDataProcessor:
                     'shape': list(sequence_60.shape),
                     'is_augmented': False,
                     'augmentation_id': None,
-                    'original_frames': len(raw_sequence)
+                    'original_frames': len(raw_sequence),
+                    'quality_metrics_raw': raw_quality_metrics,
+                    'quality_metrics_repaired': repaired_quality_metrics,
                 })
                 total_samples += 1
                 
                 for aug_id in range(NUM_AUGMENTATIONS):
                     try:
-                        augmented = apply_augmentation_strategy(normalized_sequence, aug_id)
+                        augmented = apply_augmentation_strategy(cleaned_sequence, aug_id)
                         augmented_60 = interpolate_to_target_frames(augmented, TARGET_FRAMES)
                         
                         aug_path = save_dir / f"{video_stem}_aug_{aug_id}.npy"
-                        np.save(aug_path, augmented_60)
+                        np.save(aug_path, augmented_60.astype(np.float32, copy=False))
                         
                         self.metadata.append({
                             'video_id': video_stem,
@@ -414,7 +623,9 @@ class VSLDataProcessor:
                             'shape': list(augmented_60.shape),
                             'is_augmented': True,
                             'augmentation_id': aug_id,
-                            'original_frames': len(raw_sequence)
+                            'original_frames': len(raw_sequence),
+                            'quality_metrics_raw': raw_quality_metrics,
+                            'quality_metrics_repaired': repaired_quality_metrics,
                         })
                         total_samples += 1
                         
@@ -474,7 +685,11 @@ class VSLDataProcessor:
         logger.info("\n📊 Label distribution:")
         label_counts = Counter([item['combined_label'] for item in self.metadata 
                             if not item['is_augmented']])
-        
+
+        if not label_counts:
+            logger.warning("   No original labels found in metadata.")
+            return
+
         logger.info(f"   Total unique labels: {len(label_counts)}")
         logger.info(f"   Min samples per label: {min(label_counts.values())}")
         logger.info(f"   Max samples per label: {max(label_counts.values())}")
@@ -492,11 +707,18 @@ class VSLDataProcessor:
         logger.info(f"\n{'='*60}")
         logger.info(f"✅ PROCESSING COMPLETE!")
         logger.info(f"{'='*60}")
+        successful_originals = len([m for m in self.metadata if not m['is_augmented']])
         logger.info(f"📊 Summary:")
         logger.info(f"   - Total videos processed: {self.statistics['total_videos']}")
         logger.info(f"   - Total samples created: {self.statistics['total_samples']}")
-        logger.info(f"   - Expected samples: {self.statistics['total_videos'] * (1 + NUM_AUGMENTATIONS)}")
+        logger.info(f"   - Expected samples from accepted videos: {successful_originals * (1 + NUM_AUGMENTATIONS)}")
         logger.info(f"   - Failed videos: {len(self.statistics['failed_videos'])}")
+        logger.info(f"   - Filtered low-quality videos: {len(self.statistics['filtered_videos'])}")
+        logger.info(
+            f"   - Quality filter (accepted/rejected): "
+            f"{self.statistics['quality_filter_summary']['accepted_videos']}/"
+            f"{self.statistics['quality_filter_summary']['rejected_videos']}"
+        )
         logger.info(f"   - Unique combined labels: {len(self.label_map)}")
         logger.info(f"\n📁 Output files:")
         logger.info(f"   - Sequences: {self.sequences_dir}")
@@ -510,6 +732,13 @@ class VSLDataProcessor:
                 logger.info(f"   - {vid}")
             if len(self.statistics['failed_videos']) > 10:
                 logger.info(f"   ... and {len(self.statistics['failed_videos']) - 10} more")
+
+        if self.statistics['filtered_videos']:
+            logger.info(f"\n⚠️  Filtered videos ({len(self.statistics['filtered_videos'])}):")
+            for item in self.statistics['filtered_videos'][:10]:
+                logger.info(f"   - {item['video_name']} ({item['reason']})")
+            if len(self.statistics['filtered_videos']) > 10:
+                logger.info(f"   ... and {len(self.statistics['filtered_videos']) - 10} more")
         
         logger.info(f"\n📊 Region distribution:")
         for region, count in self.statistics['region_distribution'].items():
@@ -613,15 +842,17 @@ class DataSplitter:
         Split is done at VIDEO level to prevent data leakage.
         Augmented samples follow their original video.
         """
-        # Group samples by video_id
-        video_to_samples = defaultdict(list)
+        # Group labels by video_id
         video_to_label = {}
 
         for sample in metadata:
             video_id = sample['video_id']
-            video_to_samples[video_id].append(sample)
             if not sample['is_augmented']:
                 video_to_label[video_id] = sample['combined_label']
+
+        if not video_to_label:
+            logger.warning("No original videos found for splitting.")
+            return [], [], []
 
         # Get unique videos and their labels
         video_ids = list(video_to_label.keys())
@@ -630,8 +861,43 @@ class DataSplitter:
         logger.info(f"\n🔀 Creating stratified split...")
         logger.info(f"   - Total unique videos: {len(video_ids)}")
 
+        if len(video_ids) < 3:
+            logger.warning("   ⚠️  Too few videos for stratified split, using fallback split")
+            shuffled = video_ids[:]
+            random.Random(self.random_seed).shuffle(shuffled)
+            if len(shuffled) == 1:
+                train_videos, val_videos, test_videos = shuffled, [], []
+            else:
+                train_videos, val_videos, test_videos = [shuffled[0]], [], [shuffled[1]]
+
+            train_set = set(train_videos)
+            val_set = set(val_videos)
+            test_set = set(test_videos)
+
+            train_metadata = []
+            val_metadata = []
+            test_metadata = []
+
+            for sample in metadata:
+                video_id = sample['video_id']
+                if video_id in train_set:
+                    train_metadata.append(sample)
+                elif video_id in val_set:
+                    val_metadata.append(sample)
+                elif video_id in test_set:
+                    test_metadata.append(sample)
+
+            logger.info(f"\n📊 Split Results:")
+            logger.info(f"   - Train: {len(train_metadata)} samples ({len(train_videos)} videos)")
+            logger.info(f"   - Val: {len(val_metadata)} samples ({len(val_videos)} videos)")
+            logger.info(f"   - Test: {len(test_metadata)} samples ({len(test_videos)} videos)")
+            return train_metadata, val_metadata, test_metadata
+
         # Check label distribution for stratification feasibility
         label_counts = Counter(video_labels)
+        if not label_counts:
+            logger.warning("No labels available for splitting.")
+            return [], [], []
         min_count = min(label_counts.values())
 
         if min_count < 2:
@@ -655,20 +921,24 @@ class DataSplitter:
 
         # Second split: val vs test
         val_test_ratio = self.test_ratio / (self.val_ratio + self.test_ratio)
-        try:
-            val_videos, test_videos = train_test_split(
-                temp_videos,
-                test_size=val_test_ratio,
-                stratify=temp_labels,
-                random_state=self.random_seed
-            )
-        except ValueError as e:
-            logger.warning(f"   ⚠️  Val/Test stratification failed, using random split: {e}")
-            val_videos, test_videos = train_test_split(
-                temp_videos,
-                test_size=val_test_ratio,
-                random_state=self.random_seed
-            )
+        if len(temp_videos) < 2:
+            logger.warning("   ⚠️  Not enough videos for separate val/test split; assigning all to val")
+            val_videos, test_videos = temp_videos, []
+        else:
+            try:
+                val_videos, test_videos = train_test_split(
+                    temp_videos,
+                    test_size=val_test_ratio,
+                    stratify=temp_labels,
+                    random_state=self.random_seed
+                )
+            except ValueError as e:
+                logger.warning(f"   ⚠️  Val/Test stratification failed, using random split: {e}")
+                val_videos, test_videos = train_test_split(
+                    temp_videos,
+                    test_size=val_test_ratio,
+                    random_state=self.random_seed
+                )
 
         # Convert to sets for O(1) lookup
         train_set = set(train_videos)
@@ -872,6 +1142,24 @@ class DataQualityAnalyzer:
 
         # Only count original samples
         original_samples = [m for m in metadata if not m['is_augmented']]
+        if not original_samples:
+            logger.warning("   No original samples found for class imbalance analysis.")
+            return {
+                'total_classes': 0,
+                'total_samples': 0,
+                'min_samples': 0,
+                'max_samples': 0,
+                'mean_samples': 0.0,
+                'std_samples': 0.0,
+                'median_samples': 0.0,
+                'imbalance_ratio': 0.0,
+                'coefficient_of_variation': 0.0,
+                'underrepresented_classes': {},
+                'overrepresented_classes': {},
+                'critical_classes': {},
+                'class_distribution': {},
+                'recommendations': ['No original samples available for analysis.'],
+            }
         label_counts = Counter([m['combined_label'] for m in original_samples])
 
         counts = list(label_counts.values())
@@ -948,6 +1236,20 @@ class DataQualityAnalyzer:
 
         # Get original frame counts
         original_samples = [m for m in metadata if not m['is_augmented']]
+        if not original_samples:
+            logger.warning("   No original samples found for sequence length analysis.")
+            return {
+                'total_sequences': 0,
+                'min_frames': 0,
+                'max_frames': 0,
+                'mean_frames': 0.0,
+                'std_frames': 0.0,
+                'median_frames': 0.0,
+                'percentiles': {},
+                'frame_distribution': {},
+                'short_sequences': [],
+                'long_sequences': [],
+            }
         frame_counts = [m['original_frames'] for m in original_samples]
 
         analysis = {
@@ -1038,9 +1340,7 @@ class DataQualityAnalyzer:
                         'zero_percentage': float(zero_frame_count / len(sequence) * 100)
                     })
 
-                # Check for outlier values (beyond reasonable range after normalization)
-                # After shoulder normalization, values should typically be in [-3, 3]
-                outlier_threshold = 5.0
+                outlier_threshold = OUTLIER_CLIP_THRESHOLD
                 outlier_mask = np.abs(sequence) > outlier_threshold
                 if outlier_mask.any():
                     outlier_frame_count = outlier_mask.any(axis=1).sum()
@@ -1051,20 +1351,24 @@ class DataQualityAnalyzer:
                         'max_value': float(np.abs(sequence).max())
                     })
 
-                # Check for missing hand landmarks (all zeros in hand region)
-                # Hand landmarks are at indices 25-66 (after pose landmarks)
+                # Check missing-hand ratio by frame (more informative than clip-level all/none)
                 hand_start = N_UPPER_BODY_POSE * 3  # 75
                 left_hand_end = hand_start + N_HAND_LANDMARKS * 3  # 138
                 right_hand_end = left_hand_end + N_HAND_LANDMARKS * 3  # 201
 
-                left_hand_missing = (sequence[:, hand_start:left_hand_end] == 0).all()
-                right_hand_missing = (sequence[:, left_hand_end:right_hand_end] == 0).all()
+                left_hand_missing_frames = (sequence[:, hand_start:left_hand_end] == 0).all(axis=1)
+                right_hand_missing_frames = (sequence[:, left_hand_end:right_hand_end] == 0).all(axis=1)
 
-                if left_hand_missing or right_hand_missing:
+                left_missing_count = int(left_hand_missing_frames.sum())
+                right_missing_count = int(right_hand_missing_frames.sum())
+                if left_missing_count > 0 or right_missing_count > 0:
                     quality_issues['missing_hands'].append({
                         'video_id': sample['video_id'],
-                        'left_hand_missing': bool(left_hand_missing),
-                        'right_hand_missing': bool(right_hand_missing)
+                        'left_hand_missing_frames': left_missing_count,
+                        'left_hand_missing_percentage': float(left_missing_count / len(sequence) * 100),
+                        'right_hand_missing_frames': right_missing_count,
+                        'right_hand_missing_percentage': float(right_missing_count / len(sequence) * 100),
+                        'both_hands_missing_frames': int((left_hand_missing_frames & right_hand_missing_frames).sum()),
                     })
 
             except Exception as e:
@@ -1312,7 +1616,11 @@ class DataQualityAnalyzer:
         # Class imbalance
         ci = self.analysis_results.get('class_imbalance', {})
         logger.info(f"\n🏷️  Class Imbalance:")
-        logger.info(f"   - Imbalance ratio: {ci.get('imbalance_ratio', 'N/A'):.2f}x")
+        imbalance_ratio = ci.get('imbalance_ratio')
+        try:
+            logger.info(f"   - Imbalance ratio: {float(imbalance_ratio):.2f}x")
+        except (TypeError, ValueError):
+            logger.info("   - Imbalance ratio: N/A")
         logger.info(f"   - Critical classes: {len(ci.get('critical_classes', {}))}")
 
         # Sequence lengths
@@ -1331,7 +1639,11 @@ class DataQualityAnalyzer:
         # Regional coverage
         rv = self.analysis_results.get('regional_variants', {})
         logger.info(f"\n🌍 Regional Coverage:")
-        logger.info(f"   - Coverage: {rv.get('coverage_percentage', 'N/A'):.1f}%")
+        coverage = rv.get('coverage_percentage')
+        try:
+            logger.info(f"   - Coverage: {float(coverage):.1f}%")
+        except (TypeError, ValueError):
+            logger.info("   - Coverage: N/A")
         logger.info(f"   - Words with all regions: {rv.get('words_with_all_3_regions', 'N/A')}")
 
         # Outliers
@@ -1360,7 +1672,6 @@ def main():
     processor.process_dataset()
     processor.validate_dataset()
 
-    # Run data splitting
     logger.info("\n" + "="*60)
     logger.info("🔀 Running Data Splitting...")
     logger.info("="*60)
@@ -1370,11 +1681,10 @@ def main():
         train_ratio=0.70,
         val_ratio=0.15,
         test_ratio=0.15,
-        random_seed=42
+        random_seed=RANDOM_SEED
     )
     splitter.run()
 
-    # Run data quality analysis
     logger.info("\n" + "="*60)
     logger.info("🔍 Running Data Quality Analysis...")
     logger.info("="*60)
