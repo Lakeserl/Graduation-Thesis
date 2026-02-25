@@ -14,7 +14,7 @@ class UserService extends BaseService {
 		return !!user;
 	}
 
-	async getUserById(userId: string) {
+	getUserById(userId: string) {
 		return this._.findUnique({
 			where: { userId: userId },
 			select: {
@@ -27,7 +27,7 @@ class UserService extends BaseService {
 		});
 	}
 
-	async syncUser({
+	syncUser({
 		userId,
 		email,
 		firstName,
@@ -66,10 +66,46 @@ class UserService extends BaseService {
 		});
 	}
 
-	async updateLastSeen(userId: string) {
+	updateLastSeen(userId: string) {
 		return this._.update({
 			where: { userId: userId },
 			data: { lastSeen: new Date() },
+		});
+	}
+
+	searchUsersByNameOrEmail(query: string, limit: number = 20) {
+		return this._.findMany({
+			where: {
+				OR: [
+					{
+						firstName: {
+							contains: query,
+							mode: 'insensitive',
+						},
+					},
+					{
+						lastName: {
+							contains: query,
+							mode: 'insensitive',
+						},
+					},
+					{
+						email: {
+							contains: query,
+							mode: 'insensitive',
+						},
+					},
+				],
+			},
+			select: {
+				userId: true,
+				firstName: true,
+				lastName: true,
+				email: true,
+				avatar: true,
+				bio: true,
+			},
+			take: limit,
 		});
 	}
 }

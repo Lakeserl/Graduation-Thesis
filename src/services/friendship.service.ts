@@ -6,6 +6,102 @@ class FriendshipService extends BaseService {
 		return this.prisma.friendship;
 	}
 
+	createFriendRequest(senderId: string, receiverId: string) {
+		return this._.create({
+			data: {
+				senderId,
+				receiverId,
+				status: FriendshipStatus.PENDING,
+			},
+		});
+	}
+
+	isBlocked(userId: string, otherUserId: string) {
+		return this._.findFirst({
+			where: {
+				OR: [
+					{ senderId: userId, receiverId: otherUserId },
+					{ senderId: otherUserId, receiverId: userId },
+				],
+				status: FriendshipStatus.BLOCKED,
+			},
+		});
+	}
+
+	isFriend(userId: string, otherUserId: string) {
+		return this._.findFirst({
+			where: {
+				OR: [
+					{ senderId: userId, receiverId: otherUserId },
+					{ senderId: otherUserId, receiverId: userId },
+				],
+				status: FriendshipStatus.ACCEPTED,
+			},
+		});
+	}
+
+	isFriendRequestPending(userId: string, receiverId: string) {
+		return this._.findFirst({
+			where: {
+				OR: [
+					{ senderId: userId, receiverId: receiverId },
+					{ senderId: receiverId, receiverId: userId },
+				],
+				status: FriendshipStatus.PENDING,
+			},
+		});
+	}
+
+	getFriendshipStatusById(id: string) {
+		return this._.findUnique({
+			where: {
+				id,
+			},
+			select: {
+				status: true,
+				receiverId: true,
+			},
+		});
+	}
+
+	getFriendshipStatus(userId: string, otherUserId: string) {
+		return this._.findFirst({
+			where: {
+				OR: [
+					{ senderId: userId, receiverId: otherUserId },
+					{ senderId: otherUserId, receiverId: userId },
+				],
+			},
+			select: {
+				id: true,
+				status: true,
+			},
+		});
+	}
+
+	getPendingFriendRequests(userId: string) {
+		return this._.findMany({
+			where: {
+				receiverId: userId,
+				status: FriendshipStatus.PENDING,
+			},
+			select: {
+				id: true,
+				createdAt: true,
+				sender: {
+					select: {
+						userId: true,
+						email: true,
+						firstName: true,
+						lastName: true,
+						avatar: true,
+						bio: true,
+					},
+				},
+			},
+		});
+	}
+
 	getAcceptedFriends(
 		userId: string,
 		options?: {
@@ -21,9 +117,6 @@ class FriendshipService extends BaseService {
 				OR: [{ senderId: userId }, { receiverId: userId }],
 				status: FriendshipStatus.ACCEPTED,
 			},
-			orderBy: {
-				updatedAt: 'desc',
-			},
 			take: limit,
 			skip: skip,
 			include: {
@@ -34,6 +127,7 @@ class FriendshipService extends BaseService {
 						firstName: true,
 						lastName: true,
 						avatar: true,
+						bio: true,
 					},
 				},
 				receiver: {
@@ -43,8 +137,28 @@ class FriendshipService extends BaseService {
 						firstName: true,
 						lastName: true,
 						avatar: true,
+						bio: true,
 					},
 				},
+			},
+		});
+	}
+
+	doAcceptFriendRequestById(requestId: string) {
+		return this._.update({
+			where: {
+				id: requestId,
+			},
+			data: {
+				status: FriendshipStatus.ACCEPTED,
+			},
+		});
+	}
+
+	doRejectFriendRequestById(requestId: string) {
+		return this._.delete({
+			where: {
+				id: requestId,
 			},
 		});
 	}

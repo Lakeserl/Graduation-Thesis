@@ -1,3 +1,4 @@
+import Constants from '@/lib/constants/Contants';
 import {
 	BadRequestResponse,
 	CannotBeEmptyResponse,
@@ -86,6 +87,11 @@ export async function POST(
 		if (typeof content !== 'string')
 			return InvalidTypeResponse('content', 'string');
 		if (content.trim().length === 0) return CannotBeEmptyResponse('content');
+
+		if (content.length > Constants.MAX_MESSAGE_LENGTH)
+			return InvalidResponse(
+				`Content exceeds maximum length of ${Constants.MAX_MESSAGE_LENGTH} characters.`
+			);
 
 		const newMessage = await messageService.createMessage({
 			content,

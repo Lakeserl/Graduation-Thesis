@@ -2,9 +2,11 @@ import {
 	InternalServerErrorResponse,
 	NotFoundResponse,
 	Response,
+	UnauthorizedResponse,
 	UserDataMapper,
 } from '@/lib/utilities';
 import { userService } from '@/services/user.service';
+import { currentUser } from '@clerk/nextjs/server';
 
 interface RouteParams {
 	userId: string;
@@ -15,12 +17,15 @@ export async function GET(
 	{ params }: { params: Promise<RouteParams> }
 ) {
 	try {
+		const user = await currentUser();
+		if (!user) return UnauthorizedResponse();
+
 		const { userId } = await params;
 
-		const user = await userService.getUserById(userId);
-		if (!user) return NotFoundResponse('User');
+		const theUser = await userService.getUserById(userId);
+		if (!theUser) return NotFoundResponse('User');
 
-		const mappedUserData = UserDataMapper(user);
+		const mappedUserData = UserDataMapper(theUser);
 
 		return Response(mappedUserData);
 	} catch (err) {

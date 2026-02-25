@@ -1,5 +1,6 @@
 import { MessageType } from '../../../.prisma/generated';
 
+// Maps raw message data to a format suitable for frontend consumption
 export function MessageDataMapper(
 	userId: string,
 	message: {
@@ -21,6 +22,7 @@ export function MessageDataMapper(
 	};
 }
 
+// Maps raw user data to a format suitable for frontend consumption
 export function UserDataMapper(user: {
 	userId: string;
 	firstName: string;
