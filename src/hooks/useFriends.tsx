@@ -1,21 +1,21 @@
 'use client';
 
-import { friendRequestsActions } from '@/redux/friendRequests/FriendRequestsSlice';
+import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { usersActions } from '@/redux/users/UsersSlice';
 import { useEffect, useRef } from 'react';
 
 /**
- * * Hook to fetch and manage user friend requests.
+ * * Hook to fetch user friends and friend requests.
  * * Top-level: As this hook should be used only once and early in the app lifecycle.
  */
-export function useFriendRequests(userId: string) {
-	const { setLoading, markInitialized, bulkAddOrUpdateRequests } =
-		friendRequestsActions;
+export function useFriends(userId: string) {
+	const { setLoading, markInitialized, bulkAddOrUpdateRequests, addFriends } =
+		friendsActions;
 	const { setUsers } = usersActions;
 
 	const dispatch = useAppDispatch();
-	const { requests } = useAppSelector((state) => state.friendRequests);
+	const { requests, friends } = useAppSelector((state) => state.friends);
 
 	// Use ref to track if we've already fetched
 	const hasFetchedRef = useRef(false);
@@ -29,19 +29,31 @@ export function useFriendRequests(userId: string) {
 		if (
 			userId &&
 			!hasFetchedRef.current &&
-			Object.keys(requests).length === 0
+			Object.keys(requests).length === 0 &&
+			Object.keys(friends).length === 0
 		) {
 			hasFetchedRef.current = true;
 
 			const fetchFriendRequests = async () => {
 				dispatch(setLoading(true));
 				try {
-					const response = await fetch(`/api/friends/requests`);
-					const { data } = await response.json();
+					const [requests, friends] = await Promise.all([
+						fetch(`/api/friends/requests`),
+						fetch(`/api/friends`),
+					]);
+					const [{ data: requestsData }, { data: friendsData }] =
+						await Promise.all([requests.json(), friends.json()]);
 
-					// data.requests also return user data for convenience
-					dispatch(bulkAddOrUpdateRequests(data.requests));
-					dispatch(setUsers(data.requests));
+					dispatch(setUsers(requestsData.requests));
+					dispatch(setUsers(friendsData.friends));
+
+					dispatch(bulkAddOrUpdateRequests(requestsData.requests));
+					dispatch(
+						addFriends(
+							friendsData.friends.map((x: { userId: string }) => x.userId)
+						)
+					);
+
 					dispatch(markInitialized());
 				} catch (error) {
 					console.error('Failed to fetch friend requests:', error);
@@ -57,12 +69,14 @@ export function useFriendRequests(userId: string) {
 	}, [
 		userId,
 		requests,
+		friends,
 		setLoading,
 		markInitialized,
 		setUsers,
 		bulkAddOrUpdateRequests,
+		addFriends,
 		dispatch,
 	]);
 
-	return { requests };
+	return { requests, friends };
 }

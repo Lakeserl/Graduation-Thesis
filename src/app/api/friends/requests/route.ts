@@ -17,7 +17,7 @@ export async function GET() {
 
 		const mappedPendingFriends = pendingFriends.map((friend) => {
 			return {
-				id: friend.id,
+				requestId: friend.id,
 				createdAt: friend.createdAt,
 				...friend.sender,
 			};

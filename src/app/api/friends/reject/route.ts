@@ -24,7 +24,7 @@ export async function POST(request: Request) {
 
 		const friendshipStatus =
 			await friendshipService.getFriendshipStatusById(requestId);
-		// Added check for both non-existence and non-pending status of the friend request
+		// Check for both non-existence and non-pending status of the friend request
 		if (
 			!friendshipStatus ||
 			friendshipStatus.status !== FriendshipStatus.PENDING

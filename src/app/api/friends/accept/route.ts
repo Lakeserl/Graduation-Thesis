@@ -24,6 +24,7 @@ export async function POST(request: Request) {
 
 		const friendshipStatus =
 			await friendshipService.getFriendshipStatusById(requestId);
+		// Check for both non-existence and non-pending status of the friend request
 		if (
 			!friendshipStatus ||
 			friendshipStatus.status !== FriendshipStatus.PENDING
@@ -33,15 +34,6 @@ export async function POST(request: Request) {
 		if (friendshipStatus.receiverId !== user.id)
 			return ErrorResponse(
 				new Error('You are not authorized to accept this friend request.')
-			);
-
-		if (friendshipStatus?.status === FriendshipStatus.PENDING)
-			return ErrorResponse(
-				new Error('A friend request is already pending between these users.')
-			);
-		if (friendshipStatus?.status === FriendshipStatus.BLOCKED)
-			return ErrorResponse(
-				new Error('You are blocked by this user or have blocked this user.')
 			);
 
 		await friendshipService.doAcceptFriendRequestById(requestId);

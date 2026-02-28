@@ -1,10 +1,10 @@
 'use client';
 
 import { useConversations } from '@/hooks/useConversations';
-import { useFriendRequests } from '@/hooks/useFriendRequests';
+import { useFriends } from '@/hooks/useFriends';
 import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
 import { conversationsActions } from '@/redux/conversations/ConversationsSlice';
-import { friendRequestsActions } from '@/redux/friendRequests/FriendRequestsSlice';
+import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch } from '@/redux/hooks';
 import { messagesActions } from '@/redux/messages/MessagesSlice';
 import { usersActions } from '@/redux/users/UsersSlice';
@@ -22,7 +22,7 @@ export function MessagesHeader() {
 	const { ConversationDispose } = conversationsActions;
 	const { MessagesDispose } = messagesActions;
 	const { UsersDispose } = usersActions;
-	const { FriendRequestDispose } = friendRequestsActions;
+	const { FriendsDispose } = friendsActions;
 
 	// For user dropdown menu
 	const [showUserMenu, setShowUserMenu] = useState(false);
@@ -52,14 +52,14 @@ export function MessagesHeader() {
 			dispatch(ConversationDispose());
 			dispatch(MessagesDispose());
 			dispatch(UsersDispose());
-			dispatch(FriendRequestDispose());
+			dispatch(FriendsDispose());
 		});
 	};
 
 	// Fetch conversations
 	useConversations(user?.id || '');
 	// Fetch friend requests (to show pending status in conversations)
-	useFriendRequests(user?.id || '');
+	useFriends(user?.id || '');
 
 	return (
 		<header className="glass z-40 shadow-sm shrink-0">

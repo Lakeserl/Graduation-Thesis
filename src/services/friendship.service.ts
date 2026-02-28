@@ -91,7 +91,6 @@ class FriendshipService extends BaseService {
 				sender: {
 					select: {
 						userId: true,
-						email: true,
 						firstName: true,
 						lastName: true,
 						avatar: true,
@@ -123,7 +122,6 @@ class FriendshipService extends BaseService {
 				sender: {
 					select: {
 						userId: true,
-						email: true,
 						firstName: true,
 						lastName: true,
 						avatar: true,
@@ -133,7 +131,6 @@ class FriendshipService extends BaseService {
 				receiver: {
 					select: {
 						userId: true,
-						email: true,
 						firstName: true,
 						lastName: true,
 						avatar: true,
