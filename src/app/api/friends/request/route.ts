@@ -28,17 +28,16 @@ export async function POST(request: Request) {
 			user.id,
 			receiverId
 		);
-		if (!friendshipStatus) return NotFoundResponse('This user ID');
 
-		if (friendshipStatus.status === FriendshipStatus.ACCEPTED)
+		if (friendshipStatus?.status === FriendshipStatus.ACCEPTED)
 			return ErrorResponse(
 				new Error('You are already friends with this user.')
 			);
-		if (friendshipStatus.status === FriendshipStatus.PENDING)
+		if (friendshipStatus?.status === FriendshipStatus.PENDING)
 			return ErrorResponse(
 				new Error('A friend request is already pending between these users.')
 			);
-		if (friendshipStatus.status === FriendshipStatus.BLOCKED)
+		if (friendshipStatus?.status === FriendshipStatus.BLOCKED)
 			return ErrorResponse(
 				new Error('You are blocked by this user or have blocked this user.')
 			);
