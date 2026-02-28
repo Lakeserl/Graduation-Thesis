@@ -120,6 +120,14 @@ const friendsSlice = createSlice({
 		},
 
 		/**
+		 * * Remove a user from the friends list for cache.
+		 * * This can be used when a friendship is removed.
+		 */
+		removeFriend: (state, action: PayloadAction<string>) => {
+			state.friends = state.friends.filter((id) => id !== action.payload);
+		},
+
+		/**
 		 * * Remove a sent friend request for a specific user from cache.
 		 * * This can be used when a sent friend request is accepted, declined, or canceled.
 		 */

@@ -4,7 +4,7 @@ import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useMessages } from '@/hooks/useMessages';
 import { useUser } from '@clerk/nextjs';
 import { useEffect, useRef, useState } from 'react';
-import { MessageBoxChatContent } from './MessageBoxChatComponents/MessageBoxChatContent';
+import { MessageBoxChatContent } from './MessageBoxComponents/MessageBoxChatContent';
 
 interface MessageBoxChatProps {
 	receiverId: string;

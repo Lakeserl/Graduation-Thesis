@@ -43,10 +43,14 @@ export async function POST(request: Request) {
 				new Error('You are blocked by this user or have blocked this user.')
 			);
 
-		await friendshipService.createFriendRequest(user.id, receiverId);
+		const created = await friendshipService.createFriendRequest(
+			user.id,
+			receiverId
+		);
 
 		return Response({
 			message: 'Friend request sent successfully.',
+			requestId: created.id,
 		});
 	} catch (err) {
 		console.error(`Error in POST /api/friends/request:`, err);
