@@ -6,6 +6,10 @@ import {
 import { friendshipService } from '@/services/friendship.service';
 import { currentUser } from '@clerk/nextjs/server';
 
+/**
+ * @route GET /api/friends/requests/sent
+ * @desc Get all sent friend requests of the current user
+ */
 export async function GET() {
 	try {
 		const user = await currentUser();

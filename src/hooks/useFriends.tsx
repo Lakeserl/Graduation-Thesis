@@ -10,12 +10,17 @@ import { useEffect, useRef } from 'react';
  * * Top-level: As this hook should be used only once and early in the app lifecycle.
  */
 export function useFriends(userId: string) {
-	const { setLoading, markInitialized, bulkAddOrUpdateRequests, addFriends } =
-		friendsActions;
+	const {
+		setLoading,
+		markInitialized,
+		bulkAddOrUpdateRequests,
+		addFriends,
+		bulkAddOrUpdateSentRequests,
+	} = friendsActions;
 	const { setUsers } = usersActions;
 
 	const dispatch = useAppDispatch();
-	const { requests, friends } = useAppSelector((state) => state.friends);
+	const { requests, friends, sent } = useAppSelector((state) => state.friends);
 
 	// Use ref to track if we've already fetched
 	const hasFetchedRef = useRef(false);
@@ -37,20 +42,33 @@ export function useFriends(userId: string) {
 			const fetchFriendRequests = async () => {
 				dispatch(setLoading(true));
 				try {
-					const [requests, friends] = await Promise.all([
+					const [requests, friends, sent] = await Promise.all([
 						fetch(`/api/friends/requests`),
 						fetch(`/api/friends`),
+						fetch(`/api/friends/requests/sent`),
 					]);
-					const [{ data: requestsData }, { data: friendsData }] =
-						await Promise.all([requests.json(), friends.json()]);
+					const [
+						{ data: requestsData },
+						{ data: friendsData },
+						{ data: sentData },
+					] = await Promise.all([requests.json(), friends.json(), sent.json()]);
 
 					dispatch(setUsers(requestsData.requests));
 					dispatch(setUsers(friendsData.friends));
+					dispatch(setUsers(sentData.sent));
 
 					dispatch(bulkAddOrUpdateRequests(requestsData.requests));
 					dispatch(
 						addFriends(
 							friendsData.friends.map((x: { userId: string }) => x.userId)
+						)
+					);
+					dispatch(
+						bulkAddOrUpdateSentRequests(
+							sentData.sent.map((x: { userId: string; requestId: string }) => ({
+								userId: x.userId,
+								requestId: x.requestId,
+							}))
 						)
 					);
 
@@ -75,8 +93,9 @@ export function useFriends(userId: string) {
 		setUsers,
 		bulkAddOrUpdateRequests,
 		addFriends,
+		bulkAddOrUpdateSentRequests,
 		dispatch,
 	]);
 
-	return { requests, friends };
+	return { requests, friends, sent };
 }

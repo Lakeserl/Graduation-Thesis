@@ -101,6 +101,28 @@ class FriendshipService extends BaseService {
 		});
 	}
 
+	getSentFriendRequests(userId: string) {
+		return this._.findMany({
+			where: {
+				senderId: userId,
+				status: FriendshipStatus.PENDING,
+			},
+			select: {
+				id: true,
+				createdAt: true,
+				receiver: {
+					select: {
+						userId: true,
+						firstName: true,
+						lastName: true,
+						avatar: true,
+						bio: true,
+					},
+				},
+			},
+		});
+	}
+
 	getAcceptedFriends(
 		userId: string,
 		options?: {
