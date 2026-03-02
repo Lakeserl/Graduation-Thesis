@@ -64,6 +64,11 @@ class FriendshipService extends BaseService {
 		});
 	}
 
+	/**
+	 * * Get friendship status between two users, returns null if no relationship exists
+	 * * Also this will compare both directions of the relationship,
+	 * so it doesn't matter who is the sender or receiver
+	 */
 	getFriendshipStatus(userId: string, otherUserId: string) {
 		return this._.findFirst({
 			where: {
@@ -71,6 +76,25 @@ class FriendshipService extends BaseService {
 					{ senderId: userId, receiverId: otherUserId },
 					{ senderId: otherUserId, receiverId: userId },
 				],
+			},
+			select: {
+				id: true,
+				status: true,
+			},
+		});
+	}
+
+	/**
+	 * * Get friendship status between two users, returns null if no relationship exists
+	 * * This will only check the relationship where userId is the sender and otherUserId is the receiver
+	 * so it only checks one direction of the relationship,
+	 * use this when you want to check if userId has sent a friend request to otherUserId
+	 */
+	getFriendshipStatusStraightly(userId: string, otherUserId: string) {
+		return this._.findFirst({
+			where: {
+				senderId: userId,
+				receiverId: otherUserId,
 			},
 			select: {
 				id: true,
@@ -138,8 +162,8 @@ class FriendshipService extends BaseService {
 				OR: [{ senderId: userId }, { receiverId: userId }],
 				status: FriendshipStatus.ACCEPTED,
 			},
-			take: limit,
-			skip: skip,
+			// take: limit,
+			// skip: skip,
 			include: {
 				sender: {
 					select: {
@@ -178,6 +202,62 @@ class FriendshipService extends BaseService {
 		return this._.delete({
 			where: {
 				id: requestId,
+			},
+		});
+	}
+
+	/**
+	 * * Check if userId is blocked by otherUserId
+	 */
+	isBlockedByThatUser(userId: string, otherUserId: string) {
+		return this._.findFirst({
+			where: {
+				senderId: otherUserId,
+				receiverId: userId,
+				status: FriendshipStatus.BLOCKED,
+			},
+		});
+	}
+	
+	doBlockUser(userId: string, otherUserId: string) {
+		return this.prisma.$transaction(async (tx) => {
+			await tx.friendship.deleteMany({
+				where: {
+					OR: [
+						{
+							senderId: userId,
+							receiverId: otherUserId,
+							status: {
+								in: [FriendshipStatus.PENDING, FriendshipStatus.ACCEPTED],
+							},
+						},
+						{
+							senderId: otherUserId,
+							receiverId: userId,
+							status: {
+								in: [FriendshipStatus.PENDING, FriendshipStatus.ACCEPTED],
+							},
+						},
+					],
+				},
+			});
+
+			return tx.friendship.create({
+				data: {
+					senderId: userId,
+					receiverId: otherUserId,
+					status: FriendshipStatus.BLOCKED,
+				},
+			});
+		});
+	}
+
+	doUnblockUser(userId: string, otherUserId: string) {
+		return this._.deleteMany({
+			where: {
+				senderId: userId,
+				receiverId: otherUserId,
+				status: FriendshipStatus.BLOCKED,
 			},
 		});
 	}
