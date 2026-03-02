@@ -18,6 +18,14 @@ type FriendsState = {
 	 * * Record for O(1) lookup. UserId -> true
 	 */
 	friends: Record<string, true>;
+	/**
+	 * * Set of user IDs that the current user has blocked. UserId -> true
+	 */
+	blocked: Record<string, true>;
+	/**
+	 * * Set of user IDs that have blocked the current user. UserId -> true
+	 */
+	beBlocked: Record<string, true>;
 	isLoading: boolean;
 	/**
 	 * Indicates if the friends have been initialized/fetched at least once
@@ -31,6 +39,8 @@ const friendsSlice = createSlice({
 		requests: {},
 		sent: {},
 		friends: {},
+		blocked: {},
+		beBlocked: {},
 		isLoading: false,
 		isInitialized: false,
 	} as FriendsState,
@@ -134,11 +144,45 @@ const friendsSlice = createSlice({
 			delete state.sent[userId];
 		},
 
+		/**
+		 * * Mark a user as blocked by the current user.
+		 */
+		setBlocked: (state, action: PayloadAction<string>) => {
+			state.blocked[action.payload] = true;
+			// A blocked user cannot simultaneously be a friend / pending
+			delete state.friends[action.payload];
+			delete state.requests[action.payload];
+			delete state.sent[action.payload];
+		},
+
+		/**
+		 * * Remove the blocked status for a user (i.e. unblock them).
+		 */
+		removeBlocked: (state, action: PayloadAction<string>) => {
+			delete state.blocked[action.payload];
+		},
+
+		/**
+		 * * Mark that the current user has been blocked by another user.
+		 */
+		setBeBlocked: (state, action: PayloadAction<string>) => {
+			state.beBlocked[action.payload] = true;
+		},
+
+		/**
+		 * * Remove the be-blocked status (e.g. the other user unblocked us).
+		 */
+		removeBeBlocked: (state, action: PayloadAction<string>) => {
+			delete state.beBlocked[action.payload];
+		},
+
 		// Clear all friend requests (e.g., on logout)
 		FriendsDispose: (state) => {
 			state.requests = {};
 			state.sent = {};
 			state.friends = {};
+			state.blocked = {};
+			state.beBlocked = {};
 			state.isLoading = false;
 			state.isInitialized = false;
 		},

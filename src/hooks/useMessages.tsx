@@ -1,12 +1,17 @@
 'use client';
 
-import { getMessages, sendMessage as sendMessageApi } from '@/lib/api';
+import {
+	getMessages,
+	getRestriction,
+	sendMessage as sendMessageApi,
+} from '@/lib/api';
+import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { messagesActions } from '@/redux/messages/MessagesSlice';
 import { useCallback, useEffect, useRef } from 'react';
 import { MessageType } from '../../.prisma/generated';
 
-export function useMessages(userId: string, otherUserId: string) {
+export function useMessages(receiverId: string) {
 	const {
 		setMessages,
 		appendMessages,
@@ -16,18 +21,26 @@ export function useMessages(userId: string, otherUserId: string) {
 		setCursor,
 	} = messagesActions;
 
+	const { setBlocked, setBeBlocked } = friendsActions;
+
 	const dispatch = useAppDispatch();
 	const messages = useAppSelector(
-		(state) => state.messages.messagesByUser[otherUserId] || []
+		(state) => state.messages.messagesByUser[receiverId] || []
 	);
 	const isLoading = useAppSelector(
-		(state) => state.messages.loadingByUser[otherUserId] || false
+		(state) => state.messages.loadingByUser[receiverId] || false
 	);
 	const hasMore = useAppSelector(
-		(state) => state.messages.hasMoreByUser[otherUserId] ?? true
+		(state) => state.messages.hasMoreByUser[receiverId] ?? true
 	);
 	const cursor = useAppSelector(
-		(state) => state.messages.cursorByUser[otherUserId] || null
+		(state) => state.messages.cursorByUser[receiverId] || null
+	);
+	const isBlocked = useAppSelector(
+		(state) => !!state.friends.blocked[receiverId]
+	);
+	const isBeBlocked = useAppSelector(
+		(state) => !!state.friends.beBlocked[receiverId]
 	);
 
 	// Use ref to track which users we've already fetched (Set of userIds)
@@ -36,37 +49,50 @@ export function useMessages(userId: string, otherUserId: string) {
 	// Initial fetch
 	useEffect(() => {
 		if (
-			userId &&
-			otherUserId &&
-			!hasFetchedRef.current.has(otherUserId) &&
+			receiverId &&
+			!hasFetchedRef.current.has(receiverId) &&
 			!isLoading &&
 			messages.length === 0
 		) {
-			hasFetchedRef.current.add(otherUserId);
+			hasFetchedRef.current.add(receiverId);
 
 			const fetchMessages = async () => {
-				dispatch(setLoading({ userId: otherUserId, isLoading: true }));
+				dispatch(setLoading({ userId: receiverId, isLoading: true }));
 				try {
-					const { data } = await getMessages(otherUserId, { limit: 50 });
+					const [{ data: messageData }, { data: restrictionData }] =
+						await Promise.all([
+							getMessages(receiverId, { limit: 50 }),
+							getRestriction(receiverId),
+						]);
 
 					dispatch(
-						setMessages({ userId: otherUserId, messages: data.messages })
+						setMessages({ userId: receiverId, messages: messageData.messages })
 					);
-					dispatch(setHasMore({ userId: otherUserId, hasMore: data.hasMore }));
-					dispatch(setCursor({ userId: otherUserId, cursor: data.nextCursor }));
+					dispatch(
+						setHasMore({ userId: receiverId, hasMore: messageData.hasMore })
+					);
+					dispatch(
+						setCursor({ userId: receiverId, cursor: messageData.nextCursor })
+					);
+
+					// Cache block restriction
+					if (restrictionData?.status === 'BLOCKED') {
+						dispatch(setBlocked(receiverId));
+					} else if (restrictionData?.status === 'BE_BLOCKED') {
+						dispatch(setBeBlocked(receiverId));
+					}
 				} catch (error) {
 					console.error('Failed to fetch messages:', error);
-					hasFetchedRef.current.delete(otherUserId);
+					hasFetchedRef.current.delete(receiverId);
 				} finally {
-					dispatch(setLoading({ userId: otherUserId, isLoading: false }));
+					dispatch(setLoading({ userId: receiverId, isLoading: false }));
 				}
 			};
 
 			fetchMessages();
 		}
 	}, [
-		userId,
-		otherUserId,
+		receiverId,
 		isLoading,
 		messages.length,
 		dispatch,
@@ -74,31 +100,31 @@ export function useMessages(userId: string, otherUserId: string) {
 		setLoading,
 		setHasMore,
 		setCursor,
+		setBlocked,
+		setBeBlocked,
 	]);
 
 	// Load more messages (pagination)
 	const loadMore = useCallback(async () => {
 		if (!hasMore || isLoading || !cursor) return;
 
-		dispatch(setLoading({ userId: otherUserId, isLoading: true }));
+		dispatch(setLoading({ userId: receiverId, isLoading: true }));
 		try {
-			const { data } = await getMessages(otherUserId, { limit: 50, cursor });
+			const { data } = await getMessages(receiverId, { limit: 50, cursor });
 
-			dispatch(
-				appendMessages({ userId: otherUserId, messages: data.messages })
-			);
-			dispatch(setHasMore({ userId: otherUserId, hasMore: data.hasMore }));
-			dispatch(setCursor({ userId: otherUserId, cursor: data.nextCursor }));
+			dispatch(appendMessages({ userId: receiverId, messages: data.messages }));
+			dispatch(setHasMore({ userId: receiverId, hasMore: data.hasMore }));
+			dispatch(setCursor({ userId: receiverId, cursor: data.nextCursor }));
 		} catch (error) {
 			console.error('Failed to load more messages:', error);
 		} finally {
-			dispatch(setLoading({ userId: otherUserId, isLoading: false }));
+			dispatch(setLoading({ userId: receiverId, isLoading: false }));
 		}
 	}, [
 		hasMore,
 		isLoading,
 		cursor,
-		otherUserId,
+		receiverId,
 		dispatch,
 		appendMessages,
 		setLoading,
@@ -110,12 +136,12 @@ export function useMessages(userId: string, otherUserId: string) {
 	const sendMessage = useCallback(
 		async (content: string, type: string = 'TEXT') => {
 			try {
-				const { data } = await sendMessageApi(otherUserId, content, type);
+				const { data } = await sendMessageApi(receiverId, content, type);
 
 				// Add the new message to cache
 				dispatch(
 					addMessage({
-						userId: otherUserId,
+						userId: receiverId,
 						message: {
 							id: data.id,
 							content: content,
@@ -133,7 +159,7 @@ export function useMessages(userId: string, otherUserId: string) {
 				throw error;
 			}
 		},
-		[otherUserId, dispatch, addMessage]
+		[receiverId, dispatch, addMessage]
 	);
 
 	// Add received message from WebSocket
@@ -146,10 +172,10 @@ export function useMessages(userId: string, otherUserId: string) {
 			senderId: string;
 		}) => {
 			// Only add if the message is from the other user in this conversation
-			if (message.senderId === otherUserId) {
+			if (message.senderId === receiverId) {
 				dispatch(
 					addMessage({
-						userId: otherUserId,
+						userId: receiverId,
 						message: {
 							id: message.id,
 							content: message.content,
@@ -161,13 +187,15 @@ export function useMessages(userId: string, otherUserId: string) {
 				);
 			}
 		},
-		[otherUserId, dispatch, addMessage]
+		[receiverId, dispatch, addMessage]
 	);
 
 	return {
 		messages,
 		isLoading,
 		hasMore,
+		isBlocked,
+		isBeBlocked,
 		loadMore,
 		sendMessage,
 		addReceivedMessage,

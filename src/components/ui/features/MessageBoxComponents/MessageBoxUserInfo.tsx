@@ -2,16 +2,20 @@
 
 import { ConfirmationModal } from '@/components/ui/atoms/ConfirmationModal';
 import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
+import { useMessages } from '@/hooks/useMessages';
 import {
 	acceptFriendRequest,
+	blockUser,
 	cancelFriendRequest,
 	rejectFriendRequest,
 	removeFriend,
 	sendFriendRequest,
+	unblockUser,
 } from '@/lib/api';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { useState } from 'react';
+import { LoadingAnimation } from '../../feedback/LoadingAnimation';
 
 interface MessageBoxUserInfoProps {
 	userId: string;
@@ -24,7 +28,8 @@ type ConfirmAction =
 	| 'acceptFriend'
 	| 'declineFriend'
 	| 'removeFriend'
-	| 'blockUser';
+	| 'blockUser'
+	| 'unblockUser';
 
 const CONFIRM_CONFIG: Record<
 	ConfirmAction,
@@ -72,6 +77,13 @@ const CONFIRM_CONFIG: Record<
 		confirmText: 'Block',
 		variant: 'danger',
 	},
+	unblockUser: {
+		title: 'Unblock User',
+		description:
+			'Are you sure you want to unblock this user? They will be able to message you again.',
+		confirmText: 'Unblock',
+		variant: 'danger',
+	},
 };
 
 export function MessageBoxUserInfo({
@@ -80,18 +92,33 @@ export function MessageBoxUserInfo({
 }: MessageBoxUserInfoProps) {
 	const dispatch = useAppDispatch();
 	const user = useAppSelector((state) => state.users.value[userId]);
-	const { requests, sent, friends } = useAppSelector((state) => state.friends);
+	const { requests, sent, friends, blocked } = useAppSelector(
+		(state) => state.friends
+	);
 
 	const [pendingAction, setPendingAction] = useState<ConfirmAction | null>(
 		null
 	);
 	const [isActing, setIsActing] = useState(false);
 
+	// Hooks useMessages will also fetch if it's blocked / be-blocked,
+	// so we can rely on the cached values here without extra loading states
+	const { isLoading } = useMessages(userId);
+
+	if (isLoading) {
+		return (
+			<div className="min-h-screen flex items-center justify-center">
+				<LoadingAnimation />
+			</div>
+		);
+	}
+
 	if (!user) return null;
 
 	const requestId = requests[userId];
 	const sentRequestId = sent[userId];
 	const isFriend = !!friends[userId];
+	const isBlocked = !!blocked[userId];
 	const hasPendingRequest = !!requestId;
 	const hasSentRequest = !!sentRequestId;
 
@@ -149,8 +176,18 @@ export function MessageBoxUserInfo({
 					break;
 				}
 				case 'blockUser': {
-					// TODO: implement /api/friends/block
-					console.warn('Block user is not yet implemented.');
+					const res = await blockUser(userId);
+					if (res.ok) {
+						dispatch(friendsActions.setBlocked(userId));
+						onClose?.();
+					}
+					break;
+				}
+				case 'unblockUser': {
+					const res = await unblockUser(userId);
+					if (res.ok) {
+						dispatch(friendsActions.removeBlocked(userId));
+					}
 					break;
 				}
 			}
@@ -186,7 +223,16 @@ export function MessageBoxUserInfo({
 
 				{/* Action buttons */}
 				<div className="flex flex-col gap-2 w-full pt-1">
-					{isFriend && (
+					{isBlocked && (
+						<button
+							onClick={() => setPendingAction('unblockUser')}
+							className="w-full py-2 text-sm font-medium rounded-xl bg-red-50 text-red-600 hover:bg-red-100 transition"
+						>
+							Unblock User
+						</button>
+					)}
+
+					{!isBlocked && isFriend && (
 						<>
 							<button
 								onClick={() => setPendingAction('removeFriend')}
@@ -203,7 +249,7 @@ export function MessageBoxUserInfo({
 						</>
 					)}
 
-					{hasPendingRequest && !isFriend && (
+					{!isBlocked && hasPendingRequest && !isFriend && (
 						<>
 							<button
 								onClick={() => setPendingAction('acceptFriend')}
@@ -226,7 +272,7 @@ export function MessageBoxUserInfo({
 						</>
 					)}
 
-					{hasSentRequest && !isFriend && (
+					{!isBlocked && hasSentRequest && !isFriend && (
 						<>
 							<button
 								onClick={() => setPendingAction('cancelRequest')}
@@ -243,7 +289,7 @@ export function MessageBoxUserInfo({
 						</>
 					)}
 
-					{!isFriend && !hasPendingRequest && !hasSentRequest && (
+					{!isBlocked && !isFriend && !hasPendingRequest && !hasSentRequest && (
 						<>
 							<button
 								onClick={() => setPendingAction('addFriend')}

@@ -1,5 +1,6 @@
 import { MessageBoxBackground } from '@/components/ui/features/MessageBoxBackground';
 import { userService } from '@/services/user.service';
+import { currentUser } from '@clerk/nextjs/server';
 import { PageUserNotFound } from './pageUserNotFound';
 
 interface MessagesUserLayoutProps {
@@ -14,11 +15,15 @@ export default async function MessagesUserLayout({
 	params,
 }: MessagesUserLayoutProps) {
 	const resolvedParams = await params;
-	const isExists = await userService.isUserExists(resolvedParams.userId);
+	const [isExists, selfUser] = await Promise.all([
+		userService.isUserExists(resolvedParams.userId),
+		currentUser(),
+	]);
+	const isTextToSelf = selfUser?.id === resolvedParams.userId;
 
 	return (
 		<MessageBoxBackground>
-			{isExists ? children : <PageUserNotFound />}
+			{!isTextToSelf && isExists ? children : <PageUserNotFound />}
 		</MessageBoxBackground>
 	);
 }

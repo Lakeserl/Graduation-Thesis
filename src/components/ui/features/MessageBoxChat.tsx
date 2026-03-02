@@ -5,6 +5,7 @@ import { useMessages } from '@/hooks/useMessages';
 import { useUser } from '@clerk/nextjs';
 import { useEffect, useRef, useState } from 'react';
 import { MessageBoxChatContent } from './MessageBoxComponents/MessageBoxChatContent';
+import { MessageBoxRestrictionBanner } from './MessageBoxRestrictionBanner';
 
 interface MessageBoxChatProps {
 	receiverId: string;
@@ -14,10 +15,16 @@ export function MessageBoxChat({ receiverId }: MessageBoxChatProps) {
 	const { user } = useUser();
 	const { isDesktop } = useBreakpoint();
 
-	const { messages, isLoading, hasMore, loadMore, sendMessage } = useMessages(
-		user?.id || '',
-		receiverId
-	);
+	const {
+		messages,
+		isLoading,
+		hasMore,
+		loadMore,
+		sendMessage,
+		isBlocked,
+		isBeBlocked,
+	} = useMessages(receiverId);
+	const isRestricted = isBlocked || isBeBlocked;
 
 	// Message content state
 	const [messageInput, setMessageInput] = useState('');
@@ -171,34 +178,38 @@ export function MessageBoxChat({ receiverId }: MessageBoxChatProps) {
 				<div ref={messagesEndRef} />
 			</div>
 
-			{/* Message Input */}
-			<form
-				onSubmit={handleSendMessage}
-				className="p-2 border-t border-gray-200 shrink-0"
-			>
-				<div className="flex gap-2 items-end">
-					<textarea
-						ref={textareaRef}
-						value={messageInput}
-						onChange={(e) => {
-							setMessageInput(e.target.value);
-							adjustTextareaHeight();
-						}}
-						onKeyDown={handleKeyDown}
-						placeholder={`Type a message...${isDesktop ? ' (Shift+Enter for new line)' : ''}`}
-						disabled={isSending}
-						rows={1}
-						className="flex-1 px-4 py-2 bg-gray-100 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 resize-none max-h-22 overflow-y-auto custom-scrollbar"
-					/>
-					<button
-						type="submit"
-						disabled={!messageInput.trim() || isSending}
-						className="px-6 py-2 bg-indigo-600 text-white rounded-full hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
-					>
-						{isSending ? 'Sending...' : 'Send'}
-					</button>
-				</div>
-			</form>
+			{/* Restriction Banner / Message Input */}
+			{isRestricted ? (
+				<MessageBoxRestrictionBanner userId={receiverId} />
+			) : (
+				<form
+					onSubmit={handleSendMessage}
+					className="p-2 border-t border-gray-200 shrink-0"
+				>
+					<div className="flex gap-2 items-end">
+						<textarea
+							ref={textareaRef}
+							value={messageInput}
+							onChange={(e) => {
+								setMessageInput(e.target.value);
+								adjustTextareaHeight();
+							}}
+							onKeyDown={handleKeyDown}
+							placeholder={`Type a message...${isDesktop ? ' (Shift+Enter for new line)' : ''}`}
+							disabled={isSending}
+							rows={1}
+							className="flex-1 px-4 py-2 bg-gray-100 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 resize-none max-h-22 overflow-y-auto custom-scrollbar"
+						/>
+						<button
+							type="submit"
+							disabled={!messageInput.trim() || isSending}
+							className="px-6 py-2 bg-indigo-600 text-white rounded-full hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+						>
+							{isSending ? 'Sending...' : 'Send'}
+						</button>
+					</div>
+				</form>
+			)}
 		</div>
 	);
 }

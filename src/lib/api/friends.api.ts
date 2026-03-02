@@ -27,11 +27,11 @@ export async function getSentFriendRequests() {
 // ─── POST ───────────────────────────────────────────────────────────────────
 
 /** Send a friend request to a user. */
-export async function sendFriendRequest(receiverId: string) {
+export async function sendFriendRequest(userId: string) {
 	const res = await fetch('/api/friends/request', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ receiverId }),
+		body: JSON.stringify({ userId }),
 	});
 	return res;
 }
@@ -67,11 +67,40 @@ export async function cancelFriendRequest(requestId: string) {
 }
 
 /** Remove an existing friend. */
-export async function removeFriend(receiverId: string) {
+export async function removeFriend(userId: string) {
 	const res = await fetch('/api/friends/remove', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ receiverId }),
+		body: JSON.stringify({ userId }),
+	});
+	return res;
+}
+
+/** Block an user. */
+export async function blockUser(userId: string) {
+	const res = await fetch('/api/friends/blocks', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ userId }),
+	});
+	return res;
+}
+
+// ─── RESTRICTION ─────────────────────────────────────────────────────────────
+
+/**
+ * Check the block restriction between the current user and another user.
+ * Returns `{ data: { status: 'BLOCKED' | 'BE_BLOCKED' | null } }`.
+ */
+export async function getRestriction(userId: string) {
+	const res = await fetch(`/api/friends/${userId}/restriction`);
+	return res.json();
+}
+
+/** Unblock a previously blocked user. */
+export async function unblockUser(userId: string) {
+	const res = await fetch(`/api/friends/blocks/${userId}`, {
+		method: 'DELETE',
 	});
 	return res;
 }

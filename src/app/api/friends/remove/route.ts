@@ -19,14 +19,14 @@ export async function POST(request: Request) {
 
 		const reqPayload = await request.json().catch((e) => e);
 		if (reqPayload instanceof Error) return BadRequestResponse();
-		const { receiverId } = reqPayload;
+		const { userId } = reqPayload;
 
-		if (!receiverId) return RequiredResponse('receiverId');
-		if (receiverId === user.id) return SelfActionNotAllowedResponse();
+		if (!userId) return RequiredResponse('userId');
+		if (userId === user.id) return SelfActionNotAllowedResponse();
 
 		const friendshipStatus = await friendshipService.getFriendshipStatus(
 			user.id,
-			receiverId
+			userId
 		);
 		if (!friendshipStatus) return NotFoundResponse('This user ID');
 

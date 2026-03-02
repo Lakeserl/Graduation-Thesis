@@ -18,20 +18,20 @@ export async function POST(request: Request) {
 
 		const reqPayload = await request.json().catch((e) => e);
 		if (reqPayload instanceof Error) return BadRequestResponse();
-		const { receiverId } = reqPayload;
+		const { userId } = reqPayload;
 
-		if (!receiverId) return RequiredResponse('receiverId');
-		if (receiverId === user.id) return SelfActionNotAllowedResponse();
+		if (!userId) return RequiredResponse('userId');
+		if (userId === user.id) return SelfActionNotAllowedResponse();
 
 		const straightlyStatus =
 			await friendshipService.getFriendshipStatusStraightly(
 				user.id,
-				receiverId
+				userId
 			);
 		if (straightlyStatus?.status === FriendshipStatus.BLOCKED)
 			return ErrorResponse(new Error('You have blocked this user.'));
 
-		await friendshipService.doBlockUser(user.id, receiverId);
+		await friendshipService.doBlockUser(user.id, userId);
 
 		return Response({
 			message: 'User blocked successfully.',
