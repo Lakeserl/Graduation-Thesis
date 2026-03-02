@@ -14,11 +14,10 @@ type FriendsState = {
 	 */
 	sent: Record<string, string>;
 	/**
-	 * * List of user IDs that are friends with the current user.
-	 * * This is separate from requests to allow for quick access to
-	 * friend relationships without needing to check the requests object.
+	 * * Set of user IDs that are friends with the current user, stored as a
+	 * * Record for O(1) lookup. UserId -> true
 	 */
-	friends: string[];
+	friends: Record<string, true>;
 	isLoading: boolean;
 	/**
 	 * Indicates if the friends have been initialized/fetched at least once
@@ -31,7 +30,7 @@ const friendsSlice = createSlice({
 	initialState: {
 		requests: {},
 		sent: {},
-		friends: [],
+		friends: {},
 		isLoading: false,
 		isInitialized: false,
 	} as FriendsState,
@@ -77,10 +76,9 @@ const friendsSlice = createSlice({
 		 * Add friends as IDs for cache.
 		 */
 		addFriends: (state, action: PayloadAction<string[]>) => {
-			const newFriends = action.payload.filter(
-				(userId) => !state.friends.includes(userId)
-			);
-			state.friends.push(...newFriends);
+			action.payload.forEach((userId) => {
+				state.friends[userId] = true;
+			});
 		},
 
 		/**
@@ -124,7 +122,7 @@ const friendsSlice = createSlice({
 		 * * This can be used when a friendship is removed.
 		 */
 		removeFriend: (state, action: PayloadAction<string>) => {
-			state.friends = state.friends.filter((id) => id !== action.payload);
+			delete state.friends[action.payload];
 		},
 
 		/**
@@ -140,7 +138,7 @@ const friendsSlice = createSlice({
 		FriendsDispose: (state) => {
 			state.requests = {};
 			state.sent = {};
-			state.friends = [];
+			state.friends = {};
 			state.isLoading = false;
 			state.isInitialized = false;
 		},

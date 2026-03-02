@@ -84,7 +84,7 @@ export function MessageBoxUserInfo({
 
 	const requestId = requests[userId];
 	const sentRequestId = sent[userId];
-	const isFriend = friends.includes(userId);
+	const isFriend = !!friends[userId];
 	const hasPendingRequest = !!requestId;
 	const hasSentRequest = !!sentRequestId;
 

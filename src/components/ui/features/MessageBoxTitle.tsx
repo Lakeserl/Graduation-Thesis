@@ -43,7 +43,7 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 	const { requests, sent, friends } = useAppSelector((state) => state.friends);
 
 	const requestId = requests[receiverId];
-	const isFriend = friends.includes(receiverId);
+	const isFriend = !!friends[receiverId];
 	const hasPendingRequest = !!requestId;
 	const hasSentRequest = !!sent[receiverId];
 

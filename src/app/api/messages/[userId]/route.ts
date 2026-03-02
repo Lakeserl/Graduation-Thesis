@@ -6,12 +6,15 @@ import {
 	InvalidResponse,
 	InvalidTypeResponse,
 	MessageDataMapper,
+	NoPermissionResponse,
 	Response,
 	SelfActionNotAllowedResponse,
 	UnauthorizedResponse,
 } from '@/lib/utilities';
+import { friendshipService } from '@/services/friendship.service';
 import { messageService } from '@/services/message.service';
 import { currentUser } from '@clerk/nextjs/server';
+import { FriendshipStatus } from '../../../../../.prisma/generated';
 
 interface RouteParams {
 	userId: string;
@@ -92,6 +95,14 @@ export async function POST(
 			return InvalidResponse(
 				`Content exceeds maximum length of ${Constants.MAX_MESSAGE_LENGTH} characters.`
 			);
+
+		// Check if there is block relationship between sender and receiver
+		const isBlocked = await friendshipService.getFriendshipStatus(
+			user.id,
+			receiverId
+		);
+		if (isBlocked?.status === FriendshipStatus.BLOCKED)
+			return NoPermissionResponse();
 
 		const newMessage = await messageService.createMessage({
 			content,
