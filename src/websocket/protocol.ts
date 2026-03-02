@@ -1,0 +1,220 @@
+/**
+ * Discord-inspired Gateway Protocol
+ *
+ * Every message over the WebSocket is a GatewayPayload.
+ *
+ *   { op, t?, d }
+ *
+ *   op  – opcode, determines the kind of message (see GatewayOpcode)
+ *   t   – event name, only present on DISPATCH (op 0) payloads
+ *   d   – data, the actual payload body
+ *
+ * ─── Opcode cheatsheet ────────────────────────────────────────────────────
+ *   0   DISPATCH        Server → Client  Real event (t is set)
+ *   1   HEARTBEAT       Client → Server  Keep-alive ping
+ *   10  HELLO           Server → Client  Sent right after connection
+ *   11  HEARTBEAT_ACK   Server → Client  Response to a HEARTBEAT
+ * ─────────────────────────────────────────────────────────────────────────
+ */
+
+// ---------------------------------------------------------------------------
+// Opcodes
+// ---------------------------------------------------------------------------
+
+export const GatewayOpcode = {
+	/** Server is dispatching a named event to the client. */
+	DISPATCH: 0,
+	/** Client sends this periodically to keep the connection alive. */
+	HEARTBEAT: 1,
+	/** Server sends this immediately after a client connects. */
+	HELLO: 10,
+	/** Server acknowledges a HEARTBEAT from the client. */
+	HEARTBEAT_ACK: 11,
+} as const;
+
+export type GatewayOpcode = (typeof GatewayOpcode)[keyof typeof GatewayOpcode];
+
+// ---------------------------------------------------------------------------
+// Dispatch event names  (t field on op-0 payloads)
+// ---------------------------------------------------------------------------
+
+export const GatewayEvent = {
+	// ── Messages ──
+	/** A new message was sent in a conversation. */
+	MESSAGE_CREATE: 'MESSAGE_CREATE',
+
+	// ── Friendship ──
+	/** Someone sent the current user a friend request. */
+	FRIEND_REQUEST_CREATE: 'FRIEND_REQUEST_CREATE',
+	/** The user that received your friend request accepted it. */
+	FRIEND_REQUEST_ACCEPT: 'FRIEND_REQUEST_ACCEPT',
+	/** The user that received your friend request rejected it. */
+	FRIEND_REQUEST_REJECT: 'FRIEND_REQUEST_REJECT',
+	/** The user that sent you a friend request cancelled it. */
+	FRIEND_REQUEST_CANCEL: 'FRIEND_REQUEST_CANCEL',
+	/** A friend removed the current user from their friends list. */
+	FRIEND_REMOVE: 'FRIEND_REMOVE',
+	/** A user blocked the current user. */
+	FRIEND_BLOCK: 'FRIEND_BLOCK',
+	/** A user unblocked the current user. */
+	FRIEND_UNBLOCK: 'FRIEND_UNBLOCK',
+} as const;
+
+export type GatewayEvent = (typeof GatewayEvent)[keyof typeof GatewayEvent];
+
+// ---------------------------------------------------------------------------
+// Data shapes (d field)
+// ---------------------------------------------------------------------------
+
+/** Sent by the server in the HELLO payload. */
+export interface HelloData {
+	/** How often the client should send HEARTBEAT, in milliseconds. */
+	heartbeatInterval: number;
+}
+
+// ── Messages ──────────────────────────────────────────────────────────────
+
+export interface MessageCreateData {
+	id: string;
+	senderId: string;
+	receiverId: string;
+	content: string;
+	type: string;
+	createdAt: string;
+}
+
+// ── Friendship ────────────────────────────────────────────────────────────
+
+export interface FriendRequestCreateData {
+	requestId: string;
+	sender: {
+		userId: string;
+		firstName: string;
+		lastName: string;
+		avatar: string | null;
+	};
+	createdAt: string;
+}
+
+export interface FriendRequestAcceptData {
+	requestId: string;
+	/** The user who accepted the request. */
+	userId: string;
+	friend: {
+		userId: string;
+		firstName: string;
+		lastName: string;
+		avatar: string | null;
+	};
+}
+
+export interface FriendRequestRejectData {
+	requestId: string;
+	/** The user who rejected the request. */
+	userId: string;
+}
+
+export interface FriendRequestCancelData {
+	requestId: string;
+	/** The user who cancelled the request. */
+	userId: string;
+}
+
+export interface FriendRemoveData {
+	/** The user who performed the removal. */
+	userId: string;
+}
+
+export interface FriendBlockData {
+	/** The user who performed the block. */
+	userId: string;
+}
+
+export interface FriendUnblockData {
+	/** The user who performed the unblock. */
+	userId: string;
+}
+
+// ---------------------------------------------------------------------------
+// Strongly-typed payload union
+// ---------------------------------------------------------------------------
+
+/** A payload where the client sends a heartbeat (no data needed). */
+export interface HeartbeatPayload {
+	op: typeof GatewayOpcode.HEARTBEAT;
+	t: null;
+	d: null;
+}
+
+/** The HELLO payload sent by the server right after connection. */
+export interface HelloPayload {
+	op: typeof GatewayOpcode.HELLO;
+	t: null;
+	d: HelloData;
+}
+
+/** The HEARTBEAT_ACK payload sent by the server after a HEARTBEAT. */
+export interface HeartbeatAckPayload {
+	op: typeof GatewayOpcode.HEARTBEAT_ACK;
+	t: null;
+	d: null;
+}
+
+/** A strongly-typed DISPATCH payload for each event. */
+export type DispatchPayload =
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.MESSAGE_CREATE;
+			d: MessageCreateData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.FRIEND_REQUEST_CREATE;
+			d: FriendRequestCreateData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.FRIEND_REQUEST_ACCEPT;
+			d: FriendRequestAcceptData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.FRIEND_REQUEST_REJECT;
+			d: FriendRequestRejectData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.FRIEND_REQUEST_CANCEL;
+			d: FriendRequestCancelData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.FRIEND_REMOVE;
+			d: FriendRemoveData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.FRIEND_BLOCK;
+			d: FriendBlockData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.FRIEND_UNBLOCK;
+			d: FriendUnblockData;
+	  };
+
+/** All possible payloads that flow over the gateway (server ↔ client). */
+export type GatewayPayload =
+	| HelloPayload
+	| HeartbeatPayload
+	| HeartbeatAckPayload
+	| DispatchPayload;
+
+/** All possible payloads that the server sends to clients. */
+export type ServerPayload =
+	| HelloPayload
+	| HeartbeatAckPayload
+	| DispatchPayload;
+
+/** All possible payloads that clients send to the server. */
+export type ClientPayload = HeartbeatPayload;

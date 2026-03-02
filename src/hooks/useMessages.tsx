@@ -24,9 +24,19 @@ export function useMessages(receiverId: string) {
 	const { setBlocked, setBeBlocked } = friendsActions;
 
 	const dispatch = useAppDispatch();
-	const messages = useAppSelector(
-		(state) => state.messages.messagesByUser[receiverId] || []
-	);
+	const messages = useAppSelector((state) => {
+		const all = state.messages.messagesByUser[receiverId] || [];
+		// Deduplicate by id as a final safety net — guards against any race
+		// condition where addMessage's in-reducer dedup is bypassed (e.g. two
+		// dispatches batched before either Immer draft is committed).
+		if (all.length === 0) return all;
+		const seen = new Set<string>();
+		return all.filter((m) => {
+			if (seen.has(m.id)) return false;
+			seen.add(m.id);
+			return true;
+		});
+	});
 	const isLoading = useAppSelector(
 		(state) => state.messages.loadingByUser[receiverId] || false
 	);

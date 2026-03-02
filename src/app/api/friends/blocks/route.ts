@@ -8,6 +8,7 @@ import {
 	UnauthorizedResponse,
 } from '@/lib/utilities';
 import { friendshipService } from '@/services/friendship.service';
+import { dispatchFriendBlock } from '@/websocket/gateway';
 import { currentUser } from '@clerk/nextjs/server';
 import { FriendshipStatus } from '../../../../../.prisma/generated';
 
@@ -24,14 +25,14 @@ export async function POST(request: Request) {
 		if (userId === user.id) return SelfActionNotAllowedResponse();
 
 		const straightlyStatus =
-			await friendshipService.getFriendshipStatusStraightly(
-				user.id,
-				userId
-			);
+			await friendshipService.getFriendshipStatusStraightly(user.id, userId);
 		if (straightlyStatus?.status === FriendshipStatus.BLOCKED)
 			return ErrorResponse(new Error('You have blocked this user.'));
 
 		await friendshipService.doBlockUser(user.id, userId);
+
+		// Notify the blocked user in real time
+		dispatchFriendBlock(userId, { userId: user.id });
 
 		return Response({
 			message: 'User blocked successfully.',

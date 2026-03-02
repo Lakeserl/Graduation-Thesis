@@ -13,6 +13,7 @@ import {
 } from '@/lib/utilities';
 import { friendshipService } from '@/services/friendship.service';
 import { messageService } from '@/services/message.service';
+import { dispatchMessageCreate } from '@/websocket/gateway';
 import { currentUser } from '@clerk/nextjs/server';
 import { FriendshipStatus } from '../../../../../.prisma/generated';
 
@@ -111,7 +112,26 @@ export async function POST(
 			receiverId,
 		});
 
-		// todo: Emit real-time event via WebSocket or Push Notification here
+		// Emit MESSAGE_CREATE to the receiver in real time
+		dispatchMessageCreate(receiverId, {
+			id: newMessage.id,
+			senderId: user.id,
+			receiverId,
+			content,
+			type,
+			createdAt: newMessage.createdAt.toISOString(),
+		});
+
+		// Also emit to the sender's other open clients (same user, different tab).
+		// The receiving client deduplicates by message id so there is no double-add.
+		dispatchMessageCreate(user.id, {
+			id: newMessage.id,
+			senderId: user.id,
+			receiverId,
+			content,
+			type,
+			createdAt: newMessage.createdAt.toISOString(),
+		});
 
 		return Response({
 			...newMessage,

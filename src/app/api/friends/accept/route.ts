@@ -8,6 +8,7 @@ import {
 	UnauthorizedResponse,
 } from '@/lib/utilities';
 import { friendshipService } from '@/services/friendship.service';
+import { dispatchFriendRequestAccept } from '@/websocket/gateway';
 import { currentUser } from '@clerk/nextjs/server';
 import { FriendshipStatus } from '../../../../../.prisma/generated';
 
@@ -37,6 +38,18 @@ export async function POST(request: Request) {
 			);
 
 		await friendshipService.doAcceptFriendRequestById(requestId);
+
+		// Notify the original sender that their request was accepted
+		dispatchFriendRequestAccept(friendshipStatus.senderId, {
+			requestId,
+			userId: user.id,
+			friend: {
+				userId: user.id,
+				firstName: user.firstName ?? '',
+				lastName: user.lastName ?? '',
+				avatar: user.imageUrl ?? null,
+			},
+		});
 
 		return Response({
 			message: 'Friend request accepted successfully.',

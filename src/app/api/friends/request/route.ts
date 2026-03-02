@@ -8,6 +8,7 @@ import {
 	UnauthorizedResponse,
 } from '@/lib/utilities';
 import { friendshipService } from '@/services/friendship.service';
+import { dispatchFriendRequestCreate } from '@/websocket/gateway';
 import { currentUser } from '@clerk/nextjs/server';
 import { FriendshipStatus } from '../../../../../.prisma/generated';
 
@@ -45,6 +46,18 @@ export async function POST(request: Request) {
 			user.id,
 			userId
 		);
+
+		// Notify the receiver in real time
+		dispatchFriendRequestCreate(userId, {
+			requestId: created.id,
+			sender: {
+				userId: user.id,
+				firstName: user.firstName ?? '',
+				lastName: user.lastName ?? '',
+				avatar: user.imageUrl ?? null,
+			},
+			createdAt: created.createdAt.toISOString(),
+		});
 
 		return Response({
 			message: 'Friend request sent successfully.',

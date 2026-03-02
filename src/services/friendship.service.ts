@@ -59,6 +59,7 @@ class FriendshipService extends BaseService {
 			},
 			select: {
 				status: true,
+				senderId: true,
 				receiverId: true,
 			},
 		});

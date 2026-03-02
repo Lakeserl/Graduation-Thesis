@@ -9,6 +9,7 @@ import {
 	UnauthorizedResponse,
 } from '@/lib/utilities';
 import { friendshipService } from '@/services/friendship.service';
+import { dispatchFriendRemove } from '@/websocket/gateway';
 import { currentUser } from '@clerk/nextjs/server';
 import { FriendshipStatus } from '../../../../../.prisma/generated';
 
@@ -34,6 +35,9 @@ export async function POST(request: Request) {
 			return ErrorResponse(new Error('You are not friends with this user.'));
 
 		await friendshipService.doRejectFriendRequestById(friendshipStatus.id);
+
+		// Notify the removed user in real time
+		dispatchFriendRemove(userId, { userId: user.id });
 
 		return Response({
 			message: 'Friend removed successfully.',

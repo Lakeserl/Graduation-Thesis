@@ -6,6 +6,7 @@ import {
 	UnauthorizedResponse,
 } from '@/lib/utilities';
 import { friendshipService } from '@/services/friendship.service';
+import { dispatchFriendUnblock } from '@/websocket/gateway';
 import { currentUser } from '@clerk/nextjs/server';
 import { FriendshipStatus } from '../../../../../../.prisma/generated';
 
@@ -30,6 +31,9 @@ export async function DELETE(
 			return ErrorResponse(new Error('You have not blocked this user.'));
 
 		await friendshipService.doUnblockUser(user.id, userId);
+
+		// Notify the unblocked user in real time
+		dispatchFriendUnblock(userId, { userId: user.id });
 
 		return Response({
 			message: 'User unblocked successfully.',

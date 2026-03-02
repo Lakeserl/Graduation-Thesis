@@ -7,10 +7,10 @@ type Conversation = {
 		id: string;
 		content: string | null;
 		type: MessageType;
-		createdAt: Date;
+		createdAt: string;
 		sentByUser: boolean;
 	} | null;
-	updatedAt: Date;
+	updatedAt: string;
 };
 
 interface ConversationsState {

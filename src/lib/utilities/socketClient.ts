@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { ClientPayload } from '../../websocket/protocol';
 
 let socket: Socket | null = null;
 
@@ -41,5 +42,14 @@ export function disconnectSocket(): void {
 	if (socket) {
 		socket.disconnect();
 		socket = null;
+		console.log('[useSocket] disconnected from gateway');
 	}
+}
+
+/**
+ * Send a typed payload to the server gateway.
+ * Silently no-ops if the socket is not yet connected.
+ */
+export function sendGateway(payload: ClientPayload): void {
+	socket?.emit('gateway', payload);
 }

@@ -47,9 +47,15 @@ const messagesSlice = createSlice({
 			if (!state.messagesByUser[userId]) {
 				state.messagesByUser[userId] = [];
 			}
-			// Append older messages to the beginning
+			// Filter out any pages that are already present in the store
+			// (can happen if a real-time addMessage raced with pagination).
+			const existingIds = new Set(
+				state.messagesByUser[userId].map((m) => m.id)
+			);
+			const newMessages = messages.filter((m) => !existingIds.has(m.id));
+			// Prepend older messages to the beginning
 			state.messagesByUser[userId] = [
-				...messages,
+				...newMessages,
 				...state.messagesByUser[userId],
 			];
 		},
@@ -63,6 +69,13 @@ const messagesSlice = createSlice({
 			if (!state.messagesByUser[userId]) {
 				state.messagesByUser[userId] = [];
 			}
+			// Guard against duplicates — can happen when the sender's own
+			// other-tab WS event arrives after the HTTP response already
+			// optimistically added the message.
+			const alreadyExists = state.messagesByUser[userId].some(
+				(m) => m.id === message.id
+			);
+			if (alreadyExists) return;
 			// Add new message to the end
 			state.messagesByUser[userId].push(message);
 		},
