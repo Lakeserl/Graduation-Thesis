@@ -1,3 +1,4 @@
+import { getUser } from '@/lib/api';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { usersActions } from '@/redux/users/UsersSlice';
 import { useCallback, useEffect } from 'react';
@@ -23,8 +24,7 @@ export function useFetchUser(userId: string) {
 		}
 
 		try {
-			const response = await fetch(`/api/users/${userId}`);
-			const { data } = await response.json();
+			const { data } = await getUser(userId);
 
 			// Cache the user in Redux store
 			dispatch(usersActions.setUser(data));

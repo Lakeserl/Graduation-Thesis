@@ -1,5 +1,6 @@
 'use client';
 
+import { getConversations } from '@/lib/api';
 import { conversationsActions } from '@/redux/conversations/ConversationsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { usersActions } from '@/redux/users/UsersSlice';
@@ -44,8 +45,7 @@ export function useConversations(userId: string) {
 			const fetchConversations = async () => {
 				dispatch(setLoading(true));
 				try {
-					const response = await fetch(`/api/messages`);
-					const { data } = await response.json();
+					const { data } = await getConversations();
 
 					// data.conversations also return user data for convenience
 					dispatch(setConversations(data.conversations));

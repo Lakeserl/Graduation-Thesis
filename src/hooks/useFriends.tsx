@@ -1,5 +1,10 @@
 'use client';
 
+import {
+	getFriendRequests,
+	getFriends,
+	getSentFriendRequests,
+} from '@/lib/api';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { usersActions } from '@/redux/users/UsersSlice';
@@ -42,16 +47,15 @@ export function useFriends(userId: string) {
 			const fetchFriendRequests = async () => {
 				dispatch(setLoading(true));
 				try {
-					const [requests, friends, sent] = await Promise.all([
-						fetch(`/api/friends/requests`),
-						fetch(`/api/friends`),
-						fetch(`/api/friends/requests/sent`),
-					]);
 					const [
 						{ data: requestsData },
 						{ data: friendsData },
 						{ data: sentData },
-					] = await Promise.all([requests.json(), friends.json(), sent.json()]);
+					] = await Promise.all([
+						getFriendRequests(),
+						getFriends(),
+						getSentFriendRequests(),
+					]);
 
 					dispatch(setUsers(requestsData.requests));
 					dispatch(setUsers(friendsData.friends));

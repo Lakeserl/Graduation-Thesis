@@ -1,6 +1,7 @@
 'use client';
 
 import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
+import { syncUser } from '@/lib/api';
 import { useClerkUser } from '@/context/ClerkUserContext';
 import { useState } from 'react';
 
@@ -33,12 +34,7 @@ export default function ProfilePage() {
 			return;
 		}
 
-		await fetch('/api/user/sync', {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-			},
-		}).catch((err) => err);
+		await syncUser().catch((err) => err);
 
 		setSaving(false);
 		setEditing(false);

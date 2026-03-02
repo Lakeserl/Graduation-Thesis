@@ -6,6 +6,7 @@ import { VideoCallSVG } from '@/components/svg/VideoCallSVG';
 import { Modal } from '@/components/ui/atoms/Modal';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useFetchUser } from '@/hooks/useFetchUser';
+import { acceptFriendRequest, rejectFriendRequest } from '@/lib/api';
 import { ROUTES } from '@/lib/constants';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
@@ -61,11 +62,7 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 		if (isSending || !requestId) return;
 		setIsSending(true);
 		try {
-			const res = await fetch('/api/friends/accept', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ requestId }),
-			});
+			const res = await acceptFriendRequest(requestId);
 			if (res.ok) {
 				dispatch(friendsActions.removeRequest({ userId: receiverId }));
 				dispatch(friendsActions.addFriends([receiverId]));
@@ -82,11 +79,7 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 		if (isSending || !requestId) return;
 		setIsSending(true);
 		try {
-			const res = await fetch('/api/friends/reject', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ requestId }),
-			});
+			const res = await rejectFriendRequest(requestId);
 			if (res.ok) {
 				dispatch(friendsActions.removeRequest({ userId: receiverId }));
 			}

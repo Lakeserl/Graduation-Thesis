@@ -1,5 +1,6 @@
 'use client';
 
+import { getMessages, sendMessage as sendMessageApi } from '@/lib/api';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { messagesActions } from '@/redux/messages/MessagesSlice';
 import { useCallback, useEffect, useRef } from 'react';
@@ -46,8 +47,7 @@ export function useMessages(userId: string, otherUserId: string) {
 			const fetchMessages = async () => {
 				dispatch(setLoading({ userId: otherUserId, isLoading: true }));
 				try {
-					const response = await fetch(`/api/messages/${otherUserId}?limit=50`);
-					const { data } = await response.json();
+					const { data } = await getMessages(otherUserId, { limit: 50 });
 
 					dispatch(
 						setMessages({ userId: otherUserId, messages: data.messages })
@@ -82,10 +82,7 @@ export function useMessages(userId: string, otherUserId: string) {
 
 		dispatch(setLoading({ userId: otherUserId, isLoading: true }));
 		try {
-			const response = await fetch(
-				`/api/messages/${otherUserId}?limit=50&cursor=${cursor}`
-			);
-			const { data } = await response.json();
+			const { data } = await getMessages(otherUserId, { limit: 50, cursor });
 
 			dispatch(
 				appendMessages({ userId: otherUserId, messages: data.messages })
@@ -113,13 +110,7 @@ export function useMessages(userId: string, otherUserId: string) {
 	const sendMessage = useCallback(
 		async (content: string, type: string = 'TEXT') => {
 			try {
-				const response = await fetch(`/api/messages/${otherUserId}`, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ content, type }),
-				});
-
-				const { data } = await response.json();
+				const { data } = await sendMessageApi(otherUserId, content, type);
 
 				// Add the new message to cache
 				dispatch(

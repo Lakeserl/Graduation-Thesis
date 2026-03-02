@@ -2,6 +2,13 @@
 
 import { ConfirmationModal } from '@/components/ui/atoms/ConfirmationModal';
 import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
+import {
+	acceptFriendRequest,
+	cancelFriendRequest,
+	rejectFriendRequest,
+	removeFriend,
+	sendFriendRequest,
+} from '@/lib/api';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { useState } from 'react';
@@ -96,11 +103,7 @@ export function MessageBoxUserInfo({
 		try {
 			switch (pendingAction) {
 				case 'addFriend': {
-					const res = await fetch('/api/friends/request', {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({ receiverId: userId }),
-					});
+					const res = await sendFriendRequest(userId);
 					if (res.ok) {
 						const json = await res.json().catch(() => ({}));
 						dispatch(
@@ -114,11 +117,7 @@ export function MessageBoxUserInfo({
 				}
 				case 'cancelRequest': {
 					if (!sentRequestId) break;
-					const res = await fetch('/api/friends/cancel', {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({ requestId: sentRequestId }),
-					});
+					const res = await cancelFriendRequest(sentRequestId);
 					if (res.ok) {
 						dispatch(friendsActions.removeSentRequest({ userId }));
 					}
@@ -126,11 +125,7 @@ export function MessageBoxUserInfo({
 				}
 				case 'acceptFriend': {
 					if (!requestId) break;
-					const res = await fetch('/api/friends/accept', {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({ requestId }),
-					});
+					const res = await acceptFriendRequest(requestId);
 					if (res.ok) {
 						dispatch(friendsActions.removeRequest({ userId }));
 						dispatch(friendsActions.addFriends([userId]));
@@ -139,22 +134,14 @@ export function MessageBoxUserInfo({
 				}
 				case 'declineFriend': {
 					if (!requestId) break;
-					const res = await fetch('/api/friends/reject', {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({ requestId }),
-					});
+					const res = await rejectFriendRequest(requestId);
 					if (res.ok) {
 						dispatch(friendsActions.removeRequest({ userId }));
 					}
 					break;
 				}
 				case 'removeFriend': {
-					const res = await fetch('/api/friends/remove', {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({ receiverId: userId }),
-					});
+					const res = await removeFriend(userId);
 					if (res.ok) {
 						dispatch(friendsActions.removeFriend(userId));
 						onClose?.();

@@ -218,7 +218,7 @@ class FriendshipService extends BaseService {
 			},
 		});
 	}
-	
+
 	doBlockUser(userId: string, otherUserId: string) {
 		return this.prisma.$transaction(async (tx) => {
 			await tx.friendship.deleteMany({
