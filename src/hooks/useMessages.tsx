@@ -126,7 +126,7 @@ export function useMessages(receiverId: string) {
 			dispatch(setHasMore({ userId: receiverId, hasMore: data.hasMore }));
 			dispatch(setCursor({ userId: receiverId, cursor: data.nextCursor }));
 		} catch (error) {
-			console.error('Failed to load more messages:', error);
+			console.error(error);
 		} finally {
 			dispatch(setLoading({ userId: receiverId, isLoading: false }));
 		}
@@ -146,7 +146,11 @@ export function useMessages(receiverId: string) {
 	const sendMessage = useCallback(
 		async (content: string, type: string = 'TEXT') => {
 			try {
-				const { data } = await sendMessageApi(receiverId, content, type);
+				const res = await sendMessageApi(receiverId, content, type);
+				const data = await res.json();
+
+				if (!res.ok || !data?.message)
+					throw new Error(data?.message || 'Failed to send message');
 
 				// Add the new message to cache
 				dispatch(
@@ -165,7 +169,7 @@ export function useMessages(receiverId: string) {
 
 				return data;
 			} catch (error) {
-				console.error('Failed to send message:', error);
+				console.error(error);
 				throw error;
 			}
 		},

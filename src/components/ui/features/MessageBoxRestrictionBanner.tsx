@@ -52,41 +52,41 @@ export function MessageBoxRestrictionBanner({
 		}
 	};
 
-	/* ── BE_BLOCKED banner ─────────────────────────────────────────────────── */
-	if (isBeBlocked) {
+	/* ── BLOCKED banner (self-block takes priority) ────────────────────────── */
+	if (isBlocked) {
 		return (
-			<div className="shrink-0 flex items-center justify-center gap-2 px-4 py-3 bg-gray-100 border-t border-gray-200 text-sm text-gray-500 select-none">
-				<span>🚫</span>
-				<span>You have been blocked by this user.</span>
-			</div>
+			<>
+				<div className="shrink-0 flex flex-col sm:flex-row items-center justify-between gap-2 px-4 py-3 bg-red-50 border-t border-red-200">
+					<p className="text-sm text-red-600 text-center sm:text-left">
+						You have blocked this user. You must unblock them to send messages.
+					</p>
+					<button
+						onClick={() => setConfirmOpen(true)}
+						className="shrink-0 px-4 py-1.5 text-sm rounded-lg bg-red-500 text-white hover:bg-red-600 transition"
+					>
+						Unblock
+					</button>
+				</div>
+
+				<ConfirmationModal
+					isOpen={confirmOpen}
+					onClose={() => setConfirmOpen(false)}
+					title="Unblock User"
+					description="Are you sure you want to unblock this user? They will be able to message you again."
+					confirmText="Unblock"
+					variant="danger"
+					isLoading={isUnblocking}
+					onConfirm={handleUnblockConfirm}
+				/>
+			</>
 		);
 	}
 
-	/* ── BLOCKED banner ────────────────────────────────────────────────────── */
+	/* ── BE_BLOCKED banner ─────────────────────────────────────────────────── */
 	return (
-		<>
-			<div className="shrink-0 flex flex-col sm:flex-row items-center justify-between gap-2 px-4 py-3 bg-red-50 border-t border-red-200">
-				<p className="text-sm text-red-600 text-center sm:text-left">
-					You have blocked this user. You must unblock them to send messages.
-				</p>
-				<button
-					onClick={() => setConfirmOpen(true)}
-					className="shrink-0 px-4 py-1.5 text-sm rounded-lg bg-red-500 text-white hover:bg-red-600 transition"
-				>
-					Unblock
-				</button>
-			</div>
-
-			<ConfirmationModal
-				isOpen={confirmOpen}
-				onClose={() => setConfirmOpen(false)}
-				title="Unblock User"
-				description="Are you sure you want to unblock this user? They will be able to message you again."
-				confirmText="Unblock"
-				variant="danger"
-				isLoading={isUnblocking}
-				onConfirm={handleUnblockConfirm}
-			/>
-		</>
+		<div className="shrink-0 flex items-center justify-center gap-2 px-4 py-3 bg-gray-100 border-t border-gray-200 text-sm text-gray-500 select-none">
+			<span>🚫</span>
+			<span>You have been blocked by this user.</span>
+		</div>
 	);
 }

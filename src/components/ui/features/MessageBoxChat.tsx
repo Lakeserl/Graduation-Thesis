@@ -2,7 +2,6 @@
 
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useMessages } from '@/hooks/useMessages';
-import { useUser } from '@clerk/nextjs';
 import { useEffect, useRef, useState } from 'react';
 import { MessageBoxChatContent } from './MessageBoxComponents/MessageBoxChatContent';
 import { MessageBoxRestrictionBanner } from './MessageBoxRestrictionBanner';
@@ -12,7 +11,6 @@ interface MessageBoxChatProps {
 }
 
 export function MessageBoxChat({ receiverId }: MessageBoxChatProps) {
-	const { user } = useUser();
 	const { isDesktop } = useBreakpoint();
 
 	const {
@@ -80,7 +78,7 @@ export function MessageBoxChat({ receiverId }: MessageBoxChatProps) {
 			// Reset textarea height after sending
 			if (textareaRef.current) textareaRef.current.style.height = 'auto';
 		} catch (error) {
-			console.error('Failed to send message:', error);
+			console.error(error);
 		} finally {
 			setIsSending(false);
 		}
