@@ -24,7 +24,6 @@ TARGET_FRAMES = 60
 NUM_AUGMENTATIONS = 9
 RANDOM_SEED = 42
 
-# Preprocessing quality thresholds
 MIN_FRAMES_PER_VIDEO = 5
 MAX_ZERO_FRAME_RATIO = 0.30
 MAX_BOTH_HANDS_MISSING_RATIO = 0.85
@@ -44,8 +43,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-
-
 def normalize_text(text: str) -> str:
     text = text.replace(" ", "")
     
@@ -55,7 +52,6 @@ def normalize_text(text: str) -> str:
 def parse_filename_region(filename: str) -> str:
     name = filename.replace(".mp4", "").replace(".avi", "")
     
-    # Check if ends with B/N/T
     if name.endswith('B'):
         return 'B'
     elif name.endswith('N'):
@@ -70,7 +66,6 @@ def create_combined_label(word: str, region: str) -> str:
 
     word_normalized = normalize_text(word)
     
-    # Map region code to full name
     region_map = {
         'B': 'Bac',
         'N': 'Nam',
