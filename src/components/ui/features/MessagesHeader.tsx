@@ -8,6 +8,7 @@ import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch } from '@/redux/hooks';
 import { messagesActions } from '@/redux/messages/MessagesSlice';
 import { usersActions } from '@/redux/users/UsersSlice';
+import { disconnectSocket } from '@/lib/utilities/socketClient';
 import { useAuth, useUser } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -48,6 +49,8 @@ export function MessagesHeader() {
 
 	const handleLogout = async () => {
 		console.log('Logging out...');
+
+		disconnectSocket();
 
 		await auth.signOut({ redirectUrl: ROUTES.LOGIN }).then(() => {
 			dispatch(ConversationDispose());

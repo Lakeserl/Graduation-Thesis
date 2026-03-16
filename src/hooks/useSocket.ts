@@ -31,6 +31,9 @@ export function useSocket(): Socket | null {
 
 		if (!isSignedIn) {
 			disconnectSocket();
+			// Using queueMicrotask to ensure this runs
+			// after any pending state updates in the caller
+			queueMicrotask(() => setSocket(null));
 			return;
 		}
 
@@ -109,6 +112,7 @@ export function useSocket(): Socket | null {
 				heartbeatRef.current = null;
 			}
 			disconnectSocket();
+			setSocket(null);
 		};
 	}, []);
 
