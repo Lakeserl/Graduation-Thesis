@@ -1,7 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { MessageType } from '../../../.prisma/generated';
 
-type Conversation = {
+export type Conversation = {
 	userId: string;
 	lastMessage: {
 		id: string;

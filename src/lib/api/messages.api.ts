@@ -12,6 +12,22 @@ export async function getConversations() {
 	return res.json();
 }
 
+interface FindConversationsOptions {
+	limit?: number;
+	cursor?: number;
+}
+
+/** Search conversations by the other user's name. Supports cursor-based pagination for lazy loading. */
+export async function findConversations(
+	name: string,
+	{ limit = 20, cursor = 0 }: FindConversationsOptions = {}
+) {
+	const params = new URLSearchParams({ name, limit: String(limit) });
+	if (cursor > 0) params.set('cursor', String(cursor));
+	const res = await fetch(`/api/messages/find?${params.toString()}`);
+	return res.json();
+}
+
 interface GetMessagesOptions {
 	limit?: number;
 	cursor?: string | null;

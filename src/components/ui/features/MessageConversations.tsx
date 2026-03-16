@@ -1,8 +1,12 @@
 'use client';
 
-import { useAppSelector } from '@/redux/hooks';
+import { useSmartSearch } from '@/hooks/useSmartSearch';
+import { findConversations } from '@/lib/api';
+import { Conversation } from '@/redux/conversations/ConversationsSlice';
+import { useAppDispatch, useAppSelector } from '@/redux/hooks';
+import { usersActions } from '@/redux/users/UsersSlice';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { CommunitySVG } from '../../svg/CommunitySVG';
 import { CrossSignSVG } from '../../svg/CrossSignSVG';
 import { SearchInput } from '../atoms/SearchInput';
@@ -26,10 +30,56 @@ export function MessageConversations({
 		(state) => Object.keys(state.friends.requests).length
 	);
 
-	// todo: make search conversations/friends, friend requests, find friends, etc.
+	const dispatch = useAppDispatch();
 
 	const [localSearchQuery, setLocalSearchQuery] = useState('');
 	const [isRequestsModalOpen, setIsRequestsModalOpen] = useState(false);
+
+	/**
+	 * Cache-first conversation search.
+	 * cacheFilter runs instantly on every keystroke.
+	 * fetchFn fires after 700 ms of inactivity, caches new user records, and
+	 * returns results in the same Conversation shape used by Redux.
+	 */
+	const cacheFilter = useCallback(
+		(q: string): Conversation[] => {
+			const lower = q.toLowerCase();
+			return conversations.filter((conv) => {
+				const user = users[conv.userId];
+				if (!user) return false;
+				return `${user.firstName} ${user.lastName}`
+					.toLowerCase()
+					.includes(lower);
+			});
+		},
+		[conversations, users]
+	);
+
+	const fetchFn = useCallback(
+		async (q: string): Promise<Conversation[]> => {
+			const { data } = await findConversations(q);
+			// Cache any new user records returned by the server
+			dispatch(usersActions.setUsers(data.conversations));
+			return (data.conversations as Array<Record<string, unknown>>).map(
+				(c) => ({
+					userId: c.userId as string,
+					lastMessage: (c.lastMessage as Conversation['lastMessage']) ?? null,
+					updatedAt: c.updatedAt as string,
+				})
+			);
+		},
+		[dispatch]
+	);
+
+	const { results: searchResults, isFetching: isSearchFetching } =
+		useSmartSearch<Conversation>({
+			query: localSearchQuery,
+			cacheFilter,
+			fetchFn,
+		});
+
+	const isSearchActive = localSearchQuery.trim() !== '';
+	const displayedConversations = isSearchActive ? searchResults : conversations;
 
 	// Stringify friend request count for badge, with max display of "99+"
 	const friendRequestBadge =
@@ -87,117 +137,131 @@ export function MessageConversations({
 
 				{/* Conversations */}
 				<div className="flex-1 overflow-y-auto pr-2 space-y-2 custom-scrollbar min-h-0">
-					{isConversationsLoading ? (
+					{!isSearchActive && isConversationsLoading ? (
 						<div className="text-center py-8 text-gray-500 animate-pulse">
 							Loading conversations...
 						</div>
-					) : // If no conversations, show empty state
-					conversations.length === 0 ? (
-						<div className="text-center py-8 sm:py-12">
-							<div className="text-5xl sm:text-6xl mb-3 sm:mb-4">👋</div>
-							<p className="text-sm sm:text-base text-gray-500 mb-3 sm:mb-4">
-								{localSearchQuery
-									? 'No conversations found'
-									: 'No conversations yet'}
-							</p>
-							<button
-								onClick={() => {
-									// setIsSearchModalOpen(true);
-								}}
-								className="px-5 sm:px-6 py-2 text-sm sm:text-base bg-indigo-600 text-white rounded-full hover:bg-indigo-700 transition shadow-md"
-							>
-								Find Friends
-							</button>
-						</div>
+					) : displayedConversations.length === 0 ? (
+						isSearchActive && isSearchFetching ? (
+							<div className="text-center py-8 text-gray-500 animate-pulse">
+								Searching...
+							</div>
+						) : (
+							<div className="text-center py-8 sm:py-12">
+								<div className="text-5xl sm:text-6xl mb-3 sm:mb-4">👋</div>
+								<p className="text-sm sm:text-base text-gray-500 mb-3 sm:mb-4">
+									{isSearchActive
+										? 'No conversations found'
+										: 'No conversations yet'}
+								</p>
+								{!isSearchActive && (
+									<button
+										onClick={() => {
+											// setIsSearchModalOpen(true);
+										}}
+										className="px-5 sm:px-6 py-2 text-sm sm:text-base bg-indigo-600 text-white rounded-full hover:bg-indigo-700 transition shadow-md"
+									>
+										Find Friends
+									</button>
+								)}
+							</div>
+						)
 					) : (
-						conversations.map((conversation, index) => {
-							/**
-							 * Determine inline message content based on type.
-							 */
-							let inlineMessageContent: string;
-							let lastMessageDate: string | null = null;
-							if (
-								typeof conversation.lastMessage === 'undefined' ||
-								conversation.lastMessage === null
-							) {
-								inlineMessageContent =
-									'*This is the beginning of your conversation*';
-							} else {
-								// Determine content based on message type
-								switch (conversation.lastMessage.type) {
-									case 'TEXT':
-										inlineMessageContent =
-											conversation.lastMessage.content ?? '*Empty message*';
-										break;
-									case 'VIDEO':
-										inlineMessageContent = '📹 Video message';
-										break;
-									default:
-										inlineMessageContent = '';
+						<>
+							{isSearchActive && isSearchFetching && (
+								<div className="text-center py-1 text-xs text-gray-400 animate-pulse">
+									Updating results...
+								</div>
+							)}
+							{displayedConversations.map((conversation, index) => {
+								/**
+								 * Determine inline message content based on type.
+								 */
+								let inlineMessageContent: string;
+								let lastMessageDate: string | null = null;
+								if (
+									typeof conversation.lastMessage === 'undefined' ||
+									conversation.lastMessage === null
+								) {
+									inlineMessageContent =
+										'*This is the beginning of your conversation*';
+								} else {
+									// Determine content based on message type
+									switch (conversation.lastMessage.type) {
+										case 'TEXT':
+											inlineMessageContent =
+												conversation.lastMessage.content ?? '*Empty message*';
+											break;
+										case 'VIDEO':
+											inlineMessageContent = '📹 Video message';
+											break;
+										default:
+											inlineMessageContent = '';
+									}
+									if (conversation.lastMessage.sentByUser)
+										inlineMessageContent = `You: ${inlineMessageContent}`;
+
+									/**
+									 * Format last message date.
+									 */
+									lastMessageDate = new Date(
+										conversation.lastMessage.createdAt
+									).toLocaleTimeString([], {
+										hour: '2-digit',
+										minute: '2-digit',
+									});
 								}
-								if (conversation.lastMessage.sentByUser)
-									inlineMessageContent = `You: ${inlineMessageContent}`;
+
+								const user = users[conversation.userId];
 
 								/**
-								 * Format last message date.
+								 * Full name.
 								 */
-								lastMessageDate = new Date(
-									conversation.lastMessage.createdAt
-								).toLocaleTimeString([], {
-									hour: '2-digit',
-									minute: '2-digit',
-								});
-							}
+								const fullName =
+									`${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim() ||
+									'User';
 
-							const user = users[conversation.userId];
-
-							/**
-							 * Full name.
-							 */
-							const fullName =
-								`${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim() ||
-								'User';
-
-							return (
-								<Link
-									key={conversation.userId}
-									href={`/messages/${conversation.userId}`}
-									onClick={onFriendClick}
-									className={`flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl sm:rounded-2xl transition duration-200 group animate-fade-in ${
-										selectedUserId === conversation.userId
-											? 'bg-indigo-100 border-l-4 border-indigo-500'
-											: 'hover:bg-indigo-50'
-									}`}
-									style={{ animationDelay: `${index * 50}ms` }}
-								>
-									<div className="relative">
-										<AvatarFrame
-											avatarUrl={user.avatar}
-											username={fullName}
-											frameWidth={10}
-										/>
-										{/* {conversation.isOnline && (
+								return (
+									<Link
+										key={conversation.userId}
+										href={`/messages/${conversation.userId}`}
+										onClick={onFriendClick}
+										className={`flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl sm:rounded-2xl transition duration-200 group animate-fade-in ${
+											selectedUserId === conversation.userId
+												? 'bg-indigo-100 border-l-4 border-indigo-500'
+												: 'hover:bg-indigo-50'
+										}`}
+										style={{ animationDelay: `${index * 50}ms` }}
+									>
+										<div className="relative">
+											<AvatarFrame
+												avatarUrl={user.avatar}
+												username={fullName}
+												frameWidth={10}
+											/>
+											{/* {conversation.isOnline && (
 									<div className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 border-2 border-white rounded-full shadow-sm"></div>
 								)} */}
-									</div>
-									<div className="flex-1 min-w-0">
-										<div className="flex justify-between items-baseline">
-											<h3 className="text-sm sm:text-base font-semibold text-gray-900 truncate group-hover:text-indigo-700 transition">
-												{fullName}
-											</h3>
-											{lastMessageDate && (
-												<span className="text-xs text-gray-400 ml-2 shrink-0">
-													{lastMessageDate}
-												</span>
-											)}
 										</div>
-										<p className="text-xs sm:text-sm text-gray-500 truncate group-hover:text-indigo-500/70 transition">
-											{inlineMessageContent}
-										</p>
-									</div>
-								</Link>
-							);
-						})
+										<div className="flex-1 min-w-0">
+											<div className="flex justify-between items-baseline">
+												<h3 className="text-sm sm:text-base font-semibold text-gray-900 truncate group-hover:text-indigo-700 transition">
+													{fullName}
+												</h3>
+												{lastMessageDate && (
+													<span className="text-xs text-gray-400 ml-2 shrink-0">
+														{lastMessageDate}
+													</span>
+												)}
+											</div>
+											<p className="text-xs sm:text-sm text-gray-500 truncate group-hover:text-indigo-500/70 transition">
+												{inlineMessageContent}
+											</p>
+										</div>
+									</Link>
+								);
+							})}
+						</>
 					)}
 				</div>
 			</div>
