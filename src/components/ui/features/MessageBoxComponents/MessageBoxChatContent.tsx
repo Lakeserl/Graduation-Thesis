@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 interface MessageBoxChatContentProps {
 	type: 'SELF' | 'OPPOSITE' | 'SYSTEM';
 	message: string | null;
@@ -9,6 +11,9 @@ export function MessageBoxChatContent({
 	message,
 	createdAt,
 }: MessageBoxChatContentProps) {
+	const [expanded, setExpanded] = useState(false);
+	const [hovered, setHovered] = useState(false);
+
 	let messagePos = '';
 	let messageStyle = '';
 	let messageTimeStyle = '';
@@ -36,6 +41,16 @@ export function MessageBoxChatContent({
 		minute: '2-digit',
 	});
 
+	const messageFullDate = new Date(createdAt ?? 0).toLocaleString([], {
+		year: 'numeric',
+		month: 'short',
+		day: 'numeric',
+		hour: '2-digit',
+		minute: '2-digit',
+	});
+
+	const showFull = expanded || hovered;
+
 	return (
 		<div className={`flex ${messagePos}`}>
 			<div className={`max-w-[70%] rounded-2xl px-4 py-2 ${messageStyle}`}>
@@ -43,7 +58,15 @@ export function MessageBoxChatContent({
 					{message}
 				</p>
 				{createdAt && (
-					<p className={`${messageTimeStyle} text-xs`}>{messageTime}</p>
+					<p
+						className={`${messageTimeStyle} text-xs cursor-pointer select-none transition-all duration-150`}
+						onMouseEnter={() => setHovered(true)}
+						onMouseLeave={() => setHovered(false)}
+						onClick={() => setExpanded((prev) => !prev)}
+						title={expanded ? 'Click to collapse' : 'Click to pin full date'}
+					>
+						{showFull ? messageFullDate : messageTime}
+					</p>
 				)}
 			</div>
 		</div>
