@@ -21,11 +21,20 @@ export function MessageConversations({
 		(state) => state.conversations
 	);
 	const users = useAppSelector((state) => state.users.value);
+	const friendRequestCount = useAppSelector(
+		(state) => Object.keys(state.friends.requests).length
+	);
 
 	// todo: make search conversations/friends, friend requests, find friends, etc.
 
 	const [localSearchQuery, setLocalSearchQuery] = useState('');
-	const friendRequests = [];
+	// Stringify friend request count for badge, with max display of "99+"
+	const friendRequestBadge =
+		friendRequestCount > 99
+			? '99+'
+			: friendRequestCount > 0
+				? String(friendRequestCount)
+				: null;
 
 	return (
 		<div
@@ -48,9 +57,9 @@ export function MessageConversations({
 						title="Friend requests"
 					>
 						<CommunitySVG />
-						{friendRequests.length > 0 && (
-							<span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center animate-pulse">
-								{friendRequests.length}
+						{friendRequestBadge !== null && (
+							<span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full min-w-5 h-5 px-1 flex items-center justify-center animate-pulse">
+								{friendRequestBadge}
 							</span>
 						)}
 					</button>
