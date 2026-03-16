@@ -14,8 +14,9 @@ import {
 } from '@/lib/api';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
+import Link from 'next/link';
 import { useState } from 'react';
-import { LoadingAnimation } from '../../feedback/LoadingAnimation';
+import { LoadingAnimation } from '../feedback/LoadingAnimation';
 
 interface MessageBoxUserInfoProps {
 	userId: string;
@@ -86,10 +87,7 @@ const CONFIRM_CONFIG: Record<
 	},
 };
 
-export function MessageBoxUserInfo({
-	userId,
-	onClose,
-}: MessageBoxUserInfoProps) {
+export function MessageUserInfo({ userId, onClose }: MessageBoxUserInfoProps) {
 	const dispatch = useAppDispatch();
 	const user = useAppSelector((state) => state.users.value[userId]);
 	const { requests, sent, friends, blocked } = useAppSelector(
@@ -223,6 +221,14 @@ export function MessageBoxUserInfo({
 
 				{/* Action buttons */}
 				<div className="flex flex-col gap-2 w-full pt-1">
+					{/* Message button — always visible */}
+					<Link
+						href={`/messages/${userId}`}
+						onClick={onClose}
+						className="w-full py-2 text-sm font-medium rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 transition text-center"
+					>
+						Message
+					</Link>
 					{isBlocked && (
 						<button
 							onClick={() => setPendingAction('unblockUser')}

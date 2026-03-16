@@ -14,7 +14,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { AvatarFrame } from '../display/AvatarFrame';
 import { LoadingAnimation } from '../feedback/LoadingAnimation';
-import { MessageBoxUserInfo } from './MessageBoxComponents/MessageBoxUserInfo';
+import { MessageUserInfo } from './MessageUserInfo';
 
 interface MessageBoxTitleProps {
 	receiverId: string;
@@ -201,7 +201,7 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 				showCloseButton
 				className="w-full max-w-xs sm:max-w-sm mx-4"
 			>
-				<MessageBoxUserInfo
+				<MessageUserInfo
 					userId={receiverId}
 					onClose={() => setIsInfoOpen(false)}
 				/>
