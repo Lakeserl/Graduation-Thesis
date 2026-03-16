@@ -105,7 +105,7 @@ export function MessageUserInfo({ userId, onClose }: MessageBoxUserInfoProps) {
 
 	if (isLoading) {
 		return (
-			<div className="min-h-screen flex items-center justify-center">
+			<div className="min-h-84 flex items-center justify-center">
 				<LoadingAnimation />
 			</div>
 		);

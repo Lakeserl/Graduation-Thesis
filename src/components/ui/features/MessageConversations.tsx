@@ -11,6 +11,7 @@ import { CommunitySVG } from '../../svg/CommunitySVG';
 import { CrossSignSVG } from '../../svg/CrossSignSVG';
 import { SearchInput } from '../atoms/SearchInput';
 import { AvatarFrame } from '../display/AvatarFrame';
+import { FindFriendsModal } from './FindFriendsModal';
 import { FriendRequestsModal } from './FriendRequestsModal';
 
 interface MessageConversationsProps {
@@ -34,6 +35,7 @@ export function MessageConversations({
 
 	const [localSearchQuery, setLocalSearchQuery] = useState('');
 	const [isRequestsModalOpen, setIsRequestsModalOpen] = useState(false);
+	const [isFindFriendsOpen, setIsFindFriendsOpen] = useState(false);
 
 	/**
 	 * Cache-first conversation search.
@@ -116,9 +118,7 @@ export function MessageConversations({
 						</button>
 						{/* Find a friend */}
 						<button
-							onClick={() => {
-								// setIsSearchModalOpen(true);
-							}}
+							onClick={() => setIsFindFriendsOpen(true)}
 							className="p-2 hover:bg-gray-200 rounded-full text-indigo-600 transition"
 							title="Find new friends"
 						>
@@ -156,9 +156,7 @@ export function MessageConversations({
 								</p>
 								{!isSearchActive && (
 									<button
-										onClick={() => {
-											// setIsSearchModalOpen(true);
-										}}
+										onClick={() => setIsFindFriendsOpen(true)}
 										className="px-5 sm:px-6 py-2 text-sm sm:text-base bg-indigo-600 text-white rounded-full hover:bg-indigo-700 transition shadow-md"
 									>
 										Find Friends
@@ -269,6 +267,10 @@ export function MessageConversations({
 			<FriendRequestsModal
 				isOpen={isRequestsModalOpen}
 				onClose={() => setIsRequestsModalOpen(false)}
+			/>
+			<FindFriendsModal
+				isOpen={isFindFriendsOpen}
+				onClose={() => setIsFindFriendsOpen(false)}
 			/>
 		</>
 	);

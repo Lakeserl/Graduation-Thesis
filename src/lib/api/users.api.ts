@@ -12,6 +12,13 @@ export async function getUser(userId: string) {
 	return res.json();
 }
 
+/** Search users by name or email. Returns users not necessarily in the friend list. */
+export async function searchUsers(q: string, limit: number = 20) {
+	const params = new URLSearchParams({ q, limit: String(limit) });
+	const res = await fetch(`/api/users/search?${params.toString()}`);
+	return res.json();
+}
+
 // ─── POST ───────────────────────────────────────────────────────────────────
 
 /** Sync the current Clerk user to the database. */
