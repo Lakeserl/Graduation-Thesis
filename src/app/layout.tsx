@@ -1,4 +1,5 @@
 import { ClerkUserProvider } from '@/context/ClerkUserContext';
+import { ToastContainer } from '@/components/ui/display/Toast';
 import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
@@ -42,6 +43,7 @@ export default function RootLayout({
 							className={`${geistSans.variable} ${geistMono.variable} antialiased`}
 						>
 							{children}
+							<ToastContainer />
 						</body>
 					</html>
 				</StoreProvider>

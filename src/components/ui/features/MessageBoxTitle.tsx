@@ -4,8 +4,10 @@ import { BackSVG } from '@/components/svg/BackSVG';
 import { InfoSVG } from '@/components/svg/InfoSVG';
 import { VideoCallSVG } from '@/components/svg/VideoCallSVG';
 import { Modal } from '@/components/ui/atoms/Modal';
+import { toast } from '@/components/ui/display/Toast';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useFetchUser } from '@/hooks/useFetchUser';
+import { useCallContext } from '@/context/CallContext';
 import { acceptFriendRequest, rejectFriendRequest } from '@/lib/api';
 import { ROUTES } from '@/lib/constants';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
@@ -23,6 +25,7 @@ interface MessageBoxTitleProps {
 export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 	const { user, isLoading } = useFetchUser(receiverId);
 	const { isMobile } = useBreakpoint();
+	const { callStatus, startCall } = useCallContext();
 	const [showMobileAwaitingToggle, setShowMobileAwaitingToggle] =
 		useState(false);
 	const [isSending, setIsSending] = useState(false);
@@ -178,9 +181,30 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 				</div>
 				<div className="flex flex-row gap-2">
 					<button
-						className="p-2 sm:p-1.5 rounded-full transition shadow-sm bg-gray-200 text-gray-600 hover:bg-indigo-200"
-						title="Video Call"
-						disabled={true}
+						className={`p-2 sm:p-1.5 rounded-full transition shadow-sm ${
+							isFriend && callStatus === 'idle'
+								? 'bg-gray-200 text-gray-600 hover:bg-indigo-200'
+								: 'bg-gray-100 text-gray-300 cursor-not-allowed'
+						}`}
+						title={
+							!isFriend
+								? 'You must be friends to call'
+								: callStatus !== 'idle'
+									? 'Already in a call'
+									: 'Video Call'
+						}
+						disabled={!isFriend || callStatus !== 'idle'}
+						onClick={async () => {
+							try {
+								await startCall(receiverId);
+							} catch (err) {
+								const msg =
+									err instanceof Error
+										? err.message
+										: 'Failed to start call';
+								toast.error(msg);
+							}
+						}}
 					>
 						<VideoCallSVG />
 					</button>

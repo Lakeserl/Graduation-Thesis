@@ -60,6 +60,7 @@ enum MessageType {
     TEXT
     IMAGE
     VIDEO
+    CALL
     SYSTEM
 }
 
@@ -76,6 +77,9 @@ model Message {
 
     receiverId String
     receiver   User   @relation("ReceivedMessages", fields: [receiverId], references: [userId], onDelete: Cascade)
+
+    callLogId String?  @unique
+    callLog   CallLog? @relation("CallMessage", fields: [callLogId], references: [id])
 
     conversationAsLatest Conversation? @relation("LastMessage")
 
@@ -105,6 +109,8 @@ model CallLog {
     caller   User   @relation(fields: [callerId], references: [userId], onDelete: Cascade)
 
     receiverId String
+
+    message Message? @relation("CallMessage")
 
     @@index([callerId])
     @@index([receiverId])

@@ -10,3 +10,4 @@
 
 export * from './messages';
 export * from './friendship';
+export * from './calling';
