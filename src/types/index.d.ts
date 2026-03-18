@@ -20,4 +20,6 @@ declare global {
 	var callCooldowns: Map<string, number>;
 	/** userId → callLogId (user is in call or ringing) */
 	var usersInCall: Map<string, string>;
+	/** callLogId → timeout handle (auto-miss timers) */
+	var callRingingTimers: Map<string, ReturnType<typeof setTimeout>>;
 }
