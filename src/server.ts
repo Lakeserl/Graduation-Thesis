@@ -3,23 +3,11 @@ import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { authenticateSocket } from './websocket/middleware';
 import {
-	dispatchCallAccepted,
-	dispatchCallAnswer,
-	dispatchCallEnded,
-	dispatchCallIceCandidate,
-	dispatchCallIncoming,
-	dispatchCallOffer,
-	dispatchCallRejected,
-} from './websocket/gateway';
-import {
 	ClientPayload,
-	GatewayEvent,
 	GatewayOpcode,
 	HeartbeatAckPayload,
 	HelloPayload,
 } from './websocket/protocol';
-import { callService } from './services/call.service';
-import Constants from './lib/constants/Contants';
 
 const dev = process.env.NODE_ENV !== 'production';
 
@@ -33,66 +21,9 @@ const port = 3000;
 /** How often clients should send a heartbeat (ms). */
 const HEARTBEAT_INTERVAL = 41_250;
 
-// ── Server-side call session & cooldown caches ──────────────────────────────
-// Maps callLogId → { callerId, receiverId, callerInfo } — only active calls
-export const activeCallSessions = new Map<
-	string,
-	{
-		callerId: string;
-		receiverId: string;
-		callerInfo: {
-			userId: string;
-			firstName: string;
-			lastName: string;
-			avatar: string | null;
-		};
-	}
->();
-
-// Maps `${callerId}:${receiverId}` → expiry timestamp
-export const callCooldowns = new Map<string, number>();
-
-// Maps userId → callLogId — tracks users currently in a call / ringing
-export const usersInCall = new Map<string, string>();
-
-// Maps callLogId → timeout handle — auto-miss timers
-export const callRingingTimers = new Map<
-	string,
-	ReturnType<typeof setTimeout>
->();
-
 // when using middleware `hostname` and `port` must be provided below
 const app = next({ dev, hostname, port });
 const handler = app.getRequestHandler();
-
-// ── Helper: clean up a call session and all associated state ────────────────
-async function cleanupCallSession(
-	callLogId: string,
-	status: 'MISSED' | 'CANCELLED' | 'DECLINED' | 'COMPLETED'
-) {
-	const session = activeCallSessions.get(callLogId);
-	if (!session) return null;
-
-	// Clear ringing timer if still active
-	const timer = callRingingTimers.get(callLogId);
-	if (timer) {
-		clearTimeout(timer);
-		callRingingTimers.delete(callLogId);
-	}
-
-	activeCallSessions.delete(callLogId);
-	usersInCall.delete(session.callerId);
-	usersInCall.delete(session.receiverId);
-
-	// Persist status to DB
-	if (status === 'COMPLETED') {
-		await callService.endCall(callLogId, status as never);
-	} else {
-		await callService.updateCallStatus(callLogId, status as never);
-	}
-
-	return session;
-}
 
 app.prepare().then(() => {
 	const httpServer = createServer(handler);
@@ -107,11 +38,6 @@ app.prepare().then(() => {
 	// Make io accessible to API routes via global.io
 	global.io = io;
 
-	// Make call caches accessible to API routes
-	global.activeCallSessions = activeCallSessions;
-	global.callCooldowns = callCooldowns;
-	global.usersInCall = usersInCall;
-
 	// Verify Clerk JWT on every incoming connection.
 	// Sets socket.data.userId on success; rejects with an error otherwise.
 	io.use(authenticateSocket);
@@ -121,9 +47,13 @@ app.prepare().then(() => {
 		console.log(`[Gateway] User ${userId} connected (socket ${socket.id})`);
 
 		// ── Personal room ────────────────────────────────────────────────────
+		// Each user joins a room named after their userId so API routes can
+		// reach them with  io.to(userId).emit(...)  without a lookup map.
 		socket.join(userId);
 
 		// ── HELLO ────────────────────────────────────────────────────────────
+		// Mirroring Discord: server sends HELLO immediately after connection
+		// so the client knows the expected heartbeat cadence.
 		const helloPayload: HelloPayload = {
 			op: GatewayOpcode.HELLO,
 			t: null,
@@ -131,22 +61,9 @@ app.prepare().then(() => {
 		};
 		socket.emit('gateway', helloPayload);
 
-		// ── Re-send CALL_INCOMING if this user has an active ringing call ────
-		const existingCallLogId = usersInCall.get(userId);
-		if (existingCallLogId) {
-			const session = activeCallSessions.get(existingCallLogId);
-			if (session && session.receiverId === userId) {
-				// Re-dispatch CALL_INCOMING so new tabs/reconnects see the ring
-				dispatchCallIncoming(userId, {
-					callLogId: existingCallLogId,
-					caller: session.callerInfo,
-				});
-			}
-		}
-
 		// ── Client → Server events ───────────────────────────────────────────
 
-		socket.on('gateway', async (payload: ClientPayload) => {
+		socket.on('gateway', (payload: ClientPayload) => {
 			if (payload.op === GatewayOpcode.HEARTBEAT) {
 				const ackPayload: HeartbeatAckPayload = {
 					op: GatewayOpcode.HEARTBEAT_ACK,
@@ -154,149 +71,6 @@ app.prepare().then(() => {
 					d: null,
 				};
 				socket.emit('gateway', ackPayload);
-				return;
-			}
-
-			if (payload.op !== GatewayOpcode.DISPATCH) return;
-
-			// ── WebRTC signaling relay ──────────────────────────────────
-			if (
-				payload.t === GatewayEvent.CALL_OFFER ||
-				payload.t === GatewayEvent.CALL_ANSWER ||
-				payload.t === GatewayEvent.CALL_ICE_CANDIDATE
-			) {
-				const session = payload.d?.callLogId
-					? activeCallSessions.get(payload.d.callLogId)
-					: null;
-				if (!session) return;
-
-				const isParticipant =
-					session.callerId === userId || session.receiverId === userId;
-				if (!isParticipant) return;
-
-				const targetUserId =
-					session.callerId === userId
-						? session.receiverId
-						: session.callerId;
-
-				if (payload.t === GatewayEvent.CALL_OFFER) {
-					dispatchCallOffer(targetUserId, payload.d);
-				} else if (payload.t === GatewayEvent.CALL_ANSWER) {
-					dispatchCallAnswer(targetUserId, payload.d);
-				} else if (payload.t === GatewayEvent.CALL_ICE_CANDIDATE) {
-					dispatchCallIceCandidate(targetUserId, payload.d);
-				}
-				return;
-			}
-
-			// ── CALL_ACCEPT ─────────────────────────────────────────────
-			if (payload.t === GatewayEvent.CALL_ACCEPT) {
-				const { callLogId } = payload.d;
-				const session = activeCallSessions.get(callLogId);
-				if (!session || session.receiverId !== userId) return;
-
-				// Clear the ringing timer
-				const timer = callRingingTimers.get(callLogId);
-				if (timer) {
-					clearTimeout(timer);
-					callRingingTimers.delete(callLogId);
-				}
-
-				await callService.updateCallStatus(callLogId, 'ANSWERED' as never);
-
-				dispatchCallAccepted(session.callerId, {
-					callLogId,
-					userId,
-				});
-				return;
-			}
-
-			// ── CALL_REJECT (decline / cancel) ─────────────────────────
-			if (payload.t === GatewayEvent.CALL_REJECT) {
-				const { callLogId } = payload.d;
-				const session = activeCallSessions.get(callLogId);
-				if (!session) return;
-
-				const isReceiver = session.receiverId === userId;
-				const isCaller = session.callerId === userId;
-				if (!isReceiver && !isCaller) return;
-
-				const reason = isCaller ? 'cancelled' : 'declined';
-				const status = isCaller ? 'CANCELLED' : 'DECLINED';
-				const targetUserId = isCaller
-					? session.receiverId
-					: session.callerId;
-
-				await cleanupCallSession(callLogId, status as never);
-
-				dispatchCallRejected(targetUserId, {
-					callLogId,
-					userId,
-					reason,
-				});
-				return;
-			}
-
-			// ── CALL_END (hang up active call) ─────────────────────────
-			if (payload.t === GatewayEvent.CALL_END) {
-				const { callLogId } = payload.d;
-				const session = activeCallSessions.get(callLogId);
-				if (!session) return;
-
-				const isParticipant =
-					session.callerId === userId || session.receiverId === userId;
-				if (!isParticipant) return;
-
-				const targetUserId =
-					session.callerId === userId
-						? session.receiverId
-						: session.callerId;
-
-				const callLog = await callService.endCall(
-					callLogId,
-					'COMPLETED' as never
-				);
-
-				// Clean up without double-persisting
-				const timer = callRingingTimers.get(callLogId);
-				if (timer) {
-					clearTimeout(timer);
-					callRingingTimers.delete(callLogId);
-				}
-				activeCallSessions.delete(callLogId);
-				usersInCall.delete(session.callerId);
-				usersInCall.delete(session.receiverId);
-
-				dispatchCallEnded(targetUserId, {
-					callLogId,
-					userId,
-					duration: callLog.duration,
-				});
-				return;
-			}
-
-			// ── CALL_COOLDOWN (reject + set cooldown) ───────────────────
-			if (payload.t === GatewayEvent.CALL_COOLDOWN) {
-				const { callLogId } = payload.d;
-				const session = activeCallSessions.get(callLogId);
-				if (!session || session.receiverId !== userId) return;
-
-				await cleanupCallSession(callLogId, 'DECLINED' as never);
-
-				// Set cooldown
-				const cooldownKey = `${session.callerId}:${userId}`;
-				const cooldownMs = Constants.CALL_COOLDOWN_MS;
-				callCooldowns.set(cooldownKey, Date.now() + cooldownMs);
-				setTimeout(() => {
-					callCooldowns.delete(cooldownKey);
-				}, cooldownMs);
-
-				dispatchCallRejected(session.callerId, {
-					callLogId,
-					userId,
-					reason: 'cooldown',
-				});
-				return;
 			}
 		});
 

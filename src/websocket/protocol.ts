@@ -58,32 +58,6 @@ export const GatewayEvent = {
 	FRIEND_BLOCK: 'FRIEND_BLOCK',
 	/** A user unblocked the current user. */
 	FRIEND_UNBLOCK: 'FRIEND_UNBLOCK',
-
-	// ── Video Calling (WebRTC signaling) ──
-	/** Incoming call ring — the caller wants to start a video call. */
-	CALL_INCOMING: 'CALL_INCOMING',
-	/** The receiver accepted the call. */
-	CALL_ACCEPTED: 'CALL_ACCEPTED',
-	/** The other party declined / cancelled the call. */
-	CALL_REJECTED: 'CALL_REJECTED',
-	/** The call has ended (either party hung up). */
-	CALL_ENDED: 'CALL_ENDED',
-	/** WebRTC SDP offer. */
-	CALL_OFFER: 'CALL_OFFER',
-	/** WebRTC SDP answer. */
-	CALL_ANSWER: 'CALL_ANSWER',
-	/** WebRTC ICE candidate. */
-	CALL_ICE_CANDIDATE: 'CALL_ICE_CANDIDATE',
-
-	// ── Call actions (Client → Server via socket) ──
-	/** Receiver accepts an incoming call. */
-	CALL_ACCEPT: 'CALL_ACCEPT',
-	/** Either party cancels/declines the ringing call. */
-	CALL_REJECT: 'CALL_REJECT',
-	/** Either party ends an active call. */
-	CALL_END: 'CALL_END',
-	/** Receiver rejects and sets a cooldown on the caller. */
-	CALL_COOLDOWN: 'CALL_COOLDOWN',
 } as const;
 
 export type GatewayEvent = (typeof GatewayEvent)[keyof typeof GatewayEvent];
@@ -161,71 +135,6 @@ export interface FriendUnblockData {
 	userId: string;
 }
 
-// ── Video Calling ─────────────────────────────────────────────────────────
-
-export interface CallIncomingData {
-	callLogId: string;
-	caller: {
-		userId: string;
-		firstName: string;
-		lastName: string;
-		avatar: string | null;
-	};
-}
-
-export interface CallAcceptedData {
-	callLogId: string;
-	userId: string;
-}
-
-export interface CallRejectedData {
-	callLogId: string;
-	userId: string;
-	reason: 'declined' | 'busy' | 'cooldown' | 'cancelled';
-}
-
-export interface CallEndedData {
-	callLogId: string;
-	userId: string;
-	duration: number | null;
-}
-
-export interface CallOfferData {
-	callLogId: string;
-	sdp: RTCSessionDescriptionInit;
-	fromUserId: string;
-}
-
-export interface CallAnswerData {
-	callLogId: string;
-	sdp: RTCSessionDescriptionInit;
-	fromUserId: string;
-}
-
-export interface CallIceCandidateData {
-	callLogId: string;
-	candidate: RTCIceCandidateInit;
-	fromUserId: string;
-}
-
-// ── Call action data (client → server) ────────────────────────────────────
-
-export interface CallAcceptAction {
-	callLogId: string;
-}
-
-export interface CallRejectAction {
-	callLogId: string;
-}
-
-export interface CallEndAction {
-	callLogId: string;
-}
-
-export interface CallCooldownAction {
-	callLogId: string;
-}
-
 // ---------------------------------------------------------------------------
 // Strongly-typed payload union
 // ---------------------------------------------------------------------------
@@ -292,41 +201,6 @@ export type DispatchPayload =
 			op: typeof GatewayOpcode.DISPATCH;
 			t: typeof GatewayEvent.FRIEND_UNBLOCK;
 			d: FriendUnblockData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_INCOMING;
-			d: CallIncomingData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_ACCEPTED;
-			d: CallAcceptedData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_REJECTED;
-			d: CallRejectedData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_ENDED;
-			d: CallEndedData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_OFFER;
-			d: CallOfferData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_ANSWER;
-			d: CallAnswerData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_ICE_CANDIDATE;
-			d: CallIceCandidateData;
 	  };
 
 /** All possible payloads that flow over the gateway (server ↔ client). */
@@ -343,40 +217,4 @@ export type ServerPayload =
 	| DispatchPayload;
 
 /** All possible payloads that clients send to the server. */
-export type ClientPayload =
-	| HeartbeatPayload
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_OFFER;
-			d: CallOfferData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_ANSWER;
-			d: CallAnswerData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_ICE_CANDIDATE;
-			d: CallIceCandidateData;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_ACCEPT;
-			d: CallAcceptAction;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_REJECT;
-			d: CallRejectAction;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_END;
-			d: CallEndAction;
-	  }
-	| {
-			op: typeof GatewayOpcode.DISPATCH;
-			t: typeof GatewayEvent.CALL_COOLDOWN;
-			d: CallCooldownAction;
-	  };
+export type ClientPayload = HeartbeatPayload;

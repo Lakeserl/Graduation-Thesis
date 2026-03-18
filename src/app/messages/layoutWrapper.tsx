@@ -3,7 +3,6 @@
 import { MessageConversations } from '@/components/ui/features/MessageConversations';
 import { MessagesHeader } from '@/components/ui/features/MessagesHeader';
 import { LoadingAnimation } from '@/components/ui/feedback/LoadingAnimation';
-import { CallProvider } from '@/context/CallContext';
 import { useUser } from '@clerk/nextjs';
 import { useParams } from 'next/navigation';
 
@@ -25,27 +24,25 @@ export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 	}
 
 	return (
-		<CallProvider>
-			<div className="flex flex-col overflow-hidden">
-				<MessagesHeader />
+		<div className="flex flex-col overflow-hidden">
+			<MessagesHeader />
 
-				{/* Main Content */}
-				<div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-4 sm:py-8 flex flex-col min-h-0">
-					<div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 flex-1 min-h-0 relative">
-						{/* Sidebar */}
-						<MessageConversations selectedUserId={selectedUserId} />
+			{/* Main Content */}
+			<div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-4 sm:py-8 flex flex-col min-h-0">
+				<div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 flex-1 min-h-0 relative">
+					{/* Sidebar */}
+					<MessageConversations selectedUserId={selectedUserId} />
 
-						{/* Chat Area */}
-						<div
-							className={`${
-								!selectedUserId ? 'hidden lg:flex' : 'flex'
-							} lg:col-span-2 min-h-0 flex-col`}
-						>
-							{children}
-						</div>
+					{/* Chat Area */}
+					<div
+						className={`${
+							!selectedUserId ? 'hidden lg:flex' : 'flex'
+						} lg:col-span-2 min-h-0 flex-col`}
+					>
+						{children}
 					</div>
 				</div>
 			</div>
-		</CallProvider>
+		</div>
 	);
 }
