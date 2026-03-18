@@ -196,7 +196,12 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 						disabled={!isFriend || callStatus !== 'idle'}
 						onClick={async () => {
 							try {
-								await startCall(receiverId);
+								await startCall(receiverId, {
+									userId: receiverId,
+									firstName: user.firstName,
+									lastName: user.lastName,
+									avatar: user.avatar,
+								});
 							} catch (err) {
 								const msg =
 									err instanceof Error ? err.message : 'Failed to start call';
