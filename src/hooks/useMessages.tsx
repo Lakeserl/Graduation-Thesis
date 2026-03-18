@@ -153,19 +153,20 @@ export function useMessages(receiverId: string) {
 					throw new Error(data?.message || 'Failed to send message');
 
 				// Add the new message to cache
-				dispatch(
-					addMessage({
-						userId: receiverId,
-						message: {
-							id: data.id,
-							content: content,
-							// eslint-disable-next-line @typescript-eslint/no-explicit-any
-							type: type as any,
-							createdAt: data.createdAt,
-							sentByUser: true,
-						},
-					})
-				);
+				// dispatch(
+				// 	addMessage({
+				// 		userId: receiverId,
+				// 		message: {
+				// 			id: data.id,
+				// 			content: content,
+				// 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				// 			type: type as any,
+				// 			createdAt: data.createdAt,
+				// 			sentByUser: true,
+				// 		},
+				// 	})
+				// );
+				// Note: We rely on the WebSocket event to add the sent message to ensure
 
 				return data;
 			} catch (error) {
@@ -173,7 +174,8 @@ export function useMessages(receiverId: string) {
 				throw error;
 			}
 		},
-		[receiverId, dispatch, addMessage]
+		// [receiverId, dispatch, addMessage]
+		[receiverId]
 	);
 
 	// Add received message from WebSocket
