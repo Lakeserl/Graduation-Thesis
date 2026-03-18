@@ -32,7 +32,9 @@ export function IncomingCallModal({
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
 			<div className="bg-white rounded-2xl shadow-2xl p-6 w-80 flex flex-col items-center gap-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
 				{/* Caller Avatar */}
-				<div className={`transition-transform duration-700 ${pulse ? 'scale-110' : 'scale-100'}`}>
+				<div
+					className={`transition-transform duration-700 ${pulse ? 'scale-110' : 'scale-100'}`}
+				>
 					<AvatarFrame
 						avatarUrl={caller.avatar}
 						frameWidth={20}

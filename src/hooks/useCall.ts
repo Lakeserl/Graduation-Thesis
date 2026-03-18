@@ -121,8 +121,7 @@ export function useCall(currentUserId: string | null): UseCallReturn {
 				video: videoDeviceId ? { deviceId: { exact: videoDeviceId } } : true,
 				audio: audioDeviceId ? { deviceId: { exact: audioDeviceId } } : true,
 			};
-			const stream =
-				await navigator.mediaDevices.getUserMedia(constraints);
+			const stream = await navigator.mediaDevices.getUserMedia(constraints);
 			setLocalStream(stream);
 			localStreamRef.current = stream;
 			return stream;
@@ -300,14 +299,11 @@ export function useCall(currentUserId: string | null): UseCallReturn {
 				kind === 'video'
 					? { video: { deviceId: { exact: deviceId } } }
 					: { audio: { deviceId: { exact: deviceId } } };
-			const newStream =
-				await navigator.mediaDevices.getUserMedia(constraints);
+			const newStream = await navigator.mediaDevices.getUserMedia(constraints);
 			const newTrack = newStream.getTracks()[0];
 
 			// Replace in peer connection
-			const sender = pc
-				.getSenders()
-				.find((s) => s.track?.kind === kind);
+			const sender = pc.getSenders().find((s) => s.track?.kind === kind);
 			if (sender) await sender.replaceTrack(newTrack);
 
 			// Replace in local stream

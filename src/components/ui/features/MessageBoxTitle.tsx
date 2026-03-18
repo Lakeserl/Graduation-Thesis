@@ -199,9 +199,7 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 								await startCall(receiverId);
 							} catch (err) {
 								const msg =
-									err instanceof Error
-										? err.message
-										: 'Failed to start call';
+									err instanceof Error ? err.message : 'Failed to start call';
 								toast.error(msg);
 							}
 						}}

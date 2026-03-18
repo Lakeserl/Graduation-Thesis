@@ -18,8 +18,6 @@ import {
 	HeartbeatAckPayload,
 	HelloPayload,
 } from './websocket/protocol';
-import { callService } from './services/call.service';
-import Constants from './lib/constants/Contants';
 
 const dev = process.env.NODE_ENV !== 'production';
 
@@ -84,7 +82,8 @@ async function cleanupCallSession(
 	usersInCall.delete(session.callerId);
 	usersInCall.delete(session.receiverId);
 
-	// Persist status to DB
+	// Persist status to DB (lazy import — prisma requires .env to be loaded)
+	const { callService } = await import('./services/call.service');
 	if (status === 'COMPLETED') {
 		await callService.endCall(callLogId, status as never);
 	} else {
@@ -175,9 +174,7 @@ app.prepare().then(() => {
 				if (!isParticipant) return;
 
 				const targetUserId =
-					session.callerId === userId
-						? session.receiverId
-						: session.callerId;
+					session.callerId === userId ? session.receiverId : session.callerId;
 
 				if (payload.t === GatewayEvent.CALL_OFFER) {
 					dispatchCallOffer(targetUserId, payload.d);
@@ -202,7 +199,8 @@ app.prepare().then(() => {
 					callRingingTimers.delete(callLogId);
 				}
 
-				await callService.updateCallStatus(callLogId, 'ANSWERED' as never);
+				const { callService: cs } = await import('./services/call.service');
+				await cs.updateCallStatus(callLogId, 'ANSWERED' as never);
 
 				dispatchCallAccepted(session.callerId, {
 					callLogId,
@@ -223,9 +221,7 @@ app.prepare().then(() => {
 
 				const reason = isCaller ? 'cancelled' : 'declined';
 				const status = isCaller ? 'CANCELLED' : 'DECLINED';
-				const targetUserId = isCaller
-					? session.receiverId
-					: session.callerId;
+				const targetUserId = isCaller ? session.receiverId : session.callerId;
 
 				await cleanupCallSession(callLogId, status as never);
 
@@ -248,14 +244,10 @@ app.prepare().then(() => {
 				if (!isParticipant) return;
 
 				const targetUserId =
-					session.callerId === userId
-						? session.receiverId
-						: session.callerId;
+					session.callerId === userId ? session.receiverId : session.callerId;
 
-				const callLog = await callService.endCall(
-					callLogId,
-					'COMPLETED' as never
-				);
+				const { callService: csEnd } = await import('./services/call.service');
+				const callLog = await csEnd.endCall(callLogId, 'COMPLETED' as never);
 
 				// Clean up without double-persisting
 				const timer = callRingingTimers.get(callLogId);
@@ -284,8 +276,9 @@ app.prepare().then(() => {
 				await cleanupCallSession(callLogId, 'DECLINED' as never);
 
 				// Set cooldown
+				const { default: Consts } = await import('./lib/constants/Contants');
 				const cooldownKey = `${session.callerId}:${userId}`;
-				const cooldownMs = Constants.CALL_COOLDOWN_MS;
+				const cooldownMs = Consts.CALL_COOLDOWN_MS;
 				callCooldowns.set(cooldownKey, Date.now() + cooldownMs);
 				setTimeout(() => {
 					callCooldowns.delete(cooldownKey);
