@@ -34,10 +34,10 @@ export function OutgoingCallModal({
 				/>
 
 				<div className="text-center">
-					<p className="font-bold text-gray-900 text-lg">
-						{fullName || 'Calling'}
+					<p className="font-bold text-gray-900 text-lg">{fullName || 'Calling'}</p>
+					<p className="text-gray-500 text-sm mt-0.5">
+						Calling{dots}
 					</p>
-					<p className="text-gray-500 text-sm mt-0.5">Calling{dots}</p>
 				</div>
 
 				<button

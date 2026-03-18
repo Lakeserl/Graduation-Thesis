@@ -115,7 +115,9 @@ export function CallingScreen({
 								frameWidth={24}
 								username={remotePeer.firstName}
 							/>
-							<span className="text-white text-lg font-medium">{fullName}</span>
+							<span className="text-white text-lg font-medium">
+								{fullName}
+							</span>
 							<span className="text-gray-400 text-sm">Connecting...</span>
 						</div>
 					</div>

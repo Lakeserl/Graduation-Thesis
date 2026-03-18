@@ -71,14 +71,11 @@ export function CallDeviceSettings({
 
 	const handleSpeakerChange = (deviceId: string) => {
 		// setSinkId is available on HTMLMediaElement in supporting browsers
-		const remoteVideo =
-			document.querySelector<HTMLVideoElement>('video:not([muted])');
+		const remoteVideo = document.querySelector<HTMLVideoElement>(
+			'video:not([muted])'
+		);
 		if (remoteVideo && 'setSinkId' in remoteVideo) {
-			(
-				remoteVideo as HTMLVideoElement & {
-					setSinkId: (id: string) => Promise<void>;
-				}
-			)
+			(remoteVideo as HTMLVideoElement & { setSinkId: (id: string) => Promise<void> })
 				.setSinkId(deviceId)
 				.catch(console.error);
 		}
@@ -111,7 +108,9 @@ export function CallDeviceSettings({
 			{/* Microphone */}
 			{microphones.length > 0 && (
 				<div className="mb-3">
-					<label className="text-xs text-gray-400 block mb-1">Microphone</label>
+					<label className="text-xs text-gray-400 block mb-1">
+						Microphone
+					</label>
 					<select
 						onChange={(e) => onSwitchMicrophone(e.target.value)}
 						className="w-full bg-gray-700 border border-gray-600 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"

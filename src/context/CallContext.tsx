@@ -70,7 +70,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
 			{/* ── Outgoing call modal (caller waiting) ──────────────────── */}
 			{call.callStatus === 'calling' && call.remotePeer && (
-				<OutgoingCallModal receiver={call.remotePeer} onCancel={handleCancel} />
+				<OutgoingCallModal
+					receiver={call.remotePeer}
+					onCancel={handleCancel}
+				/>
 			)}
 
 			{/* ── Incoming call modal (receiver ringing) ────────────────── */}
