@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useGatewayEvent } from './useGateway';
 import { useSocket } from './useSocket';
 import { initiateCall } from '@/lib/api';
 import {
@@ -13,7 +14,6 @@ import {
 	CallRejectedData,
 	GatewayEvent,
 	GatewayOpcode,
-	ServerPayload,
 } from '@/websocket/protocol';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -42,7 +42,7 @@ export interface UseCallReturn {
 	remoteStream: MediaStream | null;
 
 	// Actions
-	startCall: (receiverId: string, peerInfo?: CallPeer) => Promise<void>;
+	startCall: (receiverId: string) => Promise<void>;
 	acceptIncoming: () => Promise<void>;
 	rejectIncoming: () => void;
 	cooldownIncoming: () => void;
@@ -178,7 +178,7 @@ export function useCall(currentUserId: string | null): UseCallReturn {
 	// ── Actions ─────────────────────────────────────────────────────────
 
 	const startCall = useCallback(
-		async (receiverId: string, peerInfo?: CallPeer) => {
+		async (receiverId: string) => {
 			if (callStatus !== 'idle') return;
 			setCallStatus('calling');
 
@@ -193,14 +193,12 @@ export function useCall(currentUserId: string | null): UseCallReturn {
 				const logId = data.data.callLogId as string;
 				setCallLogId(logId);
 				callLogIdRef.current = logId;
-				setRemotePeer(
-					peerInfo ?? {
-						userId: receiverId,
-						firstName: '',
-						lastName: '',
-						avatar: null,
-					}
-				);
+				setRemotePeer({
+					userId: receiverId,
+					firstName: '',
+					lastName: '',
+					avatar: null,
+				});
 			} catch (err) {
 				console.error('[useCall] startCall error:', err);
 				setCallStatus('idle');
@@ -333,180 +331,145 @@ export function useCall(currentUserId: string | null): UseCallReturn {
 		[replaceTrack]
 	);
 
-	// ── Gateway event handlers (single listener to avoid multiple useSocket) ──
+	// ── Gateway event handlers ──────────────────────────────────────────
 
-	// Refs to keep handler closures up-to-date without re-registering the listener
-	const callStatusRef = useRef(callStatus);
-	callStatusRef.current = callStatus;
+	// CALL_INCOMING — someone is calling us
+	useGatewayEvent(
+		GatewayEvent.CALL_INCOMING,
+		(data: CallIncomingData) => {
+			if (callStatus !== 'idle') return; // Already in a call
+			setCallLogId(data.callLogId);
+			setRemotePeer(data.caller);
+			setCallStatus('ringing');
+		},
+		[callStatus]
+	);
 
-	const getLocalMediaRef = useRef(getLocalMedia);
-	getLocalMediaRef.current = getLocalMedia;
+	// CALL_ACCEPTED — receiver picked up (we are the caller)
+	useGatewayEvent(
+		GatewayEvent.CALL_ACCEPTED,
+		async (data: CallAcceptedData) => {
+			if (callLogIdRef.current !== data.callLogId) return;
+			setCallStatus('connecting');
 
-	const createPeerConnectionRef = useRef(createPeerConnection);
-	createPeerConnectionRef.current = createPeerConnection;
+			try {
+				const stream = await getLocalMedia();
+				const pc = createPeerConnection(data.callLogId);
+				stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
-	const processPendingCandidatesRef2 = useRef(processPendingCandidates);
-	processPendingCandidatesRef2.current = processPendingCandidates;
+				// Create and send offer
+				const offer = await pc.createOffer();
+				await pc.setLocalDescription(offer);
 
-	const cleanupRef = useRef(cleanup);
-	cleanupRef.current = cleanup;
-
-	useEffect(() => {
-		if (!socket) return;
-
-		const listener = async (payload: ServerPayload) => {
-			if (payload.op !== GatewayOpcode.DISPATCH) return;
-
-			switch (payload.t) {
-				// CALL_INCOMING — someone is calling us
-				case GatewayEvent.CALL_INCOMING: {
-					const data = payload.d as CallIncomingData;
-					if (callStatusRef.current !== 'idle') return;
-					setCallLogId(data.callLogId);
-					callLogIdRef.current = data.callLogId;
-					setRemotePeer(data.caller);
-					remotePeerRef.current = data.caller;
-					setCallStatus('ringing');
-					break;
-				}
-
-				// CALL_ACCEPTED — receiver picked up (we are the caller)
-				case GatewayEvent.CALL_ACCEPTED: {
-					const data = payload.d as CallAcceptedData;
-					if (callLogIdRef.current !== data.callLogId) return;
-					setCallStatus('connecting');
-
-					try {
-						const stream = await getLocalMediaRef.current();
-						const pc = createPeerConnectionRef.current(data.callLogId);
-						stream
-							.getTracks()
-							.forEach((track) => pc.addTrack(track, stream));
-
-						const offer = await pc.createOffer();
-						await pc.setLocalDescription(offer);
-
-						socket.emit('gateway', {
-							op: GatewayOpcode.DISPATCH,
-							t: GatewayEvent.CALL_OFFER,
-							d: {
-								callLogId: data.callLogId,
-								sdp: offer,
-								fromUserId: currentUserId!,
-							},
-						});
-					} catch (err) {
-						console.error(
-							'[useCall] CALL_ACCEPTED handler error:',
-							err
-						);
-						cleanupRef.current();
-					}
-					break;
-				}
-
-				// CALL_OFFER — receive WebRTC offer (we are the receiver)
-				case GatewayEvent.CALL_OFFER: {
-					const data = payload.d as CallOfferData;
-					if (callLogIdRef.current !== data.callLogId) return;
-					const pc = pcRef.current;
-					if (!pc) return;
-
-					try {
-						await pc.setRemoteDescription(
-							new RTCSessionDescription(data.sdp)
-						);
-						await processPendingCandidatesRef2.current();
-
-						const answer = await pc.createAnswer();
-						await pc.setLocalDescription(answer);
-
-						socket.emit('gateway', {
-							op: GatewayOpcode.DISPATCH,
-							t: GatewayEvent.CALL_ANSWER,
-							d: {
-								callLogId: data.callLogId,
-								sdp: answer,
-								fromUserId: currentUserId!,
-							},
-						});
-
-						setCallStatus('connected');
-					} catch (err) {
-						console.error(
-							'[useCall] CALL_OFFER handler error:',
-							err
-						);
-					}
-					break;
-				}
-
-				// CALL_ANSWER — receive WebRTC answer (we are the caller)
-				case GatewayEvent.CALL_ANSWER: {
-					const data = payload.d as CallAnswerData;
-					if (callLogIdRef.current !== data.callLogId) return;
-					const pc = pcRef.current;
-					if (!pc) return;
-
-					try {
-						await pc.setRemoteDescription(
-							new RTCSessionDescription(data.sdp)
-						);
-						await processPendingCandidatesRef2.current();
-						setCallStatus('connected');
-					} catch (err) {
-						console.error(
-							'[useCall] CALL_ANSWER handler error:',
-							err
-						);
-					}
-					break;
-				}
-
-				// CALL_ICE_CANDIDATE — receive ICE candidate
-				case GatewayEvent.CALL_ICE_CANDIDATE: {
-					const data = payload.d as CallIceCandidateData;
-					if (callLogIdRef.current !== data.callLogId) return;
-					const pc = pcRef.current;
-
-					if (!pc || !pc.remoteDescription) {
-						pendingCandidatesRef.current.push(data.candidate);
-						return;
-					}
-
-					try {
-						await pc.addIceCandidate(
-							new RTCIceCandidate(data.candidate)
-						);
-					} catch (err) {
-						console.error('[useCall] ICE candidate error:', err);
-					}
-					break;
-				}
-
-				// CALL_REJECTED — the other party declined or cancelled
-				case GatewayEvent.CALL_REJECTED: {
-					const data = payload.d as CallRejectedData;
-					if (callLogIdRef.current !== data.callLogId) return;
-					cleanupRef.current();
-					break;
-				}
-
-				// CALL_ENDED — the other party hung up
-				case GatewayEvent.CALL_ENDED: {
-					const data = payload.d as CallEndedData;
-					if (callLogIdRef.current !== data.callLogId) return;
-					cleanupRef.current();
-					break;
-				}
+				socket?.emit('gateway', {
+					op: GatewayOpcode.DISPATCH,
+					t: GatewayEvent.CALL_OFFER,
+					d: {
+						callLogId: data.callLogId,
+						sdp: offer,
+						fromUserId: currentUserId!,
+					},
+				});
+			} catch (err) {
+				console.error('[useCall] CALL_ACCEPTED handler error:', err);
+				cleanup();
 			}
-		};
+		},
+		[getLocalMedia, createPeerConnection, socket, currentUserId, cleanup]
+	);
 
-		socket.on('gateway', listener);
-		return () => {
-			socket.off('gateway', listener);
-		};
-	}, [socket, currentUserId]);
+	// CALL_OFFER — receive WebRTC offer (we are the receiver)
+	useGatewayEvent(
+		GatewayEvent.CALL_OFFER,
+		async (data: CallOfferData) => {
+			if (callLogIdRef.current !== data.callLogId) return;
+			const pc = pcRef.current;
+			if (!pc) return;
+
+			try {
+				await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+				await processPendingCandidates();
+
+				const answer = await pc.createAnswer();
+				await pc.setLocalDescription(answer);
+
+				socket?.emit('gateway', {
+					op: GatewayOpcode.DISPATCH,
+					t: GatewayEvent.CALL_ANSWER,
+					d: {
+						callLogId: data.callLogId,
+						sdp: answer,
+						fromUserId: currentUserId!,
+					},
+				});
+
+				setCallStatus('connected');
+			} catch (err) {
+				console.error('[useCall] CALL_OFFER handler error:', err);
+			}
+		},
+		[socket, currentUserId, processPendingCandidates]
+	);
+
+	// CALL_ANSWER — receive WebRTC answer (we are the caller)
+	useGatewayEvent(
+		GatewayEvent.CALL_ANSWER,
+		async (data: CallAnswerData) => {
+			if (callLogIdRef.current !== data.callLogId) return;
+			const pc = pcRef.current;
+			if (!pc) return;
+
+			try {
+				await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+				await processPendingCandidates();
+				setCallStatus('connected');
+			} catch (err) {
+				console.error('[useCall] CALL_ANSWER handler error:', err);
+			}
+		},
+		[processPendingCandidates]
+	);
+
+	// CALL_ICE_CANDIDATE — receive ICE candidate
+	useGatewayEvent(
+		GatewayEvent.CALL_ICE_CANDIDATE,
+		async (data: CallIceCandidateData) => {
+			if (callLogIdRef.current !== data.callLogId) return;
+			const pc = pcRef.current;
+
+			if (!pc || !pc.remoteDescription) {
+				pendingCandidatesRef.current.push(data.candidate);
+				return;
+			}
+
+			try {
+				await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+			} catch (err) {
+				console.error('[useCall] ICE candidate error:', err);
+			}
+		},
+		[]
+	);
+
+	// CALL_REJECTED — the other party declined or cancelled
+	useGatewayEvent(
+		GatewayEvent.CALL_REJECTED,
+		(data: CallRejectedData) => {
+			if (callLogIdRef.current !== data.callLogId) return;
+			cleanup();
+		},
+		[cleanup]
+	);
+
+	// CALL_ENDED — the other party hung up
+	useGatewayEvent(
+		GatewayEvent.CALL_ENDED,
+		(data: CallEndedData) => {
+			if (callLogIdRef.current !== data.callLogId) return;
+			cleanup();
+		},
+		[cleanup]
+	);
 
 	// ── Cleanup on unmount ──────────────────────────────────────────────
 	useEffect(() => {
