@@ -110,7 +110,6 @@ app.prepare().then(() => {
 	global.activeCallSessions = activeCallSessions;
 	global.callCooldowns = callCooldowns;
 	global.usersInCall = usersInCall;
-	global.callRingingTimers = callRingingTimers;
 
 	// Verify Clerk JWT on every incoming connection.
 	// Sets socket.data.userId on success; rejects with an error otherwise.

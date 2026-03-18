@@ -83,8 +83,9 @@ export async function POST(
 		});
 
 		// ── Auto-miss timer ────────────────────────────────────────────
+		const { callRingingTimers } = await import('@/server');
 		const timer = setTimeout(async () => {
-			global.callRingingTimers?.delete(callLog.id);
+			callRingingTimers.delete(callLog.id);
 			const session = global.activeCallSessions?.get(callLog.id);
 			if (!session) return; // Already handled
 
@@ -106,7 +107,7 @@ export async function POST(
 				reason: 'cancelled',
 			});
 		}, Constants.CALL_RINGING_TIMEOUT_MS);
-		global.callRingingTimers?.set(callLog.id, timer);
+		callRingingTimers.set(callLog.id, timer);
 
 		// ── Notify receiver via WebSocket ──────────────────────────────
 		dispatchCallIncoming(receiverId, {
