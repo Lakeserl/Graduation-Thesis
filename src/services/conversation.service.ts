@@ -1,5 +1,6 @@
 import { normalizeUserIds } from '@/lib/utilities';
 import { BaseService } from './base.services';
+import { MessageService } from './message.service';
 
 class ConversationService extends BaseService {
 	get _() {
@@ -74,13 +75,7 @@ class ConversationService extends BaseService {
 					},
 				},
 				lastMessage: {
-					select: {
-						id: true,
-						type: true,
-						content: true,
-						createdAt: true,
-						senderId: true,
-					},
+					select: MessageService.messageSelection,
 				},
 			},
 		});

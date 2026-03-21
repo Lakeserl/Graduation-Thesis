@@ -1,12 +1,13 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { MessageType } from '../../../.prisma/generated';
 
-type Message = {
+export type Message = {
 	id: string;
 	content: string | null;
 	type: MessageType;
 	createdAt: Date | string;
 	sentByUser: boolean;
+	metadata: string;
 };
 
 interface MessagesState {

@@ -1,4 +1,4 @@
-import { MessageType } from '../../../.prisma/generated';
+import { CallStatus, MessageType } from '../../../.prisma/generated';
 
 // Maps raw message data to a format suitable for frontend consumption
 export function MessageDataMapper(
@@ -9,17 +9,33 @@ export function MessageDataMapper(
 		type: MessageType;
 		createdAt: Date;
 		senderId: string;
+		callLog?: {
+			startedAt: Date;
+			endedAt: Date | null;
+			status: CallStatus;
+		} | null;
 	} | null
 ) {
 	if (!message) return null;
 
-	return {
+	const obj = {
 		id: message.id,
 		content: message.content,
 		type: message.type,
 		createdAt: message.createdAt,
 		sentByUser: message.senderId === userId,
+		metadata: '',
 	};
+
+	if (message.type === 'CALL' && message.callLog) {
+		obj.metadata = JSON.stringify({
+			startedAt: message.callLog.startedAt,
+			endedAt: message.callLog.endedAt,
+			status: message.callLog?.status,
+		});
+	}
+
+	return obj;
 }
 
 // Maps raw user data to a format suitable for frontend consumption

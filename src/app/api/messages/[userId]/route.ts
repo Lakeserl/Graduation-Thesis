@@ -120,6 +120,7 @@ export async function POST(
 			content,
 			type,
 			createdAt: newMessage.createdAt.toISOString(),
+			metadata: '',
 		});
 
 		// Also emit to the sender's other open clients (same user, different tab).
@@ -131,6 +132,7 @@ export async function POST(
 			content,
 			type,
 			createdAt: newMessage.createdAt.toISOString(),
+			metadata: '',
 		});
 
 		return Response({

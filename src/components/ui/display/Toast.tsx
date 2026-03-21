@@ -73,7 +73,13 @@ const variantStyles: Record<ToastVariant, string> = {
 
 // ─── Individual toast with auto-dismiss + swipe ─────────────────────────────
 
-function ToastCard({ item, onRemove }: { item: ToastItem; onRemove: () => void }) {
+function ToastCard({
+	item,
+	onRemove,
+}: {
+	item: ToastItem;
+	onRemove: () => void;
+}) {
 	const [visible, setVisible] = useState(false);
 	const [exiting, setExiting] = useState(false);
 	const startX = useRef(0);

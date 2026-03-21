@@ -81,6 +81,7 @@ export interface MessageCreateData {
 	content: string;
 	type: string;
 	createdAt: string;
+	metadata: string;
 }
 
 // ── Friendship ────────────────────────────────────────────────────────────

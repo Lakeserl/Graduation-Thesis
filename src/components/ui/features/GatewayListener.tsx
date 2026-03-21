@@ -45,8 +45,15 @@ export function GatewayListener() {
 			switch (payload.t) {
 				// ── New message received ────────────────────────────────────
 				case GatewayEvent.MESSAGE_CREATE: {
-					const { id, senderId, receiverId, content, type, createdAt } =
-						payload.d;
+					const {
+						id,
+						senderId,
+						receiverId,
+						content,
+						type,
+						createdAt,
+						metadata,
+					} = payload.d;
 
 					// Determine perspective: am I the sender or the receiver?
 					const isSentByMe = senderId === user?.id;
@@ -64,6 +71,7 @@ export function GatewayListener() {
 								>[0]['message']['type'],
 								createdAt,
 								sentByUser: isSentByMe,
+								metadata: metadata,
 							},
 						})
 					);

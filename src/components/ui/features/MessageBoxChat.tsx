@@ -169,6 +169,7 @@ export function MessageBoxChat({ receiverId }: MessageBoxChatProps) {
 							type={message.sentByUser ? 'SELF' : 'OPPOSITE'}
 							message={message.content}
 							createdAt={new Date(message.createdAt)}
+							raw={message}
 						/>
 					);
 				})}

@@ -7,6 +7,21 @@ class MessageService extends BaseService {
 		return this.prisma.message;
 	}
 
+	static messageSelection = {
+		id: true,
+		content: true,
+		type: true,
+		senderId: true,
+		createdAt: true,
+		callLog: {
+			select: {
+				startedAt: true,
+				endedAt: true,
+				status: true,
+			},
+		},
+	};
+
 	async createMessage(data: {
 		senderId: string;
 		receiverId: string;
@@ -53,13 +68,7 @@ class MessageService extends BaseService {
 			},
 			take: limit,
 			skip: skip,
-			select: {
-				id: true,
-				content: true,
-				type: true,
-				senderId: true,
-				createdAt: true,
-			},
+			select: MessageService.messageSelection,
 		});
 	}
 
@@ -101,15 +110,10 @@ class MessageService extends BaseService {
 				: whereCondition,
 			orderBy: { createdAt: 'desc' },
 			take: limit,
-			select: {
-				id: true,
-				content: true,
-				type: true,
-				senderId: true,
-				createdAt: true,
-			},
+			select: MessageService.messageSelection,
 		});
 	}
 }
 
 export const messageService = new MessageService();
+export { MessageService };

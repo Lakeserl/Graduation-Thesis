@@ -186,6 +186,7 @@ export function useMessages(receiverId: string) {
 			type: MessageType;
 			createdAt: string | Date;
 			senderId: string;
+			metadata: string;
 		}) => {
 			// Only add if the message is from the other user in this conversation
 			if (message.senderId === receiverId) {
@@ -198,6 +199,7 @@ export function useMessages(receiverId: string) {
 							type: message.type,
 							createdAt: message.createdAt,
 							sentByUser: false,
+							metadata: message.metadata,
 						},
 					})
 				);
