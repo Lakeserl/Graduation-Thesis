@@ -25,26 +25,18 @@ export function useMessages(receiverId: string) {
 
 	const dispatch = useAppDispatch();
 	const messages = useAppSelector((state) => {
-		const all = state.messages.messagesByUser[receiverId] || [];
-		// Deduplicate by id as a final safety net — guards against any race
-		// condition where addMessage's in-reducer dedup is bypassed (e.g. two
-		// dispatches batched before either Immer draft is committed).
-		if (all.length === 0) return all;
-		const seen = new Set<string>();
-		return all.filter((m) => {
-			if (seen.has(m.id)) return false;
-			seen.add(m.id);
-			return true;
-		});
+		const slot = state.messages[receiverId];
+		if (!slot) return [];
+		return slot.ids.map((id) => slot.entities[id]);
 	});
 	const isLoading = useAppSelector(
-		(state) => state.messages.loadingByUser[receiverId] || false
+		(state) => state.messages[receiverId]?.isLoading ?? false
 	);
 	const hasMore = useAppSelector(
-		(state) => state.messages.hasMoreByUser[receiverId] ?? true
+		(state) => state.messages[receiverId]?.hasMore ?? true
 	);
 	const cursor = useAppSelector(
-		(state) => state.messages.cursorByUser[receiverId] || null
+		(state) => state.messages[receiverId]?.cursor ?? null
 	);
 	const isBlocked = useAppSelector(
 		(state) => !!state.friends.blocked[receiverId]

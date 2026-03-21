@@ -10,78 +10,90 @@ export type Message = {
 	metadata: string;
 };
 
-interface MessagesState {
-	// Key: userId, Value: messages array with that user
-	messagesByUser: Record<string, Message[]>;
-	// Track loading state per user
-	loadingByUser: Record<string, boolean>;
-	// Track if there are more messages to load
-	hasMoreByUser: Record<string, boolean>;
-	// Store cursor for pagination
-	cursorByUser: Record<string, string | null>;
+/**
+ * Normalized per-conversation state.
+ * `ids` preserves insertion order (oldest → newest).
+ * `entities` gives O(1) lookup, update, and dedup by key.
+ */
+type ConversationMessages = {
+	ids: string[];
+	entities: Record<string, Message>;
+	isLoading: boolean;
+	hasMore: boolean;
+	cursor: string | null;
+};
+
+/** Defaults applied whenever a new conversation slot is created. */
+const CONVERSATION_DEFAULTS = {
+	ids: [] as string[],
+	entities: {} as Record<string, Message>,
+	isLoading: false,
+	hasMore: true,
+	cursor: null,
+} satisfies ConversationMessages;
+
+type MessagesState = Record<string, ConversationMessages>;
+
+/** Ensures a conversation slot exists for the given userId. */
+function ensure(state: MessagesState, userId: string): ConversationMessages {
+	if (!state[userId])
+		state[userId] = { ...CONVERSATION_DEFAULTS, ids: [], entities: {} };
+	return state[userId];
 }
 
 const messagesSlice = createSlice({
 	name: 'messages',
-	initialState: {
-		messagesByUser: {},
-		loadingByUser: {},
-		hasMoreByUser: {},
-		cursorByUser: {},
-	} as MessagesState,
+	initialState: {} as MessagesState,
 	reducers: {
-		// Set initial messages for a user (replaces existing)
+		// Replace the full message list for a conversation
 		setMessages: (
 			state,
 			action: PayloadAction<{ userId: string; messages: Message[] }>
 		) => {
 			const { userId, messages } = action.payload;
-			state.messagesByUser[userId] = messages;
+			const slot = ensure(state, userId);
+			slot.ids = messages.map((m) => m.id);
+			slot.entities = Object.fromEntries(messages.map((m) => [m.id, m]));
 		},
 
-		// Append more messages (for pagination)
+		// Prepend older messages (pagination — loaded above the current list)
 		appendMessages: (
 			state,
 			action: PayloadAction<{ userId: string; messages: Message[] }>
 		) => {
 			const { userId, messages } = action.payload;
-			if (!state.messagesByUser[userId]) {
-				state.messagesByUser[userId] = [];
+			const slot = ensure(state, userId);
+			const newIds: string[] = [];
+			for (const m of messages) {
+				if (!slot.entities[m.id]) {
+					newIds.push(m.id);
+					slot.entities[m.id] = m;
+				}
 			}
-			// Filter out any pages that are already present in the store
-			// (can happen if a real-time addMessage raced with pagination).
-			const existingIds = new Set(
-				state.messagesByUser[userId].map((m) => m.id)
-			);
-			const newMessages = messages.filter((m) => !existingIds.has(m.id));
-			// Prepend older messages to the beginning
-			state.messagesByUser[userId] = [
-				...newMessages,
-				...state.messagesByUser[userId],
-			];
+			slot.ids = [...newIds, ...slot.ids];
 		},
 
-		// Add a single new message (for real-time updates)
+		// Add or update a single message (real-time / WebSocket)
+		// If the id already exists the message is merged in-place,
+		// preserving its position in the list.
 		addMessage: (
 			state,
 			action: PayloadAction<{ userId: string; message: Message }>
 		) => {
 			const { userId, message } = action.payload;
-			if (!state.messagesByUser[userId]) {
-				state.messagesByUser[userId] = [];
+			const slot = ensure(state, userId);
+			if (slot.entities[message.id]) {
+				slot.entities[message.id] = {
+					...slot.entities[message.id],
+					...message,
+				};
+			} else {
+				slot.ids.push(message.id);
+				slot.entities[message.id] = message;
 			}
-			// Guard against duplicates — can happen when the sender's own
-			// other-tab WS event arrives after the HTTP response already
-			// optimistically added the message.
-			const alreadyExists = state.messagesByUser[userId].some(
-				(m) => m.id === message.id
-			);
-			if (alreadyExists) return;
-			// Add new message to the end
-			state.messagesByUser[userId].push(message);
 		},
 
-		// Update a specific message (e.g., delivery status)
+		// Patch specific fields on an existing message
 		updateMessage: (
 			state,
 			action: PayloadAction<{
@@ -91,72 +103,53 @@ const messagesSlice = createSlice({
 			}>
 		) => {
 			const { userId, messageId, updates } = action.payload;
-			const messages = state.messagesByUser[userId];
-			if (messages) {
-				const index = messages.findIndex((m) => m.id === messageId);
-				if (index !== -1) {
-					messages[index] = { ...messages[index], ...updates };
-				}
+			const slot = state[userId];
+			if (slot?.entities[messageId]) {
+				slot.entities[messageId] = { ...slot.entities[messageId], ...updates };
 			}
 		},
 
-		// Delete a message
+		// Remove a message
 		deleteMessage: (
 			state,
 			action: PayloadAction<{ userId: string; messageId: string }>
 		) => {
 			const { userId, messageId } = action.payload;
-			const messages = state.messagesByUser[userId];
-			if (messages) {
-				state.messagesByUser[userId] = messages.filter(
-					(m) => m.id !== messageId
-				);
-			}
+			const slot = state[userId];
+			if (!slot) return;
+			slot.ids = slot.ids.filter((id) => id !== messageId);
+			delete slot.entities[messageId];
 		},
 
-		// Set loading state for a user
 		setLoading: (
 			state,
 			action: PayloadAction<{ userId: string; isLoading: boolean }>
 		) => {
-			const { userId, isLoading } = action.payload;
-			state.loadingByUser[userId] = isLoading;
+			const slot = ensure(state, action.payload.userId);
+			slot.isLoading = action.payload.isLoading;
 		},
 
-		// Set hasMore flag for pagination
 		setHasMore: (
 			state,
 			action: PayloadAction<{ userId: string; hasMore: boolean }>
 		) => {
-			const { userId, hasMore } = action.payload;
-			state.hasMoreByUser[userId] = hasMore;
+			const slot = ensure(state, action.payload.userId);
+			slot.hasMore = action.payload.hasMore;
 		},
 
-		// Set cursor for pagination
 		setCursor: (
 			state,
 			action: PayloadAction<{ userId: string; cursor: string | null }>
 		) => {
-			const { userId, cursor } = action.payload;
-			state.cursorByUser[userId] = cursor;
+			const slot = ensure(state, action.payload.userId);
+			slot.cursor = action.payload.cursor;
 		},
 
-		// Clear messages for a specific user
 		clearMessages: (state, action: PayloadAction<string>) => {
-			const userId = action.payload;
-			delete state.messagesByUser[userId];
-			delete state.loadingByUser[userId];
-			delete state.hasMoreByUser[userId];
-			delete state.cursorByUser[userId];
+			delete state[action.payload];
 		},
 
-		// Dispose/Clear all messages (e.g., on logout)
-		MessagesDispose: (state) => {
-			state.messagesByUser = {};
-			state.loadingByUser = {};
-			state.hasMoreByUser = {};
-			state.cursorByUser = {};
-		},
+		MessagesDispose: () => ({}),
 	},
 });
 
