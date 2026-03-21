@@ -87,6 +87,7 @@ export function GatewayListener() {
 								>[0]['message']['type'],
 								createdAt,
 								sentByUser: isSentByMe,
+								metadata: metadata,
 							},
 							updatedAt: createdAt,
 						})

@@ -2,6 +2,7 @@
 
 import { useSmartSearch } from '@/hooks/useSmartSearch';
 import { findConversations } from '@/lib/api';
+import { CallMetadata, messageMetadataResolvable } from '@/lib/utilities';
 import { Conversation } from '@/redux/conversations/ConversationsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import { usersActions } from '@/redux/users/UsersSlice';
@@ -193,6 +194,22 @@ export function MessageConversations({
 										case 'VIDEO':
 											inlineMessageContent = '📹 Video message';
 											break;
+										case 'CALL': {
+											const callMeta = messageMetadataResolvable<CallMetadata>(
+												conversation.lastMessage
+											);
+											const statusLabels: Record<string, string> = {
+												MISSED: 'Missed',
+												CANCELLED: 'Cancelled',
+												DECLINED: 'Declined',
+												ANSWERED: 'Active',
+												COMPLETED: 'Completed',
+												FAILED: 'Failed',
+											};
+											const status = callMeta?.status ?? 'MISSED';
+											inlineMessageContent = `📹 Video Call · ${statusLabels[status] ?? status}`;
+											break;
+										}
 										default:
 											inlineMessageContent = '';
 									}

@@ -9,6 +9,7 @@ export type Conversation = {
 		type: MessageType;
 		createdAt: string;
 		sentByUser: boolean;
+		metadata: string;
 	} | null;
 	updatedAt: string;
 };

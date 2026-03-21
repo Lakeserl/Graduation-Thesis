@@ -1,18 +1,15 @@
-import { Message } from '@/redux/messages/MessagesSlice';
 import { useState } from 'react';
 
 interface MessageBoxChatContentProps {
 	type: 'SELF' | 'OPPOSITE' | 'SYSTEM';
 	message: string | null;
 	createdAt?: Date;
-	raw?: Message;
 }
 
 export function MessageBoxChatContent({
 	type,
 	message,
 	createdAt,
-	raw,
 }: MessageBoxChatContentProps) {
 	const [expanded, setExpanded] = useState(false);
 	const [hovered, setHovered] = useState(false);

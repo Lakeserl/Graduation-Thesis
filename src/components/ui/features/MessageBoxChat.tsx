@@ -3,6 +3,7 @@
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useMessages } from '@/hooks/useMessages';
 import { useEffect, useRef, useState } from 'react';
+import { MessageBoxChatCall } from './MessageBoxComponents/MessageBoxChatCall';
 import { MessageBoxChatContent } from './MessageBoxComponents/MessageBoxChatContent';
 import { MessageBoxRestrictionBanner } from './MessageBoxRestrictionBanner';
 
@@ -163,13 +164,20 @@ export function MessageBoxChat({ receiverId }: MessageBoxChatProps) {
 
 				{/* Messages */}
 				{messages.map((message) => {
+					const id = message.id;
+					const sentByUser = message.sentByUser ? 'SELF' : 'OPPOSITE';
+
+					if (message.type === 'CALL')
+						return (
+							<MessageBoxChatCall key={id} type={sentByUser} raw={message} />
+						);
+
 					return (
 						<MessageBoxChatContent
-							key={message.id}
-							type={message.sentByUser ? 'SELF' : 'OPPOSITE'}
+							key={id}
+							type={sentByUser}
 							message={message.content}
 							createdAt={new Date(message.createdAt)}
-							raw={message}
 						/>
 					);
 				})}
