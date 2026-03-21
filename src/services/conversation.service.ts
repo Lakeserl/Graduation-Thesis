@@ -137,13 +137,7 @@ class ConversationService extends BaseService {
 					},
 				},
 				lastMessage: {
-					select: {
-						id: true,
-						type: true,
-						content: true,
-						createdAt: true,
-						senderId: true,
-					},
+					select: MessageService.messageSelection,
 				},
 			},
 		});
