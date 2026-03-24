@@ -96,30 +96,22 @@ class InferenceConfig:
     background_class_id  : int   = 489  # class id của background
 
     # Voting / debounce
-    vote_window     : int   = 5         # số predictions giữ trong queue
-    vote_threshold  : int   = 3         # cần ≥ N/vote_window giống nhau để emit
-    cooldown_s      : float = 2.0       # không emit cùng 1 từ trong N giây
+    vote_window     : int   = 5        
+    vote_threshold  : int   = 3         
+    cooldown_s      : float = 2.0       
 
     # MediaPipe
-    landmark_dim    : int   = 201       # 33*3 pose + 21*3 left + 21*3 right
+    landmark_dim    : int   = 201       
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# MediaPipe Landmark Extractor
-# ══════════════════════════════════════════════════════════════════════════════
 
 class LandmarkExtractor:
     """
     Extract 201-dim landmark vector từ 1 frame ảnh.
     Giống hệt cách data_processor_v2.py extract.
     """
-    POSE_DIM     = 33 * 3   # 99
-    HAND_DIM     = 21 * 3   # 63
-    TOTAL_DIM    = POSE_DIM + HAND_DIM * 2  # 225... nhưng chúng ta dùng 201
-
-    # Note: data_processor_v2 dùng 201 = pose(33*3=99) + left(21*3=63) + right(21*3=63) = 225
-    # Kiểm tra lại — nếu 201 thì có thể chỉ dùng một phần pose
-    # Xem statistics.json hoặc check shape của .npy file để confirm
+    POSE_DIM     = 33 * 3   
+    HAND_DIM     = 21 * 3   
+    TOTAL_DIM    = POSE_DIM + HAND_DIM * 2  
 
     def __init__(self):
         self._init_mediapipe()
@@ -130,10 +122,10 @@ class LandmarkExtractor:
             self.mp_holistic  = mp.solutions.holistic
             self.holistic = self.mp_holistic.Holistic(
                 static_image_mode        = False,
-                model_complexity         = 2,       # tăng từ 1 → 2
+                model_complexity         = 2,       
                 smooth_landmarks         = True,
-                min_detection_confidence = 0.3,     # giảm từ 0.5 → 0.3
-                min_tracking_confidence  = 0.3,     # giảm từ 0.5 → 0.3
+                min_detection_confidence = 0.3,     
+                min_tracking_confidence  = 0.3,     
             )
             self.available = True
             logger.info("✅ MediaPipe Holistic initialized")
