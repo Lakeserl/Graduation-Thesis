@@ -1,26 +1,22 @@
 'use client';
 
+import {
+	disconnectSocket,
+	initSocket,
+	sendGateway,
+} from '@/lib/utilities/socketClient';
+import { GatewayOpcode, ServerPayload } from '@/websocket/protocol';
 import { useAuth } from '@clerk/nextjs';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Socket } from 'socket.io-client';
-import { disconnectSocket, initSocket } from '../lib/utilities/socketClient';
-import { GatewayOpcode, ServerPayload } from '../websocket/protocol';
 
-/**
- * React hook that manages an authenticated Socket.IO connection and handles
- * the low-level gateway protocol (HELLO → heartbeat loop → HEARTBEAT_ACK).
- *
- * Returns the connected Socket so callers can subscribe to 'gateway' events:
- *
- *   const socket = useSocket();
- *   useEffect(() => {
- *     if (!socket) return;
- *     const handler = (payload: ServerPayload) => { ... };
- *     socket.on('gateway', handler);
- *     return () => { socket.off('gateway', handler); };
- *   }, [socket]);
- */
-export function useSocket(): Socket | null {
+interface SocketContextValue {
+	socket: Socket | null;
+}
+
+const SocketContext = createContext<SocketContextValue | null>(null);
+
+export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const { getToken, isSignedIn } = useAuth();
 	const [socket, setSocket] = useState<Socket | null>(null);
 	const activeRef = useRef(true);
@@ -39,7 +35,6 @@ export function useSocket(): Socket | null {
 
 		const connect = async () => {
 			try {
-				// Clerk short-lived JWT — valid for 60 s by default
 				const token = await getToken();
 				if (!token || !activeRef.current) return;
 
@@ -48,33 +43,26 @@ export function useSocket(): Socket | null {
 				s.on('connect', () => {
 					if (activeRef.current) {
 						setSocket(s);
-						console.log('[useSocket] connected to gateway');
+						console.log('[SocketContext] connected to gateway');
 					}
 				});
 
-				// ── Protocol handler ─────────────────────────────────────────
 				s.on('gateway', (payload: ServerPayload) => {
-					// HELLO → start heartbeat loop
 					if (payload.op === GatewayOpcode.HELLO) {
 						const { heartbeatInterval } = payload.d;
-
-						// Clear any previous timer
 						if (heartbeatRef.current) clearInterval(heartbeatRef.current);
-
 						heartbeatRef.current = setInterval(() => {
-							s.emit('gateway', {
+							sendGateway({
 								op: GatewayOpcode.HEARTBEAT,
 								t: null,
 								d: null,
 							});
 						}, heartbeatInterval);
 					}
-					// HEARTBEAT_ACK is a no-op here; add latency tracking if needed
 				});
-				// ─────────────────────────────────────────────────────────────
 
 				s.on('connect_error', (err) => {
-					console.error('[useSocket] connection error:', err.message);
+					console.error('[SocketContext] connection error:', err.message);
 				});
 
 				s.on('disconnect', () => {
@@ -86,7 +74,7 @@ export function useSocket(): Socket | null {
 
 				s.connect();
 			} catch (err) {
-				console.error('[useSocket] failed to obtain Clerk token:', err);
+				console.error('[SocketContext] failed to obtain Clerk token:', err);
 			}
 		};
 
@@ -116,5 +104,17 @@ export function useSocket(): Socket | null {
 		};
 	}, []);
 
-	return socket;
+	return (
+		<SocketContext.Provider value={{ socket }}>
+			{children}
+		</SocketContext.Provider>
+	);
+}
+
+export function useSocketContext(): SocketContextValue {
+	const ctx = useContext(SocketContext);
+	if (!ctx) {
+		throw new Error('useSocketContext must be used inside SocketProvider');
+	}
+	return ctx;
 }

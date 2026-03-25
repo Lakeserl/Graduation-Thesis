@@ -1,6 +1,6 @@
 'use client';
 
-import { useSocket } from '@/hooks/useSocket';
+import { useSocketContext } from '@/components/context/SocketContext';
 import { conversationsActions } from '@/redux/conversations/ConversationsSlice';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch } from '@/redux/hooks';
@@ -23,7 +23,7 @@ import { useEffect } from 'react';
 export function GatewayListener() {
 	const { user } = useUser();
 	const dispatch = useAppDispatch();
-	const socket = useSocket();
+	const { socket } = useSocketContext();
 
 	const { updateConversation } = conversationsActions;
 	const { addMessage } = messagesActions;

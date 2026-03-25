@@ -1,5 +1,6 @@
 'use client';
 
+import { SocketProvider } from '@/components/context/SocketContext';
 import { useConversations } from '@/hooks/useConversations';
 import { useFriends } from '@/hooks/useFriends';
 import { PROTECTED_ROUTES, ROUTES } from '@/lib/constants';
@@ -66,7 +67,7 @@ export function MessagesHeader() {
 	useFriends(user?.id || '');
 
 	return (
-		<>
+		<SocketProvider>
 			<GatewayListener />
 			<header className="glass z-40 shadow-sm shrink-0">
 				<div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between">
@@ -159,6 +160,6 @@ export function MessagesHeader() {
 					</div>
 				</div>
 			</header>
-		</>
+		</SocketProvider>
 	);
 }

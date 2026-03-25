@@ -1,7 +1,7 @@
 'use client';
 
+import { useSocketContext } from '@/components/context/SocketContext';
 import { useEffect } from 'react';
-import { useSocket } from './useSocket';
 import {
 	DispatchPayload,
 	GatewayEvent,
@@ -29,7 +29,7 @@ export function useGatewayEvent<E extends GatewayEvent>(
 	handler: DispatchHandler<E>,
 	deps: React.DependencyList = []
 ): void {
-	const socket = useSocket();
+	const { socket } = useSocketContext();
 
 	useEffect(() => {
 		if (!socket) return;
@@ -59,7 +59,7 @@ export function useGatewayRaw(
 	handler: (payload: ServerPayload) => void,
 	deps: React.DependencyList = []
 ): void {
-	const socket = useSocket();
+	const { socket } = useSocketContext();
 
 	useEffect(() => {
 		if (!socket) return;

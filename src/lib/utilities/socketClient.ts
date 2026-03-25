@@ -30,7 +30,7 @@ export function initSocket(token: string): Socket {
 
 	socket = io({
 		auth: { token },
-		// Let the caller (useSocket hook) decide when to connect
+		// Let the caller (SocketContext) decide when to connect
 		autoConnect: false,
 	});
 
