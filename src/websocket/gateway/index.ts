@@ -8,5 +8,6 @@
  *   import { dispatchFriendRequestCreate } from '@/websocket/gateway';
  */
 
-export * from './messages';
+export * from './call';
 export * from './friendship';
+export * from './messages';

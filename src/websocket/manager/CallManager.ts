@@ -1,0 +1,87 @@
+import { dispatchCallRejected } from '../gateway';
+
+export interface CallManagerOptions {
+	messageId: string;
+	callId: string;
+	callerId: string;
+	callerSocketId: string;
+	receiverId: string;
+}
+
+class CallManager {
+	/**
+	 * Message Id of the call log message associated with this call session, used for updating the message status (e.g. ringing, accepted, rejected) in real-time via WebSocket. Set after the call log message is created in the database.
+	 */
+	messageId: string;
+	/**
+	 * Call Log Id.
+	 */
+	callId: string;
+	callerId: string;
+	callerSocketId: string; // Socket ID of the caller
+	receiverId: string;
+	receiverSocketId: string | null = null; // Socket ID of the receiver
+
+	// Ref timeout for unanswered calls, will be set when the call is initiated and cleared when the call is accepted or rejected
+	unansweredCallTimeout: NodeJS.Timeout | null = null;
+	constructor(options: CallManagerOptions) {
+		this.messageId = options.messageId;
+		this.callId = options.callId;
+		this.callerId = options.callerId;
+		this.callerSocketId = options.callerSocketId;
+		this.receiverId = options.receiverId;
+
+		this.#initialize();
+	}
+
+	/**
+	 * Returns the socket of the caller
+	 */
+	get callerSocket() {
+		return global.io.sockets.sockets.get(this.callerSocketId) ?? null;
+	}
+
+	/**
+	 * Returns the socket of the receiver, if connected
+	 */
+	get receiverSocket() {
+		if (!this.receiverSocketId) return null;
+
+		return global.io.sockets.sockets.get(this.receiverSocketId) ?? null;
+	}
+
+	#initialize() {
+		// After initialized, make a cooldown like for 2 minutes for ringing
+		this.unansweredCallTimeout = setTimeout(
+			() => {
+				// Broadcast to both parties in case the caller is still
+				// waiting or the receiver just missed the notification
+				const payload = {
+					messageId: this.messageId,
+					callLogId: this.callId,
+					reason: 'missed' as const,
+				};
+				dispatchCallRejected(this.callerId, payload);
+				dispatchCallRejected(this.receiverId, payload);
+
+				// Clean up global state
+				global.activeCallSessions.delete(this.callId);
+				global.usersInCall.delete(this.callerId);
+				global.usersInCall.delete(this.receiverId);
+			},
+			2 * 60 * 1000
+		); // 2 minutes
+	}
+
+	receiverJoin(socketId: string) {
+		this.receiverSocketId = socketId;
+
+		// Clear the unanswered call timeout since the receiver has joined
+		if (this.unansweredCallTimeout) {
+			clearTimeout(this.unansweredCallTimeout);
+			this.unansweredCallTimeout = null;
+		}
+	}
+}
+
+export default CallManager;

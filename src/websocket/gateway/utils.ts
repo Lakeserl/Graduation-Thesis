@@ -6,7 +6,11 @@
  * This keeps the public API clean — callers always use named dispatch helpers.
  */
 
-import { DispatchPayload, GatewayOpcode, ServerPayload } from '../protocol';
+import {
+	DispatchPayload,
+	GatewayOpcode,
+	ServerToClientPayload,
+} from '../protocol';
 
 /**
  * Emit a typed payload to a single user's personal room.
@@ -15,7 +19,10 @@ import { DispatchPayload, GatewayOpcode, ServerPayload } from '../protocol';
  *
  * Silently no-ops if the gateway server has not been initialised yet.
  */
-export function emitToUser(userId: string, payload: ServerPayload): void {
+export function emitToUser(
+	userId: string,
+	payload: ServerToClientPayload
+): void {
 	global.io?.to(userId).emit('gateway', payload);
 }
 
@@ -25,12 +32,29 @@ export function emitToUser(userId: string, payload: ServerPayload): void {
  *
  * Silently no-ops if the gateway server has not been initialised yet.
  */
-export function broadcast(payload: ServerPayload, exceptUserId?: string): void {
+export function broadcast(
+	payload: ServerToClientPayload,
+	exceptUserId?: string
+): void {
 	if (!global.io) return;
 	if (exceptUserId) {
 		global.io.except(exceptUserId).emit('gateway', payload);
 	} else {
 		global.io.emit('gateway', payload);
+	}
+}
+
+/**
+ * Emit a typed payload to a specific socket ID.
+ * Use this for connection-specific messages that shouldn't be broadcast to all of a user's devices.
+ */
+export function emitToSocket(
+	socketId: string,
+	payload: ServerToClientPayload
+): void {
+	const socket = global.io?.sockets.sockets.get(socketId);
+	if (socket) {
+		socket.emit('gateway', payload);
 	}
 }
 
@@ -47,4 +71,11 @@ export function buildDispatch<E extends DispatchPayload['t']>(
 		t: event,
 		d: data,
 	} as Extract<DispatchPayload, { t: E }>;
+}
+
+/**
+ * Check if the current socket id is still connected to the gateway.
+ */
+export function isSocketConnected(socketId: string): boolean {
+	return global.io?.sockets.sockets.has(socketId) ?? false;
 }

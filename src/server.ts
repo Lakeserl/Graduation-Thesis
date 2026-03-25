@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { authenticateSocket } from './websocket/middleware';
 import {
-	ClientPayload,
+	ClientToServerPayload,
 	GatewayOpcode,
 	HeartbeatAckPayload,
 	HelloPayload,
@@ -24,6 +24,11 @@ const HEARTBEAT_INTERVAL = 41_250;
 // when using middleware `hostname` and `port` must be provided below
 const app = next({ dev, hostname, port });
 const handler = app.getRequestHandler();
+
+// Initialize global maps for call management
+global.activeCallSessions = new Map();
+global.callCooldowns = new Map();
+global.usersInCall = new Map();
 
 app.prepare().then(() => {
 	const httpServer = createServer(handler);
@@ -63,32 +68,19 @@ app.prepare().then(() => {
 
 		// ── Client → Server events ───────────────────────────────────────────
 
-		socket.on('gateway', (payload: ClientPayload) => {
-			if (payload.op === GatewayOpcode.HEARTBEAT) {
-				const ackPayload: HeartbeatAckPayload = {
-					op: GatewayOpcode.HEARTBEAT_ACK,
-					t: null,
-					d: null,
-				};
-				socket.emit('gateway', ackPayload);
+		socket.on('gateway', (payload: ClientToServerPayload) => {
+			switch (payload.op) {
+				case GatewayOpcode.HEARTBEAT:
+					const ackPayload: HeartbeatAckPayload = {
+						op: GatewayOpcode.HEARTBEAT_ACK,
+						t: null,
+						d: null,
+					};
+					socket.emit('gateway', ackPayload);
+					break;
+				default:
+					console.warn(`Unknown opcode ${payload.op} from user ${userId}`);
 			}
-		});
-
-		// Join a private conversation room so real-time messages can be
-		// targeted to only the two participants.
-		// Room name is always the two userIds sorted and joined with '-'.
-		socket.on('join-conversation', ({ friendId }: { friendId: string }) => {
-			const roomId = [userId, friendId].sort().join('-');
-			socket.join(roomId);
-			console.log(
-				`[Gateway] User ${userId} joined conversation room: ${roomId}`
-			);
-		});
-
-		socket.on('leave-conversation', ({ friendId }: { friendId: string }) => {
-			const roomId = [userId, friendId].sort().join('-');
-			socket.leave(roomId);
-			console.log(`[Gateway] User ${userId} left conversation room: ${roomId}`);
 		});
 
 		// ── Disconnect ───────────────────────────────────────────────────────

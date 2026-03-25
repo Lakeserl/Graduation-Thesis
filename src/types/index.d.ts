@@ -1,5 +1,12 @@
+import CallManager from '@/websocket/manager/CallManager';
 import { Server as SocketIOServer } from 'socket.io';
 
 declare global {
 	var io: SocketIOServer;
+	/** callLogId → CallManager */
+	var activeCallSessions: Map<string, CallManager>;
+	/** `${callerId}:${receiverId}` → expiry timestamp (Aka cooldown penalty) */
+	var callCooldowns: Map<string, number>;
+	/** userId → callLogId (user is in call or ringing) */
+	var usersInCall: Map<string, string>;
 }

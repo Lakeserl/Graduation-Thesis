@@ -45,6 +45,31 @@ class MessageService extends BaseService {
 		return newMessage;
 	}
 
+	async createCallMessage(data: {
+		senderId: string;
+		receiverId: string;
+		callLogId: string;
+	}) {
+		const newMessage = await this._.create({
+			data: {
+				...data,
+				type: 'CALL',
+			},
+			select: {
+				id: true,
+				createdAt: true,
+			},
+		});
+
+		await conversationService.syncConversation(
+			data.senderId,
+			data.receiverId,
+			newMessage.id
+		);
+
+		return newMessage;
+	}
+
 	async getMessagesBetweenUsers(
 		user1Id: string,
 		user2Id: string,

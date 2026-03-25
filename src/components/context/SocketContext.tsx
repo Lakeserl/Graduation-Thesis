@@ -5,7 +5,7 @@ import {
 	initSocket,
 	sendGateway,
 } from '@/lib/utilities/socketClient';
-import { GatewayOpcode, ServerPayload } from '@/websocket/protocol';
+import { GatewayOpcode, ServerToClientPayload } from '@/websocket/protocol';
 import { useAuth } from '@clerk/nextjs';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Socket } from 'socket.io-client';
@@ -47,7 +47,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 					}
 				});
 
-				s.on('gateway', (payload: ServerPayload) => {
+				s.on('gateway', (payload: ServerToClientPayload) => {
 					if (payload.op === GatewayOpcode.HELLO) {
 						const { heartbeatInterval } = payload.d;
 						if (heartbeatRef.current) clearInterval(heartbeatRef.current);

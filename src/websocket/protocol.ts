@@ -30,6 +30,8 @@ export const GatewayOpcode = {
 	HELLO: 10,
 	/** Server acknowledges a HEARTBEAT from the client. */
 	HEARTBEAT_ACK: 11,
+	/** Client sends a call action to the server. */
+	CALL_ACTION: 31,
 } as const;
 
 export type GatewayOpcode = (typeof GatewayOpcode)[keyof typeof GatewayOpcode];
@@ -58,6 +60,30 @@ export const GatewayEvent = {
 	FRIEND_BLOCK: 'FRIEND_BLOCK',
 	/** A user unblocked the current user. */
 	FRIEND_UNBLOCK: 'FRIEND_UNBLOCK',
+
+	// ── Video Calling (WebRTC signaling) ──
+	/** Incoming call ring — the caller wants to start a video call. */
+	CALL_INCOMING: 'CALL_INCOMING',
+	/** The receiver accepted the call. */
+	CALL_ACCEPTED: 'CALL_ACCEPTED',
+	/** The other party declined / cancelled the call. */
+	CALL_REJECTED: 'CALL_REJECTED',
+	/** The call has ended (either party hung up). */
+	CALL_ENDED: 'CALL_ENDED',
+	/** WebRTC SDP offer. */
+	CALL_OFFER: 'CALL_OFFER',
+	/** WebRTC SDP answer. */
+	CALL_ANSWER: 'CALL_ANSWER',
+	/** WebRTC ICE candidate. */
+	CALL_ICE_CANDIDATE: 'CALL_ICE_CANDIDATE',
+
+	// ── Call actions (Client → Server via socket with op 31) ──
+	/** Receiver accepts an incoming call. */
+	CALL_ACCEPT: 'CALL_ACCEPT',
+	/** Either party cancels/declines the ringing call. */
+	CALL_REJECT: 'CALL_REJECT',
+	/** Either party ends an active call. */
+	CALL_END: 'CALL_END',
 } as const;
 
 export type GatewayEvent = (typeof GatewayEvent)[keyof typeof GatewayEvent];
@@ -136,6 +162,68 @@ export interface FriendUnblockData {
 	userId: string;
 }
 
+// ── Video Calling ─────────────────────────────────────────────────────────
+
+export interface CallIncomingData {
+	callLogId: string;
+	caller: {
+		userId: string;
+		firstName: string;
+		lastName: string;
+		avatar: string | null;
+	};
+}
+
+export interface CallAcceptedData {
+	messageId: string;
+	callLogId: string;
+}
+
+export interface CallRejectedData {
+	messageId: string;
+	callLogId: string;
+	reason: 'declined' | 'missed' | 'cancelled';
+}
+
+export interface CallEndedData {
+	messageId: string;
+	callLogId: string;
+	duration: number | null;
+}
+
+export interface CallOfferData {
+	callLogId: string;
+	sdp: RTCSessionDescriptionInit;
+	fromUserId: string;
+}
+
+export interface CallAnswerData {
+	callLogId: string;
+	sdp: RTCSessionDescriptionInit;
+	fromUserId: string;
+}
+
+export interface CallIceCandidateData {
+	callLogId: string;
+	candidate: RTCIceCandidateInit;
+	fromUserId: string;
+}
+
+// ── Call action data (client → server) ────────────────────────────────────
+
+export interface CallAcceptAction {
+	callLogId: string;
+}
+
+export interface CallRejectAction {
+	callLogId: string;
+	penaltyDuration: number; // In seconds. Optional cooldown for the caller if the receiver rejected the call.
+}
+
+export interface CallEndAction {
+	callLogId: string;
+}
+
 // ---------------------------------------------------------------------------
 // Strongly-typed payload union
 // ---------------------------------------------------------------------------
@@ -202,20 +290,65 @@ export type DispatchPayload =
 			op: typeof GatewayOpcode.DISPATCH;
 			t: typeof GatewayEvent.FRIEND_UNBLOCK;
 			d: FriendUnblockData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.CALL_INCOMING;
+			d: CallIncomingData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.CALL_ACCEPTED;
+			d: CallAcceptedData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.CALL_REJECTED;
+			d: CallRejectedData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.CALL_ENDED;
+			d: CallEndedData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.CALL_OFFER;
+			d: CallOfferData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.CALL_ANSWER;
+			d: CallAnswerData;
+	  }
+	| {
+			op: typeof GatewayOpcode.DISPATCH;
+			t: typeof GatewayEvent.CALL_ICE_CANDIDATE;
+			d: CallIceCandidateData;
 	  };
 
-/** All possible payloads that flow over the gateway (server ↔ client). */
-export type GatewayPayload =
-	| HelloPayload
-	| HeartbeatPayload
-	| HeartbeatAckPayload
-	| DispatchPayload;
+export type CallActionPayload =
+	| {
+			op: typeof GatewayOpcode.CALL_ACTION;
+			t: typeof GatewayEvent.CALL_ACCEPT;
+			d: CallAcceptAction;
+	  }
+	| {
+			op: typeof GatewayOpcode.CALL_ACTION;
+			t: typeof GatewayEvent.CALL_REJECT;
+			d: CallRejectAction;
+	  }
+	| {
+			op: typeof GatewayOpcode.CALL_ACTION;
+			t: typeof GatewayEvent.CALL_END;
+			d: CallEndAction;
+	  };
+
+/** Any payload sent by the server to clients. */
+export type ClientToServerPayload = HeartbeatPayload | CallActionPayload;
 
 /** All possible payloads that the server sends to clients. */
-export type ServerPayload =
+export type ServerToClientPayload =
 	| HelloPayload
 	| HeartbeatAckPayload
 	| DispatchPayload;
-
-/** All possible payloads that clients send to the server. */
-export type ClientPayload = HeartbeatPayload;

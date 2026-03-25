@@ -8,7 +8,7 @@ import { messagesActions } from '@/redux/messages/MessagesSlice';
 import {
 	GatewayEvent,
 	GatewayOpcode,
-	ServerPayload,
+	ServerToClientPayload,
 } from '@/websocket/protocol';
 import { useUser } from '@clerk/nextjs';
 import { useEffect } from 'react';
@@ -39,7 +39,7 @@ export function GatewayListener() {
 
 	useEffect(() => {
 		if (!socket) return;
-		const handleGateway = (payload: ServerPayload) => {
+		const handleGateway = (payload: ServerToClientPayload) => {
 			if (payload.op !== GatewayOpcode.DISPATCH) return;
 
 			switch (payload.t) {

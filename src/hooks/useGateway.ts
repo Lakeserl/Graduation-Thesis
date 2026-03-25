@@ -6,7 +6,7 @@ import {
 	DispatchPayload,
 	GatewayEvent,
 	GatewayOpcode,
-	ServerPayload,
+	ServerToClientPayload,
 } from '../websocket/protocol';
 
 type DispatchHandler<E extends GatewayEvent> = (
@@ -34,7 +34,7 @@ export function useGatewayEvent<E extends GatewayEvent>(
 	useEffect(() => {
 		if (!socket) return;
 
-		const listener = (payload: ServerPayload) => {
+		const listener = (payload: ServerToClientPayload) => {
 			if (payload.op === GatewayOpcode.DISPATCH && payload.t === event) {
 				// The narrowed payload is guaranteed to match the event type E,
 				// but TypeScript can't prove it through the generic constraint here.
@@ -56,7 +56,7 @@ export function useGatewayEvent<E extends GatewayEvent>(
  * Prefer `useGatewayEvent` unless you need access to non-dispatch payloads.
  */
 export function useGatewayRaw(
-	handler: (payload: ServerPayload) => void,
+	handler: (payload: ServerToClientPayload) => void,
 	deps: React.DependencyList = []
 ): void {
 	const { socket } = useSocketContext();
