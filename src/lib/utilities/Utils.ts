@@ -39,3 +39,7 @@ export function normalizeUserIds(
 ): [string, string] {
 	return userId1 < userId2 ? [userId1, userId2] : [userId2, userId1];
 }
+
+export function penaltyDurationKey(callerId: string, receiverId: string) {
+	return `${callerId}:${receiverId}`;
+}

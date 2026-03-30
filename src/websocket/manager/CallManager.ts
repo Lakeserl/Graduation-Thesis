@@ -31,6 +31,13 @@ class CallManager {
 		this.callerSocketId = options.callerSocketId;
 		this.receiverId = options.receiverId;
 
+		// Add global userInCall for both
+		global.usersInCall.set(this.callerId, this.callId);
+		global.usersInCall.set(this.receiverId, this.callId);
+
+		// Join the caller to a personal room for this call session, so we can easily emit events to them
+		this.callerSocket?.join(this.callId);
+
 		this.#initialize();
 	}
 
@@ -64,10 +71,7 @@ class CallManager {
 				dispatchCallRejected(this.callerId, payload);
 				dispatchCallRejected(this.receiverId, payload);
 
-				// Clean up global state
-				global.activeCallSessions.delete(this.callId);
-				global.usersInCall.delete(this.callerId);
-				global.usersInCall.delete(this.receiverId);
+				this.#dispose();
 			},
 			2 * 60 * 1000
 		); // 2 minutes
@@ -81,6 +85,16 @@ class CallManager {
 			clearTimeout(this.unansweredCallTimeout);
 			this.unansweredCallTimeout = null;
 		}
+	}
+
+	#dispose() {
+		// Clean up global state
+		global.activeCallSessions.delete(this.callId);
+		global.usersInCall.delete(this.callerId);
+		global.usersInCall.delete(this.receiverId);
+
+		this.callerSocket?.leave(this.callId);
+		this.receiverSocket?.leave(this.callId);
 	}
 }
 

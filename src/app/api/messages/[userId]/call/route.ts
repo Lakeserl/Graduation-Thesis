@@ -2,6 +2,8 @@ import { HTTPStatusCode } from '@/lib/constants';
 import {
 	InternalServerErrorResponse,
 	NoPermissionResponse,
+	penaltyDurationKey,
+	RequiredResponse,
 	Response,
 	SelfActionNotAllowedResponse,
 	UnauthorizedResponse,
@@ -16,37 +18,51 @@ import { currentUser } from '@clerk/nextjs/server';
 
 interface RouteParams {
 	userId: string;
+}
+
+interface RequestBody {
 	socketId: string;
 }
 
 export async function POST(
-	_request: Request,
+	request: Request,
 	{ params }: { params: Promise<RouteParams> }
 ) {
 	try {
 		const user = await currentUser();
 		if (!user) return UnauthorizedResponse();
 
-		const { userId: receiverId, socketId } = await params;
+		const { userId: receiverId } = await params;
 		if (receiverId === user.id) return SelfActionNotAllowedResponse();
+
+		const { socketId } = (await request.json()) as RequestBody;
+		if (!socketId) return RequiredResponse('socketId');
+
+		// ── Check if current user is connected to the gateway ──────────
+		if (!isSocketConnected(socketId)) {
+			return Response(
+				{ message: 'You are currently unavailable, please reload the page.' },
+				HTTPStatusCode.SERVICE_UNAVAILABLE
+			);
+		}
+
+		// ── Check cooldown (receiver stopped caller) ───────────────────
+		const cooldownKey = penaltyDurationKey(user.id, receiverId);
+		const cooldownExpiry = global.callCooldowns.get(cooldownKey);
+		if (cooldownExpiry && Date.now() < cooldownExpiry) {
+			const remaining = Math.ceil((cooldownExpiry - Date.now()) / (60 * 1000));
+			return Response(
+				{
+					message: `Call blocked for ${remaining} more minutes.`,
+				},
+				HTTPStatusCode.TOO_MANY_REQUESTS
+			);
+		}
 
 		// ── Permission: must be friends ─────────────────────────────────
 		const friendship = await friendshipService.isFriend(user.id, receiverId);
 		if (!friendship) {
 			return NoPermissionResponse();
-		}
-
-		// ── Check cooldown (receiver stopped caller) ───────────────────
-		const cooldownKey = `${user.id}:${receiverId}`;
-		const cooldownExpiry = global.callCooldowns?.get(cooldownKey);
-		if (cooldownExpiry && Date.now() < cooldownExpiry) {
-			const remaining = Math.ceil((cooldownExpiry - Date.now()) / 1000);
-			return Response(
-				{
-					message: `Call blocked for ${remaining} more seconds.`,
-				},
-				HTTPStatusCode.TOO_MANY_REQUESTS
-			);
 		}
 
 		// ── Check if receiver is already in a call ─────────────────────
@@ -64,14 +80,6 @@ export async function POST(
 			return Response(
 				{ message: 'You are already in a call.' },
 				HTTPStatusCode.CONFLICT
-			);
-		}
-
-		// ── Check if receiver is connected to the gateway ───────────────
-		if (!isSocketConnected(socketId)) {
-			return Response(
-				{ message: 'You are currently unavailable, please reload the page.' },
-				HTTPStatusCode.SERVICE_UNAVAILABLE
 			);
 		}
 
@@ -101,14 +109,14 @@ export async function POST(
 			receiverId,
 		});
 		global.activeCallSessions.set(callLog.id, callManager);
-		global.usersInCall.set(user.id, callLog.id);
-		global.usersInCall.set(receiverId, callLog.id);
 
 		// ── Notify receiver via WebSocket ──────────────────────────────
 		dispatchCallIncoming(receiverId, {
 			callLogId: callLog.id,
 			caller: callerData,
 		});
+
+		// todo: dispatch message update to show ringing state in message with metadata
 
 		return Response({
 			callLogId: callLog.id,

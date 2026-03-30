@@ -1,6 +1,7 @@
 import next from 'next';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
+import { CallActionSocket } from './websocket/handler/CallAction';
 import { authenticateSocket } from './websocket/middleware';
 import {
 	ClientToServerPayload,
@@ -51,6 +52,9 @@ app.prepare().then(() => {
 		const userId = socket.data.userId as string;
 		console.log(`[Gateway] User ${userId} connected (socket ${socket.id})`);
 
+		// Handler
+		const callActionSocket = new CallActionSocket(io, socket);
+
 		// ── Personal room ────────────────────────────────────────────────────
 		// Each user joins a room named after their userId so API routes can
 		// reach them with  io.to(userId).emit(...)  without a lookup map.
@@ -78,8 +82,14 @@ app.prepare().then(() => {
 					};
 					socket.emit('gateway', ackPayload);
 					break;
+				case GatewayOpcode.CALL_ACTION:
+					callActionSocket.handle(payload);
+					break;
 				default:
-					console.warn(`Unknown opcode ${payload.op} from user ${userId}`);
+					console.warn(
+						`Unknown opcode ${(payload as ClientToServerPayload).op} from user ${userId}`
+					);
+					break;
 			}
 		});
 

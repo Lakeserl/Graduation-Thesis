@@ -10,7 +10,7 @@ export default function MessagesUserPage() {
 
 	return (
 		<div className="flex flex-col h-full w-full">
-			{/* todo: Message Box Title */}
+			{/* Message Box Title */}
 			<div className="px-2 sm:px-6 py-4 border-b border-gray-200">
 				<MessageBoxTitle receiverId={receiverId} />
 			</div>

@@ -78,12 +78,14 @@ export const GatewayEvent = {
 	CALL_ICE_CANDIDATE: 'CALL_ICE_CANDIDATE',
 
 	// ── Call actions (Client → Server via socket with op 31) ──
-	/** Receiver accepts an incoming call. */
-	CALL_ACCEPT: 'CALL_ACCEPT',
-	/** Either party cancels/declines the ringing call. */
-	CALL_REJECT: 'CALL_REJECT',
 	/** Either party ends an active call. */
 	CALL_END: 'CALL_END',
+	/** Receive Call Offer */
+	CALL_RECEIVE_OFFER: 'CALL_RECEIVE_OFFER',
+	/** Receive Call Answer */
+	CALL_RECEIVE_ANSWER: 'CALL_RECEIVE_ANSWER',
+	/** Receive ICE Candidate */
+	CALL_RECEIVE_ICE_CANDIDATE: 'CALL_RECEIVE_ICE_CANDIDATE',
 } as const;
 
 export type GatewayEvent = (typeof GatewayEvent)[keyof typeof GatewayEvent];
@@ -193,35 +195,44 @@ export interface CallEndedData {
 
 export interface CallOfferData {
 	callLogId: string;
+	/** The SDP offer produced by the caller's RTCPeerConnection. */
 	sdp: RTCSessionDescriptionInit;
-	fromUserId: string;
 }
 
 export interface CallAnswerData {
 	callLogId: string;
+	/** The SDP answer produced by the callee's RTCPeerConnection. */
 	sdp: RTCSessionDescriptionInit;
-	fromUserId: string;
 }
 
 export interface CallIceCandidateData {
 	callLogId: string;
+	/** An ICE candidate gathered by either party. */
 	candidate: RTCIceCandidateInit;
-	fromUserId: string;
 }
 
 // ── Call action data (client → server) ────────────────────────────────────
 
-export interface CallAcceptAction {
-	callLogId: string;
-}
-
-export interface CallRejectAction {
-	callLogId: string;
-	penaltyDuration: number; // In seconds. Optional cooldown for the caller if the receiver rejected the call.
-}
-
 export interface CallEndAction {
 	callLogId: string;
+}
+
+export interface CallReceiveOfferAction {
+	callLogId: string;
+	/** SDP offer to be forwarded by the server to the remote peer. */
+	sdp: RTCSessionDescriptionInit;
+}
+
+export interface CallReceiveAnswerAction {
+	callLogId: string;
+	/** SDP answer to be forwarded by the server to the remote peer. */
+	sdp: RTCSessionDescriptionInit;
+}
+
+export interface CallReceiveIceCandidateAction {
+	callLogId: string;
+	/** ICE candidate to be forwarded by the server to the remote peer. */
+	candidate: RTCIceCandidateInit;
 }
 
 // ---------------------------------------------------------------------------
@@ -330,18 +341,23 @@ export type DispatchPayload =
 export type CallActionPayload =
 	| {
 			op: typeof GatewayOpcode.CALL_ACTION;
-			t: typeof GatewayEvent.CALL_ACCEPT;
-			d: CallAcceptAction;
-	  }
-	| {
-			op: typeof GatewayOpcode.CALL_ACTION;
-			t: typeof GatewayEvent.CALL_REJECT;
-			d: CallRejectAction;
-	  }
-	| {
-			op: typeof GatewayOpcode.CALL_ACTION;
 			t: typeof GatewayEvent.CALL_END;
 			d: CallEndAction;
+	  }
+	| {
+			op: typeof GatewayOpcode.CALL_ACTION;
+			t: typeof GatewayEvent.CALL_RECEIVE_OFFER;
+			d: CallReceiveOfferAction;
+	  }
+	| {
+			op: typeof GatewayOpcode.CALL_ACTION;
+			t: typeof GatewayEvent.CALL_RECEIVE_ANSWER;
+			d: CallReceiveAnswerAction;
+	  }
+	| {
+			op: typeof GatewayOpcode.CALL_ACTION;
+			t: typeof GatewayEvent.CALL_RECEIVE_ICE_CANDIDATE;
+			d: CallReceiveIceCandidateAction;
 	  };
 
 /** Any payload sent by the server to clients. */

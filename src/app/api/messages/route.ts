@@ -9,7 +9,6 @@ import {
 import { conversationService } from '@/services/conversation.service';
 import { currentUser } from '@clerk/nextjs/server';
 
-// todo: test this route and see if it works correctly
 // Fetch conversations for the current user
 export async function GET(request: Request) {
 	try {
