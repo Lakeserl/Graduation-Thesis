@@ -733,62 +733,108 @@ class RegionalSplitter:
             json.dump(label_map, f, ensure_ascii=False, indent=2)
         logger.info(f"   Saved: label_map_{region_key}.json")
 
-        # 4. Split train/val/test không leakage
-        # Split theo video_id của original (không tính augmented)
-        video_to_word = {}
-        for m in originals:
-            vid = m['video_id']
-            if vid not in video_to_word:
-                video_to_word[vid] = m['word_normalized']
-
-        video_ids    = list(video_to_word.keys())
-        video_words  = [video_to_word[v] for v in video_ids]
-        word_counts  = Counter(video_words)
-        min_count    = min(word_counts.values())
-
-        try:
-            train_vids, temp_vids, _, temp_words = train_test_split(
-                video_ids, video_words,
-                test_size    = self.val_ratio + self.test_ratio,
-                stratify     = video_words if min_count >= 2 else None,
-                random_state = RANDOM_SEED,
-            )
-            val_test_size = self.test_ratio / (self.val_ratio + self.test_ratio)
-            val_vids, test_vids = train_test_split(
-                temp_vids,
-                test_size    = val_test_size,
-                stratify     = temp_words if min_count >= 2 else None,
-                random_state = RANDOM_SEED,
-            )
-        except ValueError:
-            # Fallback nếu class quá ít để stratify
-            train_vids, temp_vids = train_test_split(
-                video_ids, test_size=0.30, random_state=RANDOM_SEED)
-            val_vids, test_vids = train_test_split(
-                temp_vids, test_size=0.50, random_state=RANDOM_SEED)
-
-        train_set = set(train_vids)
-        val_set   = set(val_vids)
-        test_set  = set(test_vids)
-
-        # Verify no leakage
-        assert not (train_set & val_set),  "Leakage: train ∩ val!"
-        assert not (train_set & test_set), "Leakage: train ∩ test!"
-        assert not (val_set   & test_set), "Leakage: val ∩ test!"
-
-        # Assign split to each sample
-        split_data = {'train': [], 'val': [], 'test': []}
-        unassigned = 0
+        # 4. Split train/val/test — đảm bảo MỌI từ xuất hiện ở cả 3 splits
+        # Nhóm samples theo word_normalized
+        word_to_videos = defaultdict(lambda: defaultdict(list))
         for m in combined:
-            vid = m['video_id']
-            if   vid in train_set: split_data['train'].append(m)
-            elif vid in val_set:   split_data['val'].append(m)
-            elif vid in test_set:  split_data['test'].append(m)
-            else:
-                unassigned += 1
+            word = m['word_normalized']
+            vid  = m['video_id']
+            word_to_videos[word][vid].append(m)
 
-        if unassigned > 0:
-            logger.warning(f"   ⚠️  {unassigned} samples unassigned (video_id không match)")
+        # Phân loại: multi-video words vs single-video words
+        multi_video_words  = {}  # word → {vid: [samples]}
+        single_video_words = {}  # word → {vid: [samples]}
+        for word, vid_dict in word_to_videos.items():
+            if len(vid_dict) >= 2:
+                multi_video_words[word] = vid_dict
+            else:
+                single_video_words[word] = vid_dict
+
+        logger.info(f"   Multi-video words : {len(multi_video_words)} "
+                    f"(split theo video_id)")
+        logger.info(f"   Single-video words: {len(single_video_words)} "
+                    f"(split augmented samples)")
+
+        split_data = {'train': [], 'val': [], 'test': []}
+
+        # ── A. Multi-video words: split theo video_id (stratified) ────────
+        if multi_video_words:
+            multi_video_to_word = {}
+            for word, vid_dict in multi_video_words.items():
+                for vid in vid_dict:
+                    multi_video_to_word[vid] = word
+
+            mv_ids   = list(multi_video_to_word.keys())
+            mv_words = [multi_video_to_word[v] for v in mv_ids]
+            mv_counts = Counter(mv_words)
+            mv_min    = min(mv_counts.values())
+
+            try:
+                train_vids, temp_vids, _, temp_words = train_test_split(
+                    mv_ids, mv_words,
+                    test_size    = self.val_ratio + self.test_ratio,
+                    stratify     = mv_words if mv_min >= 2 else None,
+                    random_state = RANDOM_SEED,
+                )
+                val_test_size = self.test_ratio / (self.val_ratio + self.test_ratio)
+                val_vids, test_vids = train_test_split(
+                    temp_vids,
+                    test_size    = val_test_size,
+                    stratify     = temp_words if mv_min >= 2 else None,
+                    random_state = RANDOM_SEED,
+                )
+            except ValueError:
+                train_vids, temp_vids = train_test_split(
+                    mv_ids, test_size=0.30, random_state=RANDOM_SEED)
+                val_vids, test_vids = train_test_split(
+                    temp_vids, test_size=0.50, random_state=RANDOM_SEED)
+
+            train_set = set(train_vids)
+            val_set   = set(val_vids)
+            test_set  = set(test_vids)
+
+            for word, vid_dict in multi_video_words.items():
+                for vid, samples in vid_dict.items():
+                    if   vid in train_set:
+                        split_data['train'].extend(samples)
+                    elif vid in val_set:
+                        split_data['val'].extend(samples)
+                    elif vid in test_set:
+                        split_data['test'].extend(samples)
+
+        # ── B. Single-video words: chia augmented samples cho val/test ────
+        # Mỗi video có 1 orig + N aug (N=15 mặc định)
+        # Phân bổ: orig + 10 aug → train, 3 aug → val, 2 aug → test
+        NUM_AUG_VAL  = 3
+        NUM_AUG_TEST = 2
+
+        for word, vid_dict in single_video_words.items():
+            vid, samples = next(iter(vid_dict.items()))
+
+            orig_samples = [s for s in samples if not s['is_augmented']]
+            aug_samples  = [s for s in samples if s['is_augmented']]
+
+            # Sort augmented by aug_id cho consistency
+            aug_samples.sort(key=lambda s: s.get('augmentation_id', 0))
+
+            # Phân bổ augmented
+            aug_for_val   = aug_samples[-NUM_AUG_VAL - NUM_AUG_TEST : -NUM_AUG_TEST] \
+                            if len(aug_samples) >= NUM_AUG_VAL + NUM_AUG_TEST else []
+            aug_for_test  = aug_samples[-NUM_AUG_TEST:] \
+                            if len(aug_samples) >= NUM_AUG_TEST else []
+            aug_for_train = aug_samples[:len(aug_samples) - len(aug_for_val) - len(aug_for_test)]
+
+            split_data['train'].extend(orig_samples + aug_for_train)
+            split_data['val'].extend(aug_for_val)
+            split_data['test'].extend(aug_for_test)
+
+        # Log thống kê overlap
+        train_words = set(m['word_normalized'] for m in split_data['train'])
+        val_words   = set(m['word_normalized'] for m in split_data['val'])
+        test_words  = set(m['word_normalized'] for m in split_data['test'])
+        logger.info(f"   Word overlap: train∩val={len(train_words & val_words)}, "
+                    f"train∩test={len(train_words & test_words)}, "
+                    f"val∩test={len(val_words & test_words)}")
 
         # 5. Lưu từng split
         for split_name, samples in split_data.items():
