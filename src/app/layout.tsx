@@ -1,11 +1,13 @@
-import { ClerkUserProvider } from '@/context/ClerkUserContext';
+import { SocketProvider } from '@/components/context/SocketContext';
 import { ToastContainer } from '@/components/ui/display/Toast';
+import { GatewayListener } from '@/components/ui/features/GatewayListener';
+import { ClerkUserProvider } from '@/context/ClerkUserContext';
 import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import Script from 'next/script';
-import './globals.css';
 import StoreProvider from '../redux/StoreProvider';
+import './globals.css';
 
 const geistSans = Geist({
 	variable: '--font-geist-sans',
@@ -32,20 +34,23 @@ export default function RootLayout({
 		<ClerkProvider>
 			<ClerkUserProvider>
 				<StoreProvider>
-					<html lang="en" suppressHydrationWarning>
-						<head>
-							<Script
-								src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"
-								crossOrigin="anonymous"
-							></Script>
-						</head>
-						<body
-							className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-						>
-							{children}
-							<ToastContainer />
-						</body>
-					</html>
+					<SocketProvider>
+						<GatewayListener />
+						<html lang="en" suppressHydrationWarning>
+							<head>
+								<Script
+									src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"
+									crossOrigin="anonymous"
+								></Script>
+							</head>
+							<body
+								className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+							>
+								{children}
+								<ToastContainer />
+							</body>
+						</html>
+					</SocketProvider>
 				</StoreProvider>
 			</ClerkUserProvider>
 		</ClerkProvider>

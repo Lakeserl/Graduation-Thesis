@@ -154,8 +154,12 @@ export function GatewayListener() {
 		};
 
 		socket.on('gateway', handleGateway);
+		console.log('[GatewayListener] subscribed to gateway events');
 		return () => {
 			socket.off('gateway', handleGateway);
+			console.log(
+				'[GatewayListener] unsubscribed/disconnected from gateway events'
+			);
 		};
 	}, [
 		socket,
