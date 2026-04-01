@@ -5,13 +5,19 @@ import {
 	initSocket,
 	sendGateway,
 } from '@/lib/utilities/socketClient';
-import { GatewayOpcode, ServerToClientPayload } from '@/websocket/protocol';
+import {
+	CallIncomingData,
+	GatewayOpcode,
+	ServerToClientPayload,
+} from '@/websocket/protocol';
 import { useAuth } from '@clerk/nextjs';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Socket } from 'socket.io-client';
 
 interface SocketContextValue {
 	socket: Socket | null;
+	incomingCall: CallIncomingData | null;
+	setIncomingCall: (data: CallIncomingData | null) => void;
 }
 
 const SocketContext = createContext<SocketContextValue | null>(null);
@@ -21,6 +27,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const [socket, setSocket] = useState<Socket | null>(null);
 	const activeRef = useRef(true);
 	const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
+	// Handle incoming calls with a dedicated piece of state in the context
+	// so it can be easily accessed by any component without prop drilling or Redux.
+	const [incomingCall, setIncomingCall] = useState<CallIncomingData | null>(
+		null
+	);
 
 	useEffect(() => {
 		activeRef.current = true;
@@ -105,7 +116,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	}, []);
 
 	return (
-		<SocketContext.Provider value={{ socket }}>
+		<SocketContext.Provider value={{ socket, incomingCall, setIncomingCall }}>
 			{children}
 		</SocketContext.Provider>
 	);

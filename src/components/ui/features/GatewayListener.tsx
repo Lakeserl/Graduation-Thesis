@@ -23,7 +23,7 @@ import { useEffect } from 'react';
 export function GatewayListener() {
 	const { user } = useUser();
 	const dispatch = useAppDispatch();
-	const { socket } = useSocketContext();
+	const { socket, setIncomingCall } = useSocketContext();
 
 	const { updateConversation } = conversationsActions;
 	const { addMessage } = messagesActions;
@@ -150,6 +150,52 @@ export function GatewayListener() {
 					dispatch(removeBeBlocked(userId));
 					break;
 				}
+
+				/**
+				 * @info - This event is triggered for the callee
+				 * * Showing about an incoming call by setting the
+				 * incoming call state in the SocketContext.
+				 */
+				case GatewayEvent.CALL_INCOMING: {
+					const props = payload.d;
+					setIncomingCall(props);
+					break;
+				}
+
+				/**
+				 * @info - This event is triggered for the caller
+				 * * After the callee accepts the call, we receive this event
+				 * to confirm the call is accepted
+				 * * Create a STUN/TURN session and emit to the server to let
+				 * the callee start the WebRTC connection
+				 */
+				case GatewayEvent.CALL_ACCEPTED: {
+					const { callLogId, messageId } = payload.d;
+					// todo: update state of ccalling message in message redux.
+					// todo: create STUN/TURN session and emit to server to let callee start WebRTC connection.
+					setIncomingCall(null);
+					break;
+				}
+
+				/**
+				 * @info - This event will be trigger for caller.
+				 * * Call rejected (either by us or the other party) - in either case we clear
+				 * the incoming call state and update the calling message if applicable
+				 * * This could be triggered by either party rejecting the call,
+				 * so we don't assume the perspective and just clear the incoming call state.
+				 */
+				case GatewayEvent.CALL_REJECTED: {
+					const { callLogId, messageId, reason } = payload.d;
+					// todo: update state of calling message in message redux.
+					setIncomingCall(null);
+					break;
+				}
+
+				default:
+					console.warn(
+						`[GatewayListener] unhandled gateway event type: ${payload.t}`
+					);
+					break;
 			}
 		};
 
@@ -174,6 +220,7 @@ export function GatewayListener() {
 		removeFriend,
 		setBeBlocked,
 		removeBeBlocked,
+		setIncomingCall,
 	]);
 
 	return null;
