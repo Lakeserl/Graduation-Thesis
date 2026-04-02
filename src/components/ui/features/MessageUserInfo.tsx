@@ -12,6 +12,7 @@ import {
 	sendFriendRequest,
 	unblockUser,
 } from '@/lib/api';
+import { fullNameParser } from '@/lib/utilities';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import Link from 'next/link';
@@ -120,7 +121,7 @@ export function MessageUserInfo({ userId, onClose }: MessageBoxUserInfoProps) {
 	const hasPendingRequest = !!requestId;
 	const hasSentRequest = !!sentRequestId;
 
-	const fullName = `${user.firstName} ${user.lastName}`.trim();
+	const fullName = fullNameParser(user.firstName, user.lastName);
 
 	const handleConfirm = async () => {
 		if (!pendingAction || isActing) return;

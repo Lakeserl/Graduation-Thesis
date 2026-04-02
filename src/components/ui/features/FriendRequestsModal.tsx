@@ -1,18 +1,19 @@
 'use client';
 
+import { useBreakpoint } from '@/hooks/useBreakpoint';
 import {
 	acceptFriendRequest,
 	cancelFriendRequest,
 	rejectFriendRequest,
 } from '@/lib/api/friends.api';
+import { fullNameParser } from '@/lib/utilities';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
-import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useEffect, useRef, useState } from 'react';
-import { AvatarFrame } from '../display/AvatarFrame';
 import { ConfirmationModal } from '../atoms/ConfirmationModal';
 import { Modal } from '../atoms/Modal';
 import { SearchInput } from '../atoms/SearchInput';
+import { AvatarFrame } from '../display/AvatarFrame';
 import { MessageUserInfo } from './MessageUserInfo';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -271,7 +272,7 @@ export function FriendRequestsModal({
 					) : (
 						displayList.map((item) => {
 							const fullName =
-								`${item.firstName} ${item.lastName}`.trim() || 'User';
+								fullNameParser(item.firstName, item.lastName) || 'User';
 							const isDone = item.status !== 'pending';
 
 							return (

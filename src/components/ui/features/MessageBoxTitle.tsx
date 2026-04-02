@@ -8,6 +8,7 @@ import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useFetchUser } from '@/hooks/useFetchUser';
 import { acceptFriendRequest, rejectFriendRequest } from '@/lib/api';
 import { ROUTES } from '@/lib/constants';
+import { fullNameParser } from '@/lib/utilities';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import Link from 'next/link';
@@ -56,7 +57,7 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 		);
 	}
 
-	const fullName = `${user.firstName} ${user.lastName}`.trim();
+	const fullName = fullNameParser(user.firstName, user.lastName);
 
 	const handleAccept = async () => {
 		if (isSending || !requestId) return;
