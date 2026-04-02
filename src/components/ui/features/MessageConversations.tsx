@@ -250,7 +250,7 @@ export function MessageConversations({
 									>
 										<div className="relative">
 											<AvatarFrame
-												avatarUrl={user.avatar}
+												avatarUrl={user?.avatar}
 												username={fullName}
 												frameWidth={10}
 											/>

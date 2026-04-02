@@ -3,7 +3,7 @@
 import { useSocketContext } from '@/components/context/SocketContext';
 import { conversationsActions } from '@/redux/conversations/ConversationsSlice';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
-import { useAppDispatch } from '@/redux/hooks';
+import { useAppDispatch, useAppStore } from '@/redux/hooks';
 import { messagesActions } from '@/redux/messages/MessagesSlice';
 import {
 	GatewayEvent,
@@ -23,6 +23,7 @@ import { useEffect } from 'react';
 export function GatewayListener() {
 	const { user } = useUser();
 	const dispatch = useAppDispatch();
+	const store = useAppStore();
 	const { socket, setIncomingCall } = useSocketContext();
 
 	const { updateConversation } = conversationsActions;
@@ -59,6 +60,9 @@ export function GatewayListener() {
 					const isSentByMe = senderId === user?.id;
 					// The conversation is keyed by the OTHER person's userId.
 					const conversationPartnerId = isSentByMe ? receiverId : senderId;
+
+					// Ensure the partner's user messages is cached or fetched once.
+					if (!store.getState().messages[conversationPartnerId]) return;
 
 					dispatch(
 						addMessage({
@@ -211,6 +215,7 @@ export function GatewayListener() {
 		socket,
 		user?.id,
 		dispatch,
+		store,
 		addMessage,
 		updateConversation,
 		addOrUpdateRequest,
