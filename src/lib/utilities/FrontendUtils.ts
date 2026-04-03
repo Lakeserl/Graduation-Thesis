@@ -28,6 +28,9 @@ export function messageMetadataResolvable<T>(message: {
 	}
 }
 
-export function fullNameParser(firstName?: string, lastName?: string) {
+export function fullNameParser(
+	firstName?: string | null,
+	lastName?: string | null
+) {
 	return `${firstName ?? ''} ${lastName ?? ''}`.trim();
 }

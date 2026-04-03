@@ -65,7 +65,7 @@ export function MessagesHeader() {
 	useFriends(user?.id || '');
 
 	return (
-		<header className="glass z-40 shadow-sm shrink-0">
+		<header className="glass z-40 shadow-sm shrink-0 sticky top-0">
 			<div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between">
 				<div className="flex items-center gap-3">
 					<Link href={PROTECTED_ROUTES.MESSAGES}>
