@@ -802,31 +802,16 @@ class RegionalSplitter:
                     elif vid in test_set:
                         split_data['test'].extend(samples)
 
-        # ── B. Single-video words: chia augmented samples cho val/test ────
-        # Mỗi video có 1 orig + N aug (N=15 mặc định)
-        # Phân bổ: orig + 10 aug → train, 3 aug → val, 2 aug → test
-        NUM_AUG_VAL  = 3
-        NUM_AUG_TEST = 2
+        # ── B. Single-video words: TẤT CẢ vào train ────────────────────
+        # ⚠️  FIX DATA LEAKAGE: augmented samples từ CÙNG 1 video
+        # KHÔNG ĐƯỢC dùng cho val/test vì model sẽ "ghi nhớ" video cụ thể
+        # thay vì học pattern ký hiệu tổng quát.
+        # Metrics val/test sẽ thấp hơn nhưng CHÍNH XÁC hơn.
 
         for word, vid_dict in single_video_words.items():
             vid, samples = next(iter(vid_dict.items()))
-
-            orig_samples = [s for s in samples if not s['is_augmented']]
-            aug_samples  = [s for s in samples if s['is_augmented']]
-
-            # Sort augmented by aug_id cho consistency
-            aug_samples.sort(key=lambda s: s.get('augmentation_id', 0))
-
-            # Phân bổ augmented
-            aug_for_val   = aug_samples[-NUM_AUG_VAL - NUM_AUG_TEST : -NUM_AUG_TEST] \
-                            if len(aug_samples) >= NUM_AUG_VAL + NUM_AUG_TEST else []
-            aug_for_test  = aug_samples[-NUM_AUG_TEST:] \
-                            if len(aug_samples) >= NUM_AUG_TEST else []
-            aug_for_train = aug_samples[:len(aug_samples) - len(aug_for_val) - len(aug_for_test)]
-
-            split_data['train'].extend(orig_samples + aug_for_train)
-            split_data['val'].extend(aug_for_val)
-            split_data['test'].extend(aug_for_test)
+            # Tất cả samples (orig + augmented) vào train
+            split_data['train'].extend(samples)
 
         # Log thống kê overlap
         train_words = set(m['word_normalized'] for m in split_data['train'])

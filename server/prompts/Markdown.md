@@ -1,14 +1,14 @@
 # 🤟 VSL Recognition System — Project Documentation
 
-> **Vietnamese Sign Language (VSL) Recognition cho Video Call Subtitles**  
+> **Vietnamese Sign Language (VSL) Recognition for Video Call Subtitles**  
 > Thesis/Capstone Project | Updated: March 2026
 
 ---
 
-## 📋 Mục lục
+## 📋 Table of Contents
 
-1. [Tổng quan dự án](#1-tổng-quan-dự-án)
-2. [Kiến trúc hệ thống](#2-kiến-trúc-hệ-thống)
+1. [Project Overview](#1-project-overview)
+2. [System Architecture](#2-system-architecture)
 3. [Dataset & Data Pipeline](#3-dataset--data-pipeline)
 4. [Model Architecture](#4-model-architecture)
 5. [Training](#5-training)
@@ -17,19 +17,19 @@
 8. [Frontend — Next.js](#8-frontend--nextjs)
 9. [Authentication — Clerk](#9-authentication--clerk)
 10. [Deployment](#10-deployment)
-11. [Kết quả & Metrics](#11-kết-quả--metrics)
+11. [Results & Metrics](#11-results--metrics)
 12. [Files & Codebase](#12-files--codebase)
 13. [Pending Tasks](#13-pending-tasks)
 14. [SOTA Comparison](#14-sota-comparison)
 
 ---
 
-## 1. Tổng quan dự án
+## 1. Project Overview
 
-### Mục tiêu
-Hệ thống nhận dạng ngôn ngữ ký hiệu Việt Nam (VSL) realtime trong video call:
-- **Người điếc ký** → hệ thống nhận dạng → hiển thị subtitle text cho người nghe
-- **Người nghe nói** → Whisper STT → hiển thị text cho người điếc đọc
+### Objective
+Real-time Vietnamese Sign Language (VSL) recognition system for video calls:
+- **Deaf person signs** → system recognizes → displays subtitle text for the hearing person
+- **Hearing person speaks** → Whisper STT → displays text for the deaf person to read
 
 ### Tech Stack
 | Component | Technology |
@@ -43,13 +43,13 @@ Hệ thống nhận dạng ngôn ngữ ký hiệu Việt Nam (VSL) realtime tron
 | Hardware (Train) | Kaggle T4 x2 |
 | Hardware (Local) | AMD Radeon |
 
-### Phân công
-- **Bạn**: Python FastAPI AI server (toàn bộ AI pipeline)
-- **Teammate**: Next.js fullstack (UI, chat, video call)
+### Responsibilities
+- **AI/Backend Team**: Python FastAPI AI server (entire AI pipeline)
+- **Frontend Team**: Next.js fullstack (UI, chat, video call)
 
 ---
 
-## 2. Kiến trúc hệ thống
+## 2. System Architecture
 
 ```
 ┌─────────────────────────────────────────────────────┐
@@ -77,28 +77,28 @@ Hệ thống nhận dạng ngôn ngữ ký hiệu Việt Nam (VSL) realtime tron
 │                 │      │  │  → JWT verify        │  │
 │  Generate JWT → │─────►│  │  → decode JPEG       │  │
 │  send to client │      │  │  → MediaPipe         │  │
-└─────────────────┘      │  │  → Inference Engine  │  │
-                         │  │  → emit word JSON    │  │
-                         │  └──────────────────────┘  │
-                         │                             │
-                         │  ┌──────────────────────┐  │
-                         │  │  POST /api/stt        │  │
-                         │  │  → Whisper STT        │  │
-                         │  │  → return text        │  │
-                         │  └──────────────────────┘  │
-                         └────────────────────────────┘
+│                 │      │  │  → Inference Engine  │  │
+│                 │      │  │  → emit word JSON    │  │
+│                 │      │  └──────────────────────┘  │
+│                 │      │                             │
+│                 │      │  ┌──────────────────────┐  │
+│                 │      │  │  POST /api/stt        │  │
+│                 │      │  │  → Whisper STT        │  │
+│                 │      │  │  → return text        │  │
+│                 │      │  └──────────────────────┘  │
+└─────────────────┘      └────────────────────────────┘
 ```
 
 ### WebSocket Protocol
 
-**Client → Server:** Binary JPEG frames (mỗi 100ms = 10fps)
+**Client → Server:** Binary JPEG frames (every 100ms = 10fps)
 
 **Server → Client:** JSON messages
 ```json
-// Khi nhận ra từ
-{"type": "word", "word": "bạn", "confidence": 0.94, "timestamp": 1234567890}
+// When a word is recognized
+{"type": "word", "word": "you", "confidence": 0.94, "timestamp": 1234567890}
 
-// Khi session start/end
+// When session starts/ends
 {"type": "status", "status": "ready"}
 {"type": "error", "message": "..."}
 ```
@@ -107,18 +107,18 @@ Hệ thống nhận dạng ngôn ngữ ký hiệu Việt Nam (VSL) realtime tron
 
 ## 3. Dataset & Data Pipeline
 
-### Nguồn dữ liệu
+### Data Source
 - **URL**: https://qipedc.moet.gov.vn/dictionary
 - **Raw**: ~4362 videos, word-level dictionary
-- **Format**: MP4 videos, có 3 vùng phương ngữ (Bắc/Nam/Trung)
+- **Format**: MP4 videos, contains 3 regional dialects (North/South/Central)
 
-### Quyết định xử lý
-| Quyết định | Lý do |
+### Processing Decisions
+| Decision | Reason |
 |-----------|-------|
-| `include_region=False` | Gộp B/N/T vào 1 label → accuracy > số lượng từ |
-| `MIN_VIDEOS_PER_CLASS=3` | 83% classes chỉ có 1 video → không train được |
-| `TARGET_FRAMES=120` | Giữ đủ temporal info |
-| `NUM_AUGMENTATIONS=15` | Mirror + noise + dropout combos |
+| `include_region=False` | Merge N/S/C into 1 label → accuracy > number of words |
+| `MIN_VIDEOS_PER_CLASS=3` | 83% of classes only have 1 video → untrainable |
+| `TARGET_FRAMES=120` | Preserve enough temporal info |
+| `NUM_AUGMENTATIONS=15` | Mirror + noise + dropout combinations |
 
 ### Landmark Extraction (MediaPipe Holistic)
 ```
@@ -126,19 +126,19 @@ Input: Video frame (BGR)
 Output: 201-dim vector
 
 Breakdown:
-  Pose (25 landmarks × 3) = 75 dims   ← chỉ lấy 25 upper body
+  Pose (25 landmarks × 3) = 75 dims   ← only use 25 upper body landmarks
   Left hand (21 × 3)      = 63 dims
   Right hand (21 × 3)     = 63 dims
   ─────────────────────────────────
   Total                   = 201 dims
 
 Post-processing:
-  1. Center về điểm giữa 2 vai
-  2. Chia cho shoulder_width (normalize scale)
+  1. Center on the midpoint between shoulders
+  2. Divide by shoulder_width (normalize scale)
 ```
 
-> ⚠️ **QUAN TRỌNG**: Inference phải normalize giống hệt data processor.  
-> Dùng `N_UPPER_BODY_POSE=25`, không phải 33!
+> ⚠️ **IMPORTANT**: Inference must normalize exactly like the data processor.  
+> Use `N_UPPER_BODY_POSE=25`, not 33!
 
 ### Dataset Statistics (v2 final)
 ```
@@ -150,7 +150,7 @@ Total samples (w/ aug)  : 27,100
   Background      : 3,500
     ├── static          : 500
     ├── transition      : 500
-    ├── HaGRID (thật)   : 1,500
+    ├── HaGRID (real)   : 1,500
     └── transition_extra: 1,000
 
 Imbalance ratio   : 2.00x (excellent)
@@ -184,7 +184,7 @@ data/Dataset_Processed_v2/
 ### Augmentation Strategies (15 total)
 | ID | Strategy |
 |----|----------|
-| 0-1 | Rotate nhỏ (±5°) |
+| 0-1 | Minor rotation (±5°) |
 | 2-3 | Scale (0.85-1.15) |
 | 4-5 | Translate (±0.05) |
 | 6-7 | Time warp (0.8-1.2) |
@@ -198,14 +198,14 @@ data/Dataset_Processed_v2/
 
 ### Background Class (class_id=489)
 
-Cần thiết để handle **epenthesis** (chuyển động tay giữa các ký hiệu).
+Required to handle **epenthesis** (hand movements between signs).
 
-| Source | Samples | Mô tả |
-|--------|---------|-------|
+| Source | Samples | Description |
+|--------|---------|-------------|
 | Static | 500 | VSL pose + zero hands + noise |
 | Transition | 500 | tail(seq_A) + interpolate + head(seq_B) |
-| HaGRID | 1,500 | Ảnh người thật không ký (112,691 JPEGs) |
-| Transition extra | 1,000 | Thêm epenthesis samples |
+| HaGRID | 1,500 | Real images without signs (112,691 JPEGs) |
+| Transition extra | 1,000 | Additional epenthesis samples |
 
 **HaGRID dataset**: `innominate817/hagrid-classification-512p-no-gesture` (Kaggle)  
 Path: `data/hagrid/no_gesture/hagrid-classification-512p-no-gesture/no_gesture/`
@@ -248,18 +248,18 @@ Input: (batch, 120, 201)
       (batch, 490)   ← logits
 ```
 
-**Tại sao Bi-LSTM thay vì Transformer:**
-- Nhẹ hơn → inference nhanh hơn (<50ms target)
-- Tốt với sequential temporal data
-- Attention giải quyết epenthesis problem
+**Why Bi-LSTM instead of Transformer:**
+- Lighter → faster inference (<50ms target)
+- Performs well with sequential temporal data
+- Attention solves the epenthesis problem
 
 **Parameters**: 4,582,762
 
 ### Loss Function
 **Label Smoothing Cross Entropy** (smoothing=0.1)
-- 90% probability cho đúng class
-- 10% chia đều cho các class còn lại
-- Tránh overconfidence, cải thiện generalization
+- 90% probability for the correct class
+- 10% distributed equally to the remaining classes
+- Prevents overconfidence, improves generalization
 
 ---
 
@@ -285,10 +285,10 @@ GRAD_CLIP       = 1.0
 ```
 
 ### Kaggle Setup
-1. Upload `Dataset_Processed_v2.zip` → Kaggle Dataset tên `vsl-processed-v2`
-2. Tạo notebook → Add dataset → GPU T4 x2
+1. Upload `Dataset_Processed_v2.zip` → Kaggle Dataset named `vsl-processed-v2`
+2. Create notebook → Add dataset → GPU T4 x2
 3. `DATA_PATH = '/kaggle/input/datasets/lakeserl/vsl-processed-v2/Dataset_Processed_v2'`
-4. Chạy `train.py`
+4. Run `train.py`
 
 ### Training Results
 ```
@@ -300,11 +300,11 @@ TEST SET:
   F1 Macro         : 0.4247
   F1 Weighted      : 0.5999
   Inference Latency: 7.55ms  ✅ (target <50ms)
-  Background FPR   : 0.0057  ✅ (gần như 0 false positive)
+  Background FPR   : 0.0057  ✅ (near zero false positive)
 ```
 
-> **Note**: Train acc ~100% nhưng val F1 ~0.45 → overfit do augmentation quá giống original.
-> Đây là expected với dataset nhỏ (3 videos/class).
+> **Note**: Train acc ~100% but val F1 ~0.45 → overfit because augmentations act too similarly to the original.
+> This is expected with a small dataset (3 videos/class).
 
 ---
 
@@ -325,7 +325,7 @@ LandmarkExtractor (MediaPipe Holistic)
 SlidingWindowBuffer
   - window_size = 120 frames
   - stride = 10 frames (~0.33s @ 30fps)
-  - Emit window khi đủ frames VÀ đúng stride step
+  - Emit window when full AND on stride step
       │ (120, 201) numpy array
       ▼
 VSLBiLSTM.predict()
@@ -339,8 +339,8 @@ Filter:
       ▼
 PredictionFilter (Voting + Debounce)
   - queue = last 5 predictions
-  - emit nếu ≥3/5 cùng class
-  - cooldown = 2s (không emit cùng từ)
+  - emit if ≥3/5 share the same class
+  - cooldown = 2s (don't emit same word)
       │
       ▼
 PredictionResult(word, class_id, confidence, timestamp)
@@ -362,24 +362,24 @@ cooldown_s           = 2.0      # debounce seconds
 engine = VSLInferenceEngine()
 engine.load()
 
-# Mỗi frame từ webcam/video call:
+# For each frame from webcam/video call:
 result = engine.push_frame(frame_bgr)
 if result:
     print(f"{result.word} ({result.confidence:.2f})")
 
-# Hoặc dùng landmarks đã extract sẵn (từ client-side MediaPipe):
+# Alternatively, using pre-extracted landmarks (from client-side MediaPipe):
 result = engine.push_landmark(landmark_201dim)
 ```
 
 ### Test Commands
 ```bash
-# Test với webcam
+# Test with webcam
 python -m app.pipelines.inference --webcam --confidence 0.3
 
-# Test với video file
+# Test with video file
 python -m app.pipelines.inference --video path/to/video.mp4
 
-# Test model với data thật (bypass MediaPipe)
+# Test model with real data (bypass MediaPipe)
 python -c "
 import numpy as np, torch, torch.nn.functional as F, json
 from pathlib import Path
@@ -437,7 +437,7 @@ async def startup():
 
 @router.websocket("/ws/vsl")
 async def vsl_websocket(websocket: WebSocket, token: str = Query(...)):
-    # 1. Verify JWT từ Clerk/Next.js
+    # 1. Verify JWT from Clerk/Next.js
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
     except:
@@ -449,7 +449,7 @@ async def vsl_websocket(websocket: WebSocket, token: str = Query(...)):
 
     try:
         while True:
-            # Nhận JPEG frame binary
+            # Receive binary JPEG frame
             data = await websocket.receive_bytes()
             frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
 
@@ -517,7 +517,7 @@ export function useVSLWebSocket() {
       }
     }
 
-    // Gửi frames 10fps
+    // Send frames at 10fps
     intervalRef.current = setInterval(() => {
       const canvas = canvasRef.current
       const video  = videoRef.current
@@ -561,11 +561,11 @@ export function VSLSubtitle({ subtitles }) {
 
 ### Flow
 ```
-1. User login qua Clerk (Next.js)
-2. Clerk tạo session token
-3. Frontend lấy token: const token = await getToken()
-4. Gửi token qua WebSocket query param: ws://...?token={token}
-5. FastAPI verify token với Clerk public key
+1. User login via Clerk (Next.js)
+2. Clerk creates session token
+3. Frontend fetches token: const token = await getToken()
+4. Send token through WebSocket query param: ws://...?token={token}
+5. FastAPI verifies token using Clerk public key
 ```
 
 ### FastAPI Verify Clerk Token
@@ -574,7 +574,7 @@ import httpx
 from jose import jwt
 
 async def verify_clerk_token(token: str) -> dict:
-    # Lấy public key từ Clerk
+    # Fetch public key from Clerk
     async with httpx.AsyncClient() as client:
         resp = await client.get(f"https://api.clerk.dev/v1/jwks")
         jwks = resp.json()
@@ -642,7 +642,7 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
 ---
 
-## 11. Kết quả & Metrics
+## 11. Results & Metrics
 
 ### Model Performance
 | Metric | Value | Note |
@@ -657,22 +657,22 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ### Thesis Framing
 > **"First word-level isolated sign language recognition baseline for VSL MOET dataset, enabling future continuous SLR research"**
 
-Đây là **hệ thống VSL đầu tiên** trên dataset MOET — không có baseline để so sánh trực tiếp, nên metrics này là state-of-the-art trên dataset này.
+This is the **first VSL system** trained on the MOET dataset — there are no baselines for direct comparison, making these metrics state-of-the-art on this dataset.
 
-### Demo Script cho Giảng viên
-Ký từng từ, giữa mỗi từ hạ tay ~0.5-1 giây tự nhiên:
+### Demo Script for Reviewers
+Sign each word, and let your hands rest down naturally for ~0.5-1 seconds between each word:
 ```
-[bạn] → (nghỉ) → [muốn] → (nghỉ) → [ăn] → (nghỉ) → [không?]
+[you] → (rest) → [want] → (rest) → [eat] → (rest) → [no?]
 ```
-System tự detect khoảng nghỉ qua background class.
+The system will automatically detect the resting pauses using the background class.
 
 ---
 
 ## 12. Files & Codebase
 
-### Files đã viết
-| File | Mô tả | Status |
-|------|-------|--------|
+### Completed Files
+| File | Description | Status |
+|------|-------------|--------|
 | `app/pipelines/data_processer.py` | Data processing v2 | ✅ Done |
 | `app/pipelines/background_generator.py` | Background class gen | ✅ Done |
 | `app/pipelines/inference.py` | Inference engine | ✅ Done (testing) |
@@ -680,13 +680,13 @@ System tự detect khoảng nghỉ qua background class.
 | `train.py` | Training script (Kaggle) | ✅ Done |
 | `data/Dataset_Processed_v2/` | Processed dataset | ✅ Done |
 
-### Files cần viết
-| File | Mô tả | Status |
-|------|-------|--------|
+### Pending Files
+| File | Description | Status |
+|------|-------------|--------|
 | `app/routers/vsl_ws.py` | FastAPI WebSocket handler | 🔲 TODO |
 | `app/main.py` | FastAPI app entry | 🔲 TODO |
-| Next.js `useVSLWebSocket.js` | WS client hook | 🔲 TODO (teammate) |
-| Next.js `VSLSubtitle.jsx` | Subtitle component | 🔲 TODO (teammate) |
+| Next.js `useVSLWebSocket.js` | WS client hook | 🔲 TODO (Frontend) |
+| Next.js `VSLSubtitle.jsx` | Subtitle component | 🔲 TODO (Frontend) |
 
 ### Key Paths
 ```
@@ -700,24 +700,24 @@ HaGRID     : data/hagrid/no_gesture/hagrid-classification-512p-no-gesture/no_ges
 
 ## 13. Pending Tasks
 
-### Immediate (phải làm ngay)
+### Immediate
 - [ ] Fix hand detection: `model_complexity=2`, `min_detection_confidence=0.3`
-- [ ] Test webcam inference hoạt động đúng
-- [ ] Viết `app/routers/vsl_ws.py`
-- [ ] Viết `app/main.py`
+- [ ] Test webcam inference to ensure expected accuracy
+- [ ] Write `app/routers/vsl_ws.py`
+- [ ] Write `app/main.py`
 - [ ] Test end-to-end: webcam → FastAPI → subtitle
 
 ### Next Phase
-- [ ] Tích hợp Clerk auth vào FastAPI WebSocket
-- [ ] Ghép với Next.js frontend (teammate)
-- [ ] Test câu liên mạch (từng từ với khoảng nghỉ)
-- [ ] Deploy FastAPI lên VPS
-- [ ] Quay demo video cho thesis
+- [ ] Integrate Clerk auth into FastAPI WebSocket
+- [ ] Connect with Next.js frontend
+- [ ] Test continuous signing (single words separated by pauses)
+- [ ] Deploy FastAPI to VPS
+- [ ] Record demo video for the thesis
 
-### Optional (nếu có thời gian)
-- [ ] Thêm Whisper STT endpoint `/api/stt`
-- [ ] Attention weights visualization (giải thích model cho thesis)
-- [ ] Thêm top-k alternatives hiển thị trên UI
+### Optional
+- [ ] Add Whisper STT endpoint `/api/stt`
+- [ ] Attention weights visualization (explainability for the thesis)
+- [ ] Display top-k alternative predictions on the UI
 
 ---
 
@@ -730,17 +730,17 @@ HaGRID     : data/hagrid/no_gesture/hagrid-classification-512p-no-gesture/no_ges
 | SMKD (2021) | Phoenix-2014 | WER 20.8% | |
 | **This work** | **MOET VSL** | **Acc 63.34%** | **First baseline** |
 
-> Phoenix-2014 là German SLR dataset chuẩn. Dataset MOET VSL chưa có published baseline → đây là first result.
+> Phoenix-2014 is the standard German SLR dataset. The MOET VSL dataset currently has no published baselines → this is the very first result.
 
 ---
 
 ## Appendix: Quick Commands
 
 ```bash
-# Chạy webcam test
+# Run webcam test
 python -m app.pipelines.inference --webcam --confidence 0.3
 
-# Re-run DataSplitter sau khi thêm data
+# Re-run DataSplitter after adding data
 python -c "from app.pipelines.data_processer import DataSplitter; DataSplitter('data/Dataset_Processed_v2').run()"
 
 # Generate background class
@@ -755,5 +755,5 @@ uvicorn app.main:app --reload --port 8000
 
 ---
 
-*Tài liệu này được tạo tự động từ quá trình phát triển dự án.*  
+*This document was auto-generated from the project's development workflow.*  
 *Last updated: March 2026*
