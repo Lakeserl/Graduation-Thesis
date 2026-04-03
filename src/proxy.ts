@@ -1,6 +1,10 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 
-const isProtectedRoute = createRouteMatcher(['/messages(.*)', '/profile']);
+const isProtectedRoute = createRouteMatcher([
+	'/messages(.*)',
+	'/profile',
+	'/debug',
+]);
 
 export default clerkMiddleware(async (auth, req) => {
 	// const { isAuthenticated, redirectToSignIn } = await auth();

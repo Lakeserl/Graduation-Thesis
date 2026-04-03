@@ -17,6 +17,9 @@ interface ToastItem {
 
 // ─── Singleton store so any module can fire a toast ─────────────────────────
 
+/** Maximum number of toasts visible at once. Oldest is evicted when exceeded. */
+const MAX_STACK = 3;
+
 type Listener = () => void;
 
 let toasts: ToastItem[] = [];
@@ -40,10 +43,18 @@ function getSnapshot() {
 function addToast(
 	message: string,
 	variant: ToastVariant = 'info',
-	duration = 3000
+	duration = 5000
 ) {
 	const id = crypto.randomUUID();
-	toasts = [...toasts, { id, message, variant, duration, dismissed: false }];
+	let updated = [
+		...toasts,
+		{ id, message, variant, duration, dismissed: false },
+	];
+	if (updated.length > MAX_STACK) {
+		// Evict oldest toast(s) to stay within the stack limit
+		updated = updated.slice(updated.length - MAX_STACK);
+	}
+	toasts = updated;
 	notify();
 }
 
@@ -84,7 +95,16 @@ function ToastCard({
 	const [exiting, setExiting] = useState(false);
 	const startX = useRef(0);
 	const currentX = useRef(0);
+	const isSwiping = useRef(false);
 	const cardRef = useRef<HTMLDivElement>(null);
+	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+	// Keep a ref to onRemove so timer callbacks never form stale closures
+	// even when the parent re-renders and passes a new function reference.
+	const onRemoveRef = useRef(onRemove);
+	useEffect(() => {
+		onRemoveRef.current = onRemove;
+	});
 
 	// Enter animation
 	useEffect(() => {
@@ -92,27 +112,76 @@ function ToastCard({
 		return () => cancelAnimationFrame(raf);
 	}, []);
 
-	// Auto-dismiss timer
+	// ── Imperative timer helpers ─────────────────────────────────────────
+
+	/** Fire exit animation then call onRemove. */
+	const triggerExit = useCallback(() => {
+		setExiting(true);
+		setTimeout(() => onRemoveRef.current(), 300);
+	}, []);
+
+	/** Start (or restart) the auto-dismiss countdown from the full duration. */
+	const startTimer = useCallback(
+		(duration: number) => {
+			if (timerRef.current) clearTimeout(timerRef.current);
+			timerRef.current = setTimeout(triggerExit, duration);
+		},
+		[triggerExit]
+	);
+
+	/** Pause the countdown without removing the toast. */
+	const stopTimer = useCallback(() => {
+		if (timerRef.current) {
+			clearTimeout(timerRef.current);
+			timerRef.current = null;
+		}
+	}, []);
+
+	// Start timer on mount; clean up on unmount.
+	// item.duration is fixed for the card's lifetime; startTimer/stopTimer are
+	// stable, so the empty dep array is intentional.
 	useEffect(() => {
-		const timer = setTimeout(() => {
-			setExiting(true);
-			setTimeout(onRemove, 300);
-		}, item.duration);
-		return () => clearTimeout(timer);
-	}, [item.duration, onRemove]);
+		startTimer(item.duration);
+		return stopTimer;
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
 
 	// ── Touch / pointer swipe ────────────────────────────────────────────
+	// Swipe is only committed once the pointer moves beyond SWIPE_THRESHOLD px
+	// horizontally so that a tap-to-select doesn't accidentally trigger it.
+	const SWIPE_THRESHOLD = 8;
+
 	const handlePointerDown = (e: React.PointerEvent) => {
 		startX.current = e.clientX;
 		currentX.current = e.clientX;
-		cardRef.current?.setPointerCapture(e.pointerId);
+		isSwiping.current = false;
+		// Pause countdown while the user is interacting.
+		stopTimer();
 	};
 
 	const handlePointerMove = (e: React.PointerEvent) => {
 		if (!startX.current) return;
 		currentX.current = e.clientX;
 		const dx = currentX.current - startX.current;
-		if (cardRef.current) {
+
+		// Commit to swipe mode once we cross the threshold —
+		// but only if the user isn't currently selecting text.
+		if (!isSwiping.current && Math.abs(dx) > SWIPE_THRESHOLD) {
+			const sel = window.getSelection();
+			const isSelectingText = sel !== null && !sel.isCollapsed;
+			if (isSelectingText) {
+				// User is dragging to select — abort swipe for this gesture.
+				startX.current = 0;
+				return;
+			}
+			isSwiping.current = true;
+			// Capture now so the rest of the drag is smooth even if the pointer
+			// leaves the element, and suppress text selection during the swipe.
+			cardRef.current?.setPointerCapture(e.pointerId);
+			if (cardRef.current) cardRef.current.style.cursor = 'grabbing';
+		}
+
+		if (isSwiping.current && cardRef.current) {
 			cardRef.current.style.transform = `translateX(${dx}px)`;
 			cardRef.current.style.opacity = `${Math.max(0, 1 - Math.abs(dx) / 200)}`;
 		}
@@ -120,14 +189,27 @@ function ToastCard({
 
 	const handlePointerUp = () => {
 		const dx = currentX.current - startX.current;
-		if (Math.abs(dx) > 80) {
-			setExiting(true);
-			setTimeout(onRemove, 200);
-		} else if (cardRef.current) {
-			cardRef.current.style.transform = '';
-			cardRef.current.style.opacity = '';
+		if (isSwiping.current && Math.abs(dx) > 80) {
+			// Swiped far enough — dismiss immediately.
+			triggerExit();
+		} else {
+			// Released — snap back, restore cursor, and reset the full timer.
+			if (cardRef.current) {
+				cardRef.current.style.transform = '';
+				cardRef.current.style.opacity = '';
+				cardRef.current.style.cursor = '';
+			}
+			startTimer(item.duration);
 		}
 		startX.current = 0;
+		isSwiping.current = false;
+	};
+
+	// ── Scroll inside the toast ──────────────────────────────────────────
+
+	/** User is reading — reset to the full countdown. */
+	const handleScroll = () => {
+		startTimer(item.duration);
 	};
 
 	return (
@@ -138,10 +220,12 @@ function ToastCard({
 			onPointerDown={handlePointerDown}
 			onPointerMove={handlePointerMove}
 			onPointerUp={handlePointerUp}
+			onScroll={handleScroll}
 			className={`
-				pointer-events-auto select-none touch-pan-y
+				pointer-events-auto select-text touch-pan-y
 				rounded-xl px-4 py-2.5 shadow-lg text-sm font-medium
-				transition-all duration-300 ease-out cursor-grab
+				transition-all duration-300 ease-out cursor-text
+				overflow-y-auto sm:max-h-28 max-h-20
 				${variantStyles[item.variant]}
 				${visible && !exiting ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'}
 			`}
@@ -165,14 +249,24 @@ export function ToastContainer() {
 	if (items.length === 0) return null;
 
 	return (
-		<div className="fixed top-4 right-4 z-9999 flex flex-col gap-2 pointer-events-none max-w-xs w-full">
-			{items.map((item) => (
-				<ToastCard
-					key={item.id}
-					item={item}
-					onRemove={() => handleRemove(item.id)}
-				/>
-			))}
+		<div className="fixed top-4 right-4 z-9999 flex flex-col gap-2 pointer-events-none sm:max-w-xs w-2/3">
+			{items.map((item, i) => {
+				// depth 0 = newest (bottom of list), depth n-1 = oldest (top of list)
+				const depth = items.length - 1 - i;
+				return (
+					<div
+						key={item.id}
+						style={{
+							transform: `scale(${1 - depth * 0.025})`,
+							opacity: Math.max(0.45, 1 - depth * 0.12),
+							transformOrigin: 'top center',
+							transition: 'transform 300ms ease, opacity 300ms ease',
+						}}
+					>
+						<ToastCard item={item} onRemove={() => handleRemove(item.id)} />
+					</div>
+				);
+			})}
 		</div>
 	);
 }
