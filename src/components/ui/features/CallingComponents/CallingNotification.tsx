@@ -6,6 +6,7 @@ import { Modal } from '@/components/ui/atoms/Modal';
 import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
 import { useCallSound } from '@/hooks/useCallSound';
 import { useState } from 'react';
+import { MediaControls } from './MediaControls';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -31,6 +32,10 @@ export interface CallingNotificationProps {
 	onReject: () => void;
 	/** Called when the user selects a snooze duration from the dropdown */
 	onSnooze?: (minutes: (typeof SNOOZE_OPTIONS)[number]['value']) => void;
+	/** Forwarded to MediaControls — called when user switches mic device */
+	onMicDeviceChange?: (deviceId: string) => void;
+	/** Forwarded to MediaControls — called when user switches camera device */
+	onCamDeviceChange?: (deviceId: string) => void;
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -44,6 +49,8 @@ export function CallingNotification({
 	onAccept,
 	onReject,
 	onSnooze,
+	onMicDeviceChange,
+	onCamDeviceChange,
 }: CallingNotificationProps) {
 	useCallSound(isOpen !== isLoading, 'incoming', 0.05);
 
@@ -139,6 +146,13 @@ export function CallingNotification({
 						<span className="text-xs text-gray-300 font-medium">Reject</span>
 					</div>
 				</div>
+
+				{/* ── Media controls ── */}
+				<MediaControls
+					isOpen={isOpen}
+					onMicDeviceChange={onMicDeviceChange}
+					onCamDeviceChange={onCamDeviceChange}
+				/>
 
 				{/* ── Snooze select ── */}
 				<div className="w-full mt-1 space-y-2">

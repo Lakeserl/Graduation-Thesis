@@ -4,6 +4,7 @@ import { RejectCallSVG } from '@/components/svg/RejectCallSVG';
 import { Modal } from '@/components/ui/atoms/Modal';
 import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
 import { useCallSound } from '@/hooks/useCallSound';
+import { MediaControls } from './MediaControls';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -15,6 +16,10 @@ export interface StartCallingProps {
 	calleeAvatar?: string | null;
 	/** Called when the user taps the End Call button */
 	onEndCall: () => void;
+	/** Forwarded to MediaControls — called when user switches mic device */
+	onMicDeviceChange?: (deviceId: string) => void;
+	/** Forwarded to MediaControls — called when user switches camera device */
+	onCamDeviceChange?: (deviceId: string) => void;
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -26,6 +31,8 @@ export function StartCalling({
 	calleeName,
 	calleeAvatar,
 	onEndCall,
+	onMicDeviceChange,
+	onCamDeviceChange,
 }: StartCallingProps) {
 	useCallSound(isOpen !== isLoading, 'outgoing', 0.1);
 
@@ -65,6 +72,13 @@ export function StartCalling({
 						<span className="animate-pulse">…</span>
 					</p>
 				</div>
+
+				{/* ── Media controls ── */}
+				<MediaControls
+					isOpen={isOpen}
+					onMicDeviceChange={onMicDeviceChange}
+					onCamDeviceChange={onCamDeviceChange}
+				/>
 
 				{/* ── End call button ── */}
 				<div className="flex flex-col items-center gap-2 mt-2">
