@@ -33,6 +33,7 @@
 		"react-dom": "19.2.3",
 		"react-redux": "^9.2.0",
 		"react-toastify": "^11.0.5",
+		"simple-peer": "^9.11.1",
 		"socket.io": "^4.8.3",
 		"socket.io-client": "^4.8.3"
 	},
@@ -41,6 +42,7 @@
 		"@types/node": "^20.19.27",
 		"@types/react": "^19.2.7",
 		"@types/react-dom": "^19.2.3",
+		"@types/simple-peer": "^9.11.9",
 		"cross-env": "^10.1.0",
 		"eslint": "^9.39.2",
 		"eslint-config-next": "16.1.1",

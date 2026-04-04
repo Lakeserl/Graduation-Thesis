@@ -11,7 +11,7 @@ import {
 	MediaDeviceEntry,
 	PermissionState,
 	useMediaDevices,
-} from './useMediaDevices';
+} from '../../../../hooks/useMediaDevices';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

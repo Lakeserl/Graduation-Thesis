@@ -1,4 +1,5 @@
 import CallManager from '@/websocket/manager/CallManager';
+import type Peer from 'simple-peer';
 import { Server as SocketIOServer } from 'socket.io';
 
 declare global {
@@ -16,4 +17,9 @@ export interface BEResponse<T> {
 	code: number;
 	success: boolean;
 	data: T;
+}
+
+export interface PeerData {
+	peerConnection: Peer.Instance;
+	stream: MediaStream | undefined;
 }
