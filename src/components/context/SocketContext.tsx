@@ -1,5 +1,6 @@
 'use client';
 
+import { useMediaDevices } from '@/hooks/useMediaDevices';
 import { acceptVideoCall, cancelVideoCall, declineVideoCall } from '@/lib/api';
 import { fullNameParser } from '@/lib/utilities';
 import {
@@ -7,6 +8,7 @@ import {
 	initSocket,
 	sendGateway,
 } from '@/lib/utilities/socketClient';
+import { PeerData } from '@/types';
 import {
 	CallIncomingData,
 	CallOutgoingData,
@@ -22,6 +24,7 @@ import {
 	useRef,
 	useState,
 } from 'react';
+import Peer, { SignalData } from 'simple-peer';
 import { Socket } from 'socket.io-client';
 import { toast } from '../ui/display/Toast';
 import { CallingNotification } from '../ui/features/CallingComponents/CallingNotification';
@@ -38,12 +41,27 @@ interface SocketContextValue {
 	 */
 	setIsActingCall: (acting: boolean) => void;
 	setIsHideCalling: (status: boolean) => void;
+	/**
+	 * The local media stream obtained from getUserMedia, stored here
+	 * for easy access across components without prop drilling or Redux.
+	 */
+	localStream: MediaStream | null;
+	onCallAccepted: (data: { callLogId: string }) => void;
+	onCalleeReceivedSignal: (data: {
+		callLogId: string;
+		sdp: SignalData;
+	}) => void;
+	onCallerReceivedAnswer: (data: {
+		callLogId: string;
+		sdp: SignalData;
+	}) => void;
 }
 
 const SocketContext = createContext<SocketContextValue | null>(null);
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const { getToken, isSignedIn } = useAuth();
+	const { selectedMicId, selectedCamId } = useMediaDevices();
 	const [socket, setSocket] = useState<Socket | null>(null);
 	const activeRef = useRef(true);
 	const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -57,6 +75,55 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	);
 	const [isActingCall, setIsActingCall] = useState(false);
 	const [isHideCalling, setIsHideCalling] = useState(false);
+	const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+	// Peer
+	const [peer, setPeer] = useState<PeerData | null>(null);
+	// Stable ref so callbacks always see the current peer without stale closures
+	const peerRef = useRef<Peer.Instance | null>(null);
+
+	// User camera
+	const getMediaStream = useCallback(async () => {
+		try {
+			const stream = await navigator.mediaDevices.getUserMedia({
+				audio: {
+					deviceId: selectedMicId ? { exact: selectedMicId } : undefined,
+				},
+				video: {
+					deviceId: selectedCamId ? { exact: selectedCamId } : undefined,
+					width: { ideal: 1280 },
+					height: { ideal: 720 },
+					frameRate: { ideal: 16, max: 30 },
+					facingMode: 'user',
+				},
+			});
+
+			setLocalStream(stream);
+			return stream;
+		} catch (error) {
+			console.error('Failed to get media stream:', error);
+			toast.error(
+				'Failed to access camera and microphone. Please check permissions and try again.'
+			);
+			setLocalStream(null);
+			return null;
+		}
+	}, [setLocalStream, selectedMicId, selectedCamId]);
+
+	const handleHangUp = useCallback(() => {
+		// todo: implement this.
+		// if (peer) {
+		// 	peer.peerConnection.destroy();
+		// 	setPeer(null);
+		// }
+		// if (localStream) {
+		// 	localStream.getTracks().forEach((track) => track.stop());
+		// 	setLocalStream(null);
+		// }
+		// setIncomingCall(null);
+		// setOutgoingCall(null);
+		// setIsActingCall(false);
+		// setIsHideCalling(false);
+	}, [peer, localStream]);
 
 	// Handle accepting an incoming call. This will be passed down to the CallingNotification
 	const handleAcceptCall = useCallback(async () => {
@@ -78,7 +145,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			toast.error((error as Error)?.message);
 		}
 	}, [socket, incomingCall]);
-
 	// Handle rejecting an incoming call. This will be passed down to the CallingNotification
 	const handleRejectCall = useCallback(
 		async (snooze?: number) => {
@@ -102,7 +168,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		},
 		[socket, incomingCall]
 	);
-
 	// Handle cancelling an outgoing call. This will be passed down to the StartCalling component
 	const handleCancelCall = useCallback(async () => {
 		setIsActingCall(true);
@@ -123,6 +188,123 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			toast.error((error as Error)?.message);
 		}
 	}, [socket, outgoingCall]);
+
+	const createPeer = useCallback(
+		(isInitiator: boolean) => {
+			if (!socket) return null;
+
+			const iceServers: RTCIceServer[] = [
+				{
+					urls: [
+						'stun:stun.l.google.com:19302',
+						'stun:stun1.l.google.com:19302',
+						'stun:stun2.l.google.com:19302',
+						'stun:stun3.l.google.com:19302',
+						'stun:stun4.l.google.com:19302',
+					],
+				},
+			];
+
+			const peer = new Peer({
+				initiator: isInitiator,
+				trickle: true,
+				config: { iceServers },
+			});
+
+			peer.on('stream', (stream) => {
+				setPeer((prev) => (prev ? { ...prev, stream } : null));
+			});
+			peer.on('error', console.error);
+			peer.on('close', () => handleHangUp());
+
+			/* eslint-disable @typescript-eslint/no-explicit-any */
+			const rtcPeerConnection: RTCPeerConnection = (peer as any)._pc;
+			rtcPeerConnection.onconnectionstatechange = () => {
+				const iceState = rtcPeerConnection.iceConnectionState;
+				if (iceState === 'disconnected' || iceState === 'failed')
+					handleHangUp();
+			};
+
+			return peer;
+		},
+		[socket, handleHangUp]
+	);
+
+	// After accepted (both will receive notify), only caller will create peer and
+	// send signal then receiver creates peer after receiving the signal, so we can
+	const onCallAccepted = useCallback(
+		(data: { callLogId: string }) => {
+			if (!socket?.id || !outgoingCall) return;
+
+			const newPeer = createPeer(true);
+			if (!newPeer) return;
+			peerRef.current = newPeer;
+			setPeer({ peerConnection: newPeer, stream: undefined });
+
+			newPeer.on('signal', (signalData: SignalData) => {
+				sendGateway({
+					op: GatewayOpcode.CALL_ACTION,
+					t: 'CALL_RECEIVE_OFFER',
+					d: {
+						callLogId: data.callLogId,
+						sdp: signalData,
+					},
+				});
+			});
+		},
+		[createPeer, socket, outgoingCall]
+	);
+
+	const onCalleeReceivedSignal = useCallback(
+		(data: { callLogId: string; sdp: SignalData }) => {
+			if (!socket?.id) return;
+
+			// Trickle ICE: server forwards every signal event separately.
+			// If the peer already exists, just pass the new signal to it.
+			if (peerRef.current) {
+				console.debug(
+					'Received caller signal (trickle ICE), passing to peer:',
+					data
+				);
+				peerRef.current.signal(data.sdp);
+				return;
+			}
+
+			if (!incomingCall) return;
+
+			const newPeer = createPeer(false);
+			if (!newPeer) return;
+			peerRef.current = newPeer;
+			setPeer({ peerConnection: newPeer, stream: undefined });
+
+			newPeer.on('signal', (signalData: SignalData) => {
+				sendGateway({
+					op: GatewayOpcode.CALL_ACTION,
+					t: 'CALL_RECEIVE_ANSWER',
+					d: {
+						callLogId: data.callLogId,
+						sdp: signalData,
+					},
+				});
+			});
+
+			newPeer.signal(data.sdp);
+		},
+		[createPeer, socket, incomingCall]
+	);
+
+	const onCallerReceivedAnswer = useCallback(
+		(data: { callLogId: string; sdp: SignalData }) => {
+			if (!peerRef.current) return;
+
+			console.debug(
+				'Received callee signal (trickle ICE), passing to peer:',
+				data
+			);
+			peerRef.current.signal(data.sdp);
+		},
+		[]
+	);
 
 	useEffect(() => {
 		activeRef.current = true;
@@ -216,6 +398,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				setOutgoingCall,
 				setIsHideCalling,
 				setIsActingCall,
+				localStream,
+				onCallAccepted,
+				onCalleeReceivedSignal,
+				onCallerReceivedAnswer,
 			}}
 		>
 			<CallingNotification

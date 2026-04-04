@@ -17,6 +17,8 @@
  * ─────────────────────────────────────────────────────────────────────────
  */
 
+import { SignalData } from 'simple-peer';
+
 // ---------------------------------------------------------------------------
 // Opcodes
 // ---------------------------------------------------------------------------
@@ -206,13 +208,13 @@ export interface CallEndedData {
 export interface CallOfferData {
 	callLogId: string;
 	/** The SDP offer produced by the caller's RTCPeerConnection. */
-	sdp: RTCSessionDescriptionInit;
+	sdp: SignalData;
 }
 
 export interface CallAnswerData {
 	callLogId: string;
 	/** The SDP answer produced by the callee's RTCPeerConnection. */
-	sdp: RTCSessionDescriptionInit;
+	sdp: SignalData;
 }
 
 export interface CallIceCandidateData {
@@ -230,13 +232,13 @@ export interface CallEndAction {
 export interface CallReceiveOfferAction {
 	callLogId: string;
 	/** SDP offer to be forwarded by the server to the remote peer. */
-	sdp: RTCSessionDescriptionInit;
+	sdp: SignalData;
 }
 
 export interface CallReceiveAnswerAction {
 	callLogId: string;
 	/** SDP answer to be forwarded by the server to the remote peer. */
-	sdp: RTCSessionDescriptionInit;
+	sdp: SignalData;
 }
 
 export interface CallReceiveIceCandidateAction {

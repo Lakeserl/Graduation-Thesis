@@ -31,6 +31,9 @@ export function GatewayListener() {
 		setIncomingCall,
 		setOutgoingCall,
 		setIsActingCall,
+		onCallAccepted,
+		onCalleeReceivedSignal,
+		onCallerReceivedAnswer,
 	} = useSocketContext();
 
 	const { updateConversation } = conversationsActions;
@@ -182,9 +185,10 @@ export function GatewayListener() {
 				 */
 				case GatewayEvent.CALL_ACCEPTED: {
 					const { callLogId, messageId } = payload.d;
+					setIsActingCall(true);
 					// todo: update state of calling message in message redux.
 					// todo: create STUN/TURN session and emit to server to let callee start WebRTC connection.
-					setIsActingCall(true);
+					onCallAccepted({ callLogId });
 					break;
 				}
 
@@ -201,6 +205,32 @@ export function GatewayListener() {
 					if (incomingCall) setIncomingCall(null);
 					if (outgoingCall) setOutgoingCall(null);
 					setIsActingCall(false);
+					break;
+				}
+
+				/**
+				 * @info - This event will be triggered for callee.
+				 * * When receiving a call offer from caller, we set the offer SDP in the incoming
+				 * call state so the callee can create peer and send answer back to caller.
+				 * * This is part of the WebRTC handshake process.
+				 * * The caller will emit this event after creating the peer and generating the offer SDP.
+				 */
+				case GatewayEvent.CALL_OFFER: {
+					const { callLogId, sdp } = payload.d;
+					onCalleeReceivedSignal({ callLogId, sdp });
+					break;
+				}
+
+				/**
+				 * @info - This event will be triggered for caller.
+				 * * When receiving a call answer from callee, we set the answer SDP in the outgoing
+				 * call state so the caller can complete the peer connection and establish the call.
+				 * * This is part of the WebRTC handshake process.
+				 * * The callee will emit this event after creating the peer and generating the answer SDP.
+				 */
+				case GatewayEvent.CALL_ANSWER: {
+					const { callLogId, sdp } = payload.d;
+					onCallerReceivedAnswer({ callLogId, sdp });
 					break;
 				}
 
@@ -239,6 +269,9 @@ export function GatewayListener() {
 		incomingCall,
 		outgoingCall,
 		setIsActingCall,
+		onCallAccepted,
+		onCalleeReceivedSignal,
+		onCallerReceivedAnswer,
 	]);
 
 	return null;
