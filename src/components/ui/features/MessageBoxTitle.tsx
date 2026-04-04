@@ -1,19 +1,25 @@
 'use client';
 
+import { useSocketContext } from '@/components/context/SocketContext';
 import { BackSVG } from '@/components/svg/BackSVG';
 import { InfoSVG } from '@/components/svg/InfoSVG';
 import { VideoCallSVG } from '@/components/svg/VideoCallSVG';
 import { Modal } from '@/components/ui/atoms/Modal';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useFetchUser } from '@/hooks/useFetchUser';
-import { acceptFriendRequest, rejectFriendRequest } from '@/lib/api';
+import {
+	acceptFriendRequest,
+	rejectFriendRequest,
+	requestVideoCall,
+} from '@/lib/api';
 import { ROUTES } from '@/lib/constants';
 import { fullNameParser } from '@/lib/utilities';
 import { friendsActions } from '@/redux/friends/FriendsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AvatarFrame } from '../display/AvatarFrame';
+import { toast } from '../display/Toast';
 import { LoadingAnimation } from '../feedback/LoadingAnimation';
 import { MessageUserInfo } from './MessageUserInfo';
 
@@ -23,12 +29,56 @@ interface MessageBoxTitleProps {
 
 export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 	const { user, isLoading } = useFetchUser(receiverId);
+	const { socket, setOutgoingCall } = useSocketContext();
 	const { isMobile } = useBreakpoint();
 	const [showMobileAwaitingToggle, setShowMobileAwaitingToggle] =
 		useState(false);
 	const [isSending, setIsSending] = useState(false);
+	const [isVideoCallRequest, setIsVideoCallRequest] = useState(false);
 	const [isInfoOpen, setIsInfoOpen] = useState(false);
 	const toggleRef = useRef<HTMLDivElement>(null);
+
+	const dispatch = useAppDispatch();
+	const { requests, sent, friends } = useAppSelector((state) => state.friends);
+
+	const requestId = requests[receiverId];
+	const isFriend = !!friends[receiverId];
+	const hasPendingRequest = !!requestId;
+	const hasSentRequest = !!sent[receiverId];
+
+	const handleVideoCallClick = useCallback(async () => {
+		try {
+			setIsVideoCallRequest(true);
+
+			if (!isFriend) return toast.error('You can only call your friends!');
+			if (!socket?.id)
+				return toast.error('Socket not connected. Please try again later.');
+
+			setIsVideoCallRequest(true);
+
+			const res = await requestVideoCall(receiverId, socket.id);
+			const data = await res.json();
+			if (!res.ok || !data.success) {
+				throw new Error(data.message || 'Failed to request video call');
+			}
+
+			const callLogId = data.data.callLogId;
+			setOutgoingCall({
+				callLogId,
+				callee: {
+					userId: receiverId,
+					firstName: user.firstName,
+					lastName: user.lastName,
+					avatar: user.avatar,
+				},
+			});
+		} catch (error) {
+			console.error(error);
+			toast.error((error as Error)?.message);
+		} finally {
+			setIsVideoCallRequest(false);
+		}
+	}, [isFriend, socket, receiverId, user, setOutgoingCall]);
 
 	useEffect(() => {
 		if (!showMobileAwaitingToggle) return;
@@ -40,14 +90,6 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 		document.addEventListener('mousedown', handleClickOutside);
 		return () => document.removeEventListener('mousedown', handleClickOutside);
 	}, [showMobileAwaitingToggle]);
-
-	const dispatch = useAppDispatch();
-	const { requests, sent, friends } = useAppSelector((state) => state.friends);
-
-	const requestId = requests[receiverId];
-	const isFriend = !!friends[receiverId];
-	const hasPendingRequest = !!requestId;
-	const hasSentRequest = !!sent[receiverId];
 
 	if (isLoading) {
 		return (
@@ -181,7 +223,8 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 					<button
 						className="p-2 sm:p-1.5 rounded-full transition shadow-sm bg-gray-200 text-gray-600 hover:bg-indigo-200"
 						title="Video Call"
-						disabled={true}
+						disabled={!isFriend || isVideoCallRequest}
+						onClick={handleVideoCallClick}
 					>
 						<VideoCallSVG />
 					</button>

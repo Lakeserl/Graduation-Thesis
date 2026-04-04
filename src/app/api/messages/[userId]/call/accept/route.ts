@@ -73,6 +73,10 @@ export async function POST(
 			callLogId: callManager.callId,
 			messageId: callManager.messageId,
 		});
+		dispatchCallAccepted(user.id, {
+			callLogId: callManager.callId,
+			messageId: callManager.messageId,
+		});
 		// todo: receive this event in caller client and show "Call accepted" notification, also update the call log message status to "Answered" in real-time
 
 		// Join the receiver to the call session, initialize the WebRTC connection, and start the call

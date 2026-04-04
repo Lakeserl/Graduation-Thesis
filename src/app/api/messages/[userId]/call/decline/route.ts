@@ -69,8 +69,16 @@ export async function POST(
 			global.callCooldowns.set(cooldownKey, cooldownExpiry);
 		}
 
+		// Remove from active sessions and mark users as not in call
+		global.activeCallSessions.get(callId)?.dispose();
+
 		// Notify caller via WebSocket
 		dispatchCallRejected(callerId, {
+			callLogId: callManager.callId,
+			messageId: callManager.messageId,
+			reason: 'declined',
+		});
+		dispatchCallRejected(user.id, {
 			callLogId: callManager.callId,
 			messageId: callManager.messageId,
 			reason: 'declined',

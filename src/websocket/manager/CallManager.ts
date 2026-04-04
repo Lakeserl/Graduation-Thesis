@@ -3,7 +3,12 @@ import { dispatchCallRejected } from '../gateway';
 export interface CallManagerOptions {
 	messageId: string;
 	callId: string;
-	callerId: string;
+	callerData: {
+		userId: string;
+		firstName: string;
+		lastName: string;
+		avatar: string | null;
+	};
 	callerSocketId: string;
 	receiverId: string;
 }
@@ -17,7 +22,12 @@ class CallManager {
 	 * Call Log Id.
 	 */
 	callId: string;
-	callerId: string;
+	callerData: {
+		userId: string;
+		firstName: string;
+		lastName: string;
+		avatar: string | null;
+	};
 	callerSocketId: string; // Socket ID of the caller
 	receiverId: string;
 	receiverSocketId: string | null = null; // Socket ID of the receiver
@@ -27,7 +37,7 @@ class CallManager {
 	constructor(options: CallManagerOptions) {
 		this.messageId = options.messageId;
 		this.callId = options.callId;
-		this.callerId = options.callerId;
+		this.callerData = options.callerData;
 		this.callerSocketId = options.callerSocketId;
 		this.receiverId = options.receiverId;
 
@@ -39,6 +49,10 @@ class CallManager {
 		this.callerSocket?.join(this.callId);
 
 		this.#initialize();
+	}
+
+	get callerId() {
+		return this.callerData.userId;
 	}
 
 	/**
@@ -71,7 +85,7 @@ class CallManager {
 				dispatchCallRejected(this.callerId, payload);
 				dispatchCallRejected(this.receiverId, payload);
 
-				this.#dispose();
+				this.dispose();
 			},
 			2 * 60 * 1000
 		); // 2 minutes
@@ -81,13 +95,19 @@ class CallManager {
 		this.receiverSocketId = socketId;
 
 		// Clear the unanswered call timeout since the receiver has joined
+		this.#clearTimeout();
+	}
+
+	#clearTimeout() {
 		if (this.unansweredCallTimeout) {
 			clearTimeout(this.unansweredCallTimeout);
 			this.unansweredCallTimeout = null;
 		}
 	}
 
-	#dispose() {
+	dispose() {
+		this.#clearTimeout();
+
 		// Clean up global state
 		global.activeCallSessions.delete(this.callId);
 		global.usersInCall.delete(this.callerId);

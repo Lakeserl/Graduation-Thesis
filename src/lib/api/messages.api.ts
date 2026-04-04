@@ -60,3 +60,57 @@ export async function sendMessage(
 	});
 	return res;
 }
+
+/** Request a video call with another user. */
+export async function requestVideoCall(otherUserId: string, socketId: string) {
+	const res = await fetch(`/api/messages/${otherUserId}/call`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ socketId }),
+	});
+	return res;
+}
+
+/** Accept a video call from another user. */
+export async function acceptVideoCall(
+	userId: string,
+	callId: string,
+	socketId: string
+) {
+	const res = await fetch(`/api/messages/${userId}/call/accept`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ callId, socketId }),
+	});
+	return res;
+}
+
+/**
+ * Reject a video call from another user.
+ *
+ * @param snoozeDuration Optional duration (in minutes) to block the caller from sending new requests after rejection.
+ */
+export async function declineVideoCall(
+	userId: string,
+	callId: string,
+	snoozeDuration?: number
+) {
+	const res = await fetch(`/api/messages/${userId}/call/decline`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ callId, penaltyDuration: snoozeDuration }),
+	});
+	return res;
+}
+
+/**
+ * Cancel a video call request.
+ */
+export async function cancelVideoCall(userId: string, callId: string) {
+	const res = await fetch(`/api/messages/${userId}/call/cancel`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ callId }),
+	});
+	return res;
+}

@@ -176,6 +176,16 @@ export interface CallIncomingData {
 	};
 }
 
+export interface CallOutgoingData {
+	callLogId: string;
+	callee: {
+		userId: string;
+		firstName: string;
+		lastName: string;
+		avatar: string | null;
+	};
+}
+
 export interface CallAcceptedData {
 	messageId: string;
 	callLogId: string;

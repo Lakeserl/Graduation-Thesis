@@ -24,7 +24,14 @@ export function GatewayListener() {
 	const { user } = useUser();
 	const dispatch = useAppDispatch();
 	const store = useAppStore();
-	const { socket, setIncomingCall } = useSocketContext();
+	const {
+		socket,
+		incomingCall,
+		outgoingCall,
+		setIncomingCall,
+		setOutgoingCall,
+		setIsActingCall,
+	} = useSocketContext();
 
 	const { updateConversation } = conversationsActions;
 	const { addMessage } = messagesActions;
@@ -175,9 +182,9 @@ export function GatewayListener() {
 				 */
 				case GatewayEvent.CALL_ACCEPTED: {
 					const { callLogId, messageId } = payload.d;
-					// todo: update state of ccalling message in message redux.
+					// todo: update state of calling message in message redux.
 					// todo: create STUN/TURN session and emit to server to let callee start WebRTC connection.
-					setIncomingCall(null);
+					setIsActingCall(true);
 					break;
 				}
 
@@ -191,7 +198,9 @@ export function GatewayListener() {
 				case GatewayEvent.CALL_REJECTED: {
 					const { callLogId, messageId, reason } = payload.d;
 					// todo: update state of calling message in message redux.
-					setIncomingCall(null);
+					if (incomingCall) setIncomingCall(null);
+					if (outgoingCall) setOutgoingCall(null);
+					setIsActingCall(false);
 					break;
 				}
 
@@ -226,6 +235,10 @@ export function GatewayListener() {
 		setBeBlocked,
 		removeBeBlocked,
 		setIncomingCall,
+		setOutgoingCall,
+		incomingCall,
+		outgoingCall,
+		setIsActingCall,
 	]);
 
 	return null;

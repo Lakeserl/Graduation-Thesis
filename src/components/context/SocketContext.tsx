@@ -1,5 +1,7 @@
 'use client';
 
+import { acceptVideoCall, cancelVideoCall, declineVideoCall } from '@/lib/api';
+import { fullNameParser } from '@/lib/utilities';
 import {
 	disconnectSocket,
 	initSocket,
@@ -7,17 +9,35 @@ import {
 } from '@/lib/utilities/socketClient';
 import {
 	CallIncomingData,
+	CallOutgoingData,
 	GatewayOpcode,
 	ServerToClientPayload,
 } from '@/websocket/protocol';
 import { useAuth } from '@clerk/nextjs';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+} from 'react';
 import { Socket } from 'socket.io-client';
+import { toast } from '../ui/display/Toast';
+import { CallingNotification } from '../ui/features/CallingComponents/CallingNotification';
+import { StartCalling } from '../ui/features/CallingComponents/StartCalling';
 
 interface SocketContextValue {
 	socket: Socket | null;
 	incomingCall: CallIncomingData | null;
+	outgoingCall: CallOutgoingData | null;
 	setIncomingCall: (data: CallIncomingData | null) => void;
+	setOutgoingCall: (data: CallOutgoingData | null) => void;
+	/**
+	 * Blocking from interaction with accept, reject, cancel buttons etc...
+	 */
+	setIsActingCall: (acting: boolean) => void;
+	setIsHideCalling: (status: boolean) => void;
 }
 
 const SocketContext = createContext<SocketContextValue | null>(null);
@@ -32,6 +52,77 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const [incomingCall, setIncomingCall] = useState<CallIncomingData | null>(
 		null
 	);
+	const [outgoingCall, setOutgoingCall] = useState<CallOutgoingData | null>(
+		null
+	);
+	const [isActingCall, setIsActingCall] = useState(false);
+	const [isHideCalling, setIsHideCalling] = useState(false);
+
+	// Handle accepting an incoming call. This will be passed down to the CallingNotification
+	const handleAcceptCall = useCallback(async () => {
+		setIsActingCall(true);
+		try {
+			if (!socket?.id || !incomingCall) return;
+
+			const res = await acceptVideoCall(
+				incomingCall.caller.userId,
+				incomingCall.callLogId,
+				socket.id
+			);
+			const data = await res.json();
+			if (!res.ok || !data.success) {
+				throw new Error(data.message || 'Failed to accept video call');
+			}
+		} catch (error) {
+			console.error(error);
+			toast.error((error as Error)?.message);
+		}
+	}, [socket, incomingCall]);
+
+	// Handle rejecting an incoming call. This will be passed down to the CallingNotification
+	const handleRejectCall = useCallback(
+		async (snooze?: number) => {
+			setIsActingCall(true);
+			try {
+				if (!socket?.id || !incomingCall) return;
+
+				const res = await declineVideoCall(
+					incomingCall.caller.userId,
+					incomingCall.callLogId,
+					snooze
+				);
+				const data = await res.json();
+				if (!res.ok || !data.success) {
+					throw new Error(data.message || 'Failed to decline video call');
+				}
+			} catch (error) {
+				console.error(error);
+				toast.error((error as Error)?.message);
+			}
+		},
+		[socket, incomingCall]
+	);
+
+	// Handle cancelling an outgoing call. This will be passed down to the StartCalling component
+	const handleCancelCall = useCallback(async () => {
+		setIsActingCall(true);
+		try {
+			if (!socket?.id || !outgoingCall) return;
+
+			// We can reuse the declineVideoCall API for cancellation since the server handles them similarly
+			const res = await cancelVideoCall(
+				outgoingCall.callee.userId,
+				outgoingCall.callLogId
+			);
+			const data = await res.json();
+			if (!res.ok || !data.success) {
+				throw new Error(data.message || 'Failed to cancel video call');
+			}
+		} catch (error) {
+			console.error(error);
+			toast.error((error as Error)?.message);
+		}
+	}, [socket, outgoingCall]);
 
 	useEffect(() => {
 		activeRef.current = true;
@@ -116,7 +207,41 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	}, []);
 
 	return (
-		<SocketContext.Provider value={{ socket, incomingCall, setIncomingCall }}>
+		<SocketContext.Provider
+			value={{
+				socket,
+				incomingCall,
+				outgoingCall,
+				setIncomingCall,
+				setOutgoingCall,
+				setIsHideCalling,
+				setIsActingCall,
+			}}
+		>
+			<CallingNotification
+				callerName={fullNameParser(
+					incomingCall?.caller.firstName,
+					incomingCall?.caller.lastName
+				)}
+				callerAvatar={incomingCall?.caller.avatar || ''}
+				isOpen={!!incomingCall && !isHideCalling}
+				isLoading={isActingCall}
+				onReject={handleRejectCall}
+				onAccept={handleAcceptCall}
+				onSnooze={(minutes) => handleRejectCall(minutes)}
+				onClose={() => {}}
+			/>
+			<StartCalling
+				calleeName={fullNameParser(
+					outgoingCall?.callee.firstName,
+					outgoingCall?.callee.lastName
+				)}
+				calleeAvatar={outgoingCall?.callee.avatar || ''}
+				isOpen={!!outgoingCall && !isHideCalling}
+				isLoading={isActingCall}
+				onEndCall={handleCancelCall}
+				onClose={() => {}}
+			/>
 			{children}
 		</SocketContext.Provider>
 	);

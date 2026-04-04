@@ -52,7 +52,7 @@ export function CallingNotification({
 	onMicDeviceChange,
 	onCamDeviceChange,
 }: CallingNotificationProps) {
-	useCallSound(isOpen !== isLoading, 'incoming', 0.05);
+	useCallSound(isOpen && !isLoading, 'incoming', 0.05);
 
 	const [snoozedMinutes, setSnoozedMinutes] = useState<number | ''>('');
 

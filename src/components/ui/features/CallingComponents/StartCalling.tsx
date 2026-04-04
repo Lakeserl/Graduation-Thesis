@@ -34,7 +34,7 @@ export function StartCalling({
 	onMicDeviceChange,
 	onCamDeviceChange,
 }: StartCallingProps) {
-	useCallSound(isOpen !== isLoading, 'outgoing', 0.1);
+	useCallSound(isOpen && !isLoading, 'outgoing', 0.05);
 
 	const handleEndCall = () => {
 		onEndCall();

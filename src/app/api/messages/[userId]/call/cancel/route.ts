@@ -54,8 +54,16 @@ export async function POST(
 		// Change call state for message log to "CANCELLED"
 		await callLogService.updateCallStatus(callId, 'CANCELLED');
 
+		// Remove from active sessions and mark users as not in call
+		global.activeCallSessions.get(callId)?.dispose();
+
 		// Notify receiver via WebSocket
 		dispatchCallRejected(receiverId, {
+			callLogId: callManager.callId,
+			messageId: callManager.messageId,
+			reason: 'cancelled',
+		});
+		dispatchCallRejected(user.id, {
 			callLogId: callManager.callId,
 			messageId: callManager.messageId,
 			reason: 'cancelled',

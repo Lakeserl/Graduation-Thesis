@@ -9,6 +9,7 @@ import {
 	HeartbeatAckPayload,
 	HelloPayload,
 } from './websocket/protocol';
+import RetrieveCurrent from './websocket/utilities/RetrieveCurrent';
 
 const dev = process.env.NODE_ENV !== 'production';
 
@@ -48,7 +49,7 @@ app.prepare().then(() => {
 	// Sets socket.data.userId on success; rejects with an error otherwise.
 	io.use(authenticateSocket);
 
-	io.on('connection', (socket) => {
+	io.on('connection', async (socket) => {
 		const userId = socket.data.userId as string;
 		console.log(`[Gateway] User ${userId} connected (socket ${socket.id})`);
 
@@ -97,6 +98,9 @@ app.prepare().then(() => {
 		socket.on('disconnect', () => {
 			console.log(`[Gateway] User ${userId} disconnected`);
 		});
+
+		// ── Retrieve current state ─────────────────────────────────────────────
+		RetrieveCurrent(socket);
 	});
 
 	httpServer

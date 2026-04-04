@@ -104,7 +104,7 @@ export async function POST(
 		const callManager = new CallManager({
 			messageId: message.id,
 			callId: callLog.id,
-			callerId: user.id,
+			callerData: callerData,
 			callerSocketId: socketId,
 			receiverId,
 		});

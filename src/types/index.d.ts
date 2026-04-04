@@ -10,3 +10,10 @@ declare global {
 	/** userId → callLogId (user is in call or ringing) */
 	var usersInCall: Map<string, string>;
 }
+
+export interface BEResponse<T> {
+	message: string;
+	code: number;
+	success: boolean;
+	data: T;
+}
