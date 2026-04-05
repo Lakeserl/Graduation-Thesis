@@ -66,7 +66,7 @@ export async function POST(
 		}
 
 		// ── Check if receiver is already in a call ─────────────────────
-		const receiverCallId = global.usersInCall?.get(receiverId);
+		const receiverCallId = global.usersInCall.get(receiverId);
 		if (receiverCallId) {
 			return Response(
 				{ message: 'User is currently in another call.' },
@@ -75,7 +75,7 @@ export async function POST(
 		}
 
 		// ── Check if caller is already in a call ───────────────────────
-		const callerCallId = global.usersInCall?.get(user.id);
+		const callerCallId = global.usersInCall.get(user.id);
 		if (callerCallId) {
 			return Response(
 				{ message: 'You are already in a call.' },

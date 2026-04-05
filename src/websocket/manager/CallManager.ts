@@ -93,6 +93,7 @@ class CallManager {
 
 	receiverJoin(socketId: string) {
 		this.receiverSocketId = socketId;
+		this.receiverSocket?.join(this.callId);
 
 		// Clear the unanswered call timeout since the receiver has joined
 		this.#clearTimeout();

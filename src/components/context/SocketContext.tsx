@@ -32,8 +32,6 @@ import { StartCalling } from '../ui/features/CallingComponents/StartCalling';
 
 interface SocketContextValue {
 	socket: Socket | null;
-	incomingCall: CallIncomingData | null;
-	outgoingCall: CallOutgoingData | null;
 	setIncomingCall: (data: CallIncomingData | null) => void;
 	setOutgoingCall: (data: CallOutgoingData | null) => void;
 	/**
@@ -78,8 +76,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const [localStream, setLocalStream] = useState<MediaStream | null>(null);
 	// Peer
 	const [peer, setPeer] = useState<PeerData | null>(null);
-	// Stable ref so callbacks always see the current peer without stale closures
-	const peerRef = useRef<Peer.Instance | null>(null);
 
 	// User camera
 	const getMediaStream = useCallback(async () => {
@@ -221,6 +217,12 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			const rtcPeerConnection: RTCPeerConnection = (peer as any)._pc;
 			rtcPeerConnection.onconnectionstatechange = () => {
 				const iceState = rtcPeerConnection.iceConnectionState;
+				console.log(`[WebRTC] ICE connection state changed: ${iceState}`);
+				if (iceState === 'connected') {
+					console.log('[WebRTC] Peer connection established');
+					peer.send('Hello world!');
+				}
+
 				if (iceState === 'disconnected' || iceState === 'failed')
 					handleHangUp();
 			};
@@ -236,12 +238,22 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		(data: { callLogId: string }) => {
 			if (!socket?.id || !outgoingCall) return;
 
+			console.log(
+				`[SocketContext] call accepted for callLogId ${data.callLogId}, creating peer as caller...`
+			);
+
 			const newPeer = createPeer(true);
 			if (!newPeer) return;
-			peerRef.current = newPeer;
 			setPeer({ peerConnection: newPeer, stream: undefined });
 
+			newPeer.on('data', (data) => {
+				console.log('[WebRTC] Received data from callee:', data);
+			});
+
 			newPeer.on('signal', (signalData: SignalData) => {
+				console.log(
+					`[SocketContext] sending call offer signal for callLogId ${data.callLogId}...`
+				);
 				sendGateway({
 					op: GatewayOpcode.CALL_ACTION,
 					t: 'CALL_RECEIVE_OFFER',
@@ -257,25 +269,19 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
 	const onCalleeReceivedSignal = useCallback(
 		(data: { callLogId: string; sdp: SignalData }) => {
-			if (!socket?.id) return;
+			if (!socket?.id || !incomingCall) return;
 
-			// Trickle ICE: server forwards every signal event separately.
-			// If the peer already exists, just pass the new signal to it.
-			if (peerRef.current) {
-				console.debug(
-					'Received caller signal (trickle ICE), passing to peer:',
-					data
-				);
-				peerRef.current.signal(data.sdp);
-				return;
-			}
-
-			if (!incomingCall) return;
+			console.log(
+				`[SocketContext] received call offer signal for callLogId ${data.callLogId}, creating peer as callee...`
+			);
 
 			const newPeer = createPeer(false);
 			if (!newPeer) return;
-			peerRef.current = newPeer;
 			setPeer({ peerConnection: newPeer, stream: undefined });
+
+			newPeer.on('data', (data) => {
+				console.log('[WebRTC] Received data from caller:', data);
+			});
 
 			newPeer.on('signal', (signalData: SignalData) => {
 				sendGateway({
@@ -288,6 +294,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				});
 			});
 
+			// The first signal from caller is the offer SDP, we need
+			// to signal it to the peer to generate the answer SDP.
 			newPeer.signal(data.sdp);
 		},
 		[createPeer, socket, incomingCall]
@@ -295,15 +303,17 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
 	const onCallerReceivedAnswer = useCallback(
 		(data: { callLogId: string; sdp: SignalData }) => {
-			if (!peerRef.current) return;
+			if (!peer) return;
 
-			console.debug(
-				'Received callee signal (trickle ICE), passing to peer:',
+			console.log(
+				`[SocketContext] received callee signal (trickle ICE) for callLogId ${data.callLogId}, passing to peer:`,
 				data
 			);
-			peerRef.current.signal(data.sdp);
+			// Complete the WebRTC handshake by signaling
+			// the answer SDP from callee to the caller peer
+			peer.peerConnection.signal(data.sdp);
 		},
-		[]
+		[peer]
 	);
 
 	useEffect(() => {
@@ -392,8 +402,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		<SocketContext.Provider
 			value={{
 				socket,
-				incomingCall,
-				outgoingCall,
 				setIncomingCall,
 				setOutgoingCall,
 				setIsHideCalling,

@@ -14,13 +14,23 @@ const RetrieveCurrent = (socket: Socket) => {
 	if (isInCall) {
 		const callSession = global.activeCallSessions.get(isInCall);
 		if (callSession && !callSession.receiverSocketId) {
-			socket.emit(
-				'gateway',
-				buildDispatch(GatewayEvent.CALL_INCOMING, {
-					callLogId: callSession.callId,
-					caller: callSession.callerData,
-				})
-			);
+			// Delay the notification a bit to ensure the client has set up the event listener for CALL_INCOMING
+			setTimeout(() => {
+				// Recheck if the user is still in the same call session
+				// and has not joined yet before emitting the notification
+				// before emitting the event after 2 seconds
+				if (
+					global.activeCallSessions.get(isInCall)?.receiverSocketId ===
+					undefined
+				)
+					socket.emit(
+						'gateway',
+						buildDispatch(GatewayEvent.CALL_INCOMING, {
+							callLogId: callSession.callId,
+							caller: callSession.callerData,
+						})
+					);
+			}, 2000);
 		}
 	}
 };

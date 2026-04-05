@@ -11,7 +11,7 @@ import {
 	ServerToClientPayload,
 } from '@/websocket/protocol';
 import { useUser } from '@clerk/nextjs';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
  * Headless component — renders nothing.
@@ -26,8 +26,6 @@ export function GatewayListener() {
 	const store = useAppStore();
 	const {
 		socket,
-		incomingCall,
-		outgoingCall,
 		setIncomingCall,
 		setOutgoingCall,
 		setIsActingCall,
@@ -35,6 +33,18 @@ export function GatewayListener() {
 		onCalleeReceivedSignal,
 		onCallerReceivedAnswer,
 	} = useSocketContext();
+
+	// Latest-ref pattern: always points to the current callback without being
+	// a reactive dep — prevents the gateway effect from re-subscribing every
+	// time incomingCall/outgoingCall state changes inside SocketContext.
+	const onCallAcceptedRef = useRef(onCallAccepted);
+	const onCalleeReceivedSignalRef = useRef(onCalleeReceivedSignal);
+	const onCallerReceivedAnswerRef = useRef(onCallerReceivedAnswer);
+	useLayoutEffect(() => {
+		onCallAcceptedRef.current = onCallAccepted;
+		onCalleeReceivedSignalRef.current = onCalleeReceivedSignal;
+		onCallerReceivedAnswerRef.current = onCallerReceivedAnswer;
+	});
 
 	const { updateConversation } = conversationsActions;
 	const { addMessage } = messagesActions;
@@ -184,11 +194,10 @@ export function GatewayListener() {
 				 * the callee start the WebRTC connection
 				 */
 				case GatewayEvent.CALL_ACCEPTED: {
-					const { callLogId, messageId } = payload.d;
+					const { callLogId } = payload.d;
 					setIsActingCall(true);
 					// todo: update state of calling message in message redux.
-					// todo: create STUN/TURN session and emit to server to let callee start WebRTC connection.
-					onCallAccepted({ callLogId });
+					onCallAcceptedRef.current({ callLogId });
 					break;
 				}
 
@@ -200,10 +209,9 @@ export function GatewayListener() {
 				 * so we don't assume the perspective and just clear the incoming call state.
 				 */
 				case GatewayEvent.CALL_REJECTED: {
-					const { callLogId, messageId, reason } = payload.d;
 					// todo: update state of calling message in message redux.
-					if (incomingCall) setIncomingCall(null);
-					if (outgoingCall) setOutgoingCall(null);
+					setIncomingCall(null);
+					setOutgoingCall(null);
 					setIsActingCall(false);
 					break;
 				}
@@ -217,7 +225,7 @@ export function GatewayListener() {
 				 */
 				case GatewayEvent.CALL_OFFER: {
 					const { callLogId, sdp } = payload.d;
-					onCalleeReceivedSignal({ callLogId, sdp });
+					onCalleeReceivedSignalRef.current({ callLogId, sdp });
 					break;
 				}
 
@@ -230,7 +238,7 @@ export function GatewayListener() {
 				 */
 				case GatewayEvent.CALL_ANSWER: {
 					const { callLogId, sdp } = payload.d;
-					onCallerReceivedAnswer({ callLogId, sdp });
+					onCallerReceivedAnswerRef.current({ callLogId, sdp });
 					break;
 				}
 
@@ -266,12 +274,7 @@ export function GatewayListener() {
 		removeBeBlocked,
 		setIncomingCall,
 		setOutgoingCall,
-		incomingCall,
-		outgoingCall,
 		setIsActingCall,
-		onCallAccepted,
-		onCalleeReceivedSignal,
-		onCallerReceivedAnswer,
 	]);
 
 	return null;
