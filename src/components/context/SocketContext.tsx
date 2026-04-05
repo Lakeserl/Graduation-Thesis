@@ -212,17 +212,16 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			});
 			peer.on('error', console.error);
 			peer.on('close', () => handleHangUp());
+			peer.on('connect', () => {
+				console.log('[WebRTC] Data channel open — peer connected');
+				peer.send('Hello world!');
+			});
 
 			/* eslint-disable @typescript-eslint/no-explicit-any */
 			const rtcPeerConnection: RTCPeerConnection = (peer as any)._pc;
 			rtcPeerConnection.onconnectionstatechange = () => {
 				const iceState = rtcPeerConnection.iceConnectionState;
 				console.log(`[WebRTC] ICE connection state changed: ${iceState}`);
-				if (iceState === 'connected') {
-					console.log('[WebRTC] Peer connection established');
-					peer.send('Hello world!');
-				}
-
 				if (iceState === 'disconnected' || iceState === 'failed')
 					handleHangUp();
 			};
@@ -247,7 +246,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			setPeer({ peerConnection: newPeer, stream: undefined });
 
 			newPeer.on('data', (data) => {
-				console.log('[WebRTC] Received data from callee:', data);
+				console.log(
+					'[WebRTC] Received data from callee:',
+					Buffer.from(data).toString()
+				);
 			});
 
 			newPeer.on('signal', (signalData: SignalData) => {
@@ -280,7 +282,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			setPeer({ peerConnection: newPeer, stream: undefined });
 
 			newPeer.on('data', (data) => {
-				console.log('[WebRTC] Received data from caller:', data);
+				console.log(
+					'[WebRTC] Received data from caller:',
+					Buffer.from(data).toString()
+				);
 			});
 
 			newPeer.on('signal', (signalData: SignalData) => {
