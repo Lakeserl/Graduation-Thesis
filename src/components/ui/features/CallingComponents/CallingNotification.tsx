@@ -32,10 +32,6 @@ export interface CallingNotificationProps {
 	onReject: () => void;
 	/** Called when the user selects a snooze duration from the dropdown */
 	onSnooze?: (minutes: (typeof SNOOZE_OPTIONS)[number]['value']) => void;
-	/** Forwarded to MediaControls — called when user switches mic device */
-	onMicDeviceChange?: (deviceId: string) => void;
-	/** Forwarded to MediaControls — called when user switches camera device */
-	onCamDeviceChange?: (deviceId: string) => void;
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -49,8 +45,6 @@ export function CallingNotification({
 	onAccept,
 	onReject,
 	onSnooze,
-	onMicDeviceChange,
-	onCamDeviceChange,
 }: CallingNotificationProps) {
 	useCallSound(isOpen && !isLoading, 'incoming', 0.05);
 
@@ -148,11 +142,7 @@ export function CallingNotification({
 				</div>
 
 				{/* ── Media controls ── */}
-				<MediaControls
-					isOpen={isOpen}
-					onMicDeviceChange={onMicDeviceChange}
-					onCamDeviceChange={onCamDeviceChange}
-				/>
+				<MediaControls isOpen={isOpen} />
 
 				{/* ── Snooze select ── */}
 				<div className="w-full mt-1 space-y-2">

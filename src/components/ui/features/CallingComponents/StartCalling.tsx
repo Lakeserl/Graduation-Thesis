@@ -16,10 +16,6 @@ export interface StartCallingProps {
 	calleeAvatar?: string | null;
 	/** Called when the user taps the End Call button */
 	onEndCall: () => void;
-	/** Forwarded to MediaControls — called when user switches mic device */
-	onMicDeviceChange?: (deviceId: string) => void;
-	/** Forwarded to MediaControls — called when user switches camera device */
-	onCamDeviceChange?: (deviceId: string) => void;
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -31,8 +27,6 @@ export function StartCalling({
 	calleeName,
 	calleeAvatar,
 	onEndCall,
-	onMicDeviceChange,
-	onCamDeviceChange,
 }: StartCallingProps) {
 	useCallSound(isOpen && !isLoading, 'outgoing', 0.05);
 
@@ -74,11 +68,7 @@ export function StartCalling({
 				</div>
 
 				{/* ── Media controls ── */}
-				<MediaControls
-					isOpen={isOpen}
-					onMicDeviceChange={onMicDeviceChange}
-					onCamDeviceChange={onCamDeviceChange}
-				/>
+				<MediaControls isOpen={isOpen} />
 
 				{/* ── End call button ── */}
 				<div className="flex flex-col items-center gap-2 mt-2">
