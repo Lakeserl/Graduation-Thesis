@@ -77,8 +77,19 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const [isActingCall, setIsActingCall] = useState(false);
 	const [isCallAccepted, setIsCallAccepted] = useState(false);
 	const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+	// Ref mirror of localStream — ensures handleHangUp always sees the
+	// current stream even when invoked from a stale closure (e.g. peer 'close').
+	const localStreamRef = useRef<MediaStream | null>(null);
 	// Peer
 	const [peer, setPeer] = useState<PeerData | null>(null);
+	// Ref to the raw simple-peer instance — used to forward trickle ICE
+	// candidates that arrive while the async peer-creation is still in flight
+	// (before setPeer has committed to state).
+	const peerRef = useRef<Peer.Instance | null>(null);
+	// Queue for ICE candidates that arrive before the callee peer is ready.
+	const pendingIceCandidates = useRef<SignalData[]>([]);
+	// Set to true once the data channel is open — stops further signaling.
+	const peerConnected = useRef(false);
 
 	// User camera
 	const getMediaStream = useCallback(async () => {
@@ -97,6 +108,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			});
 
 			setLocalStream(stream);
+			localStreamRef.current = stream;
 			return stream;
 		} catch (error) {
 			console.error('Failed to get media stream:', error);
@@ -104,24 +116,31 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				'Failed to access camera and microphone. Please check permissions and try again.'
 			);
 			setLocalStream(null);
+			localStreamRef.current = null;
 			return null;
 		}
 	}, [setLocalStream, selectedMicId, selectedCamId]);
 
 	const handleHangUp = useCallback(() => {
-		if (peer) {
-			peer.peerConnection.destroy();
-			setPeer(null);
+		if (peerRef.current) {
+			peerRef.current.destroy();
 		}
-		if (localStream) {
-			localStream.getTracks().forEach((track) => track.stop());
-			setLocalStream(null);
+		peerRef.current = null;
+		setPeer(null);
+		pendingIceCandidates.current = [];
+		peerConnected.current = false;
+		// Use the ref to always access the current stream, even from stale closures.
+		const stream = localStreamRef.current;
+		if (stream) {
+			stream.getTracks().forEach((track) => track.stop());
 		}
+		localStreamRef.current = null;
+		setLocalStream(null);
 		setIncomingCall(null);
 		setOutgoingCall(null);
 		setIsActingCall(false);
 		setIsCallAccepted(false);
-	}, [peer, localStream]);
+	}, []);
 
 	// Handle accepting an incoming call. This will be passed down to the CallingNotification
 	const handleAcceptCall = useCallback(async () => {
@@ -213,11 +232,16 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			peer.on('stream', (stream) => {
 				setPeer((prev) => (prev ? { ...prev, stream } : prev));
 			});
-			peer.on('error', console.error);
-			peer.on('close', () => handleHangUp());
-			peer.on('connect', () => {
+			peer.on('error', (err) => {
+				console.error('[WebRTC] Peer error:', err);
+			});
+			peer.on('close', () => {
+				console.log('[WebRTC] Peer connection closed, hanging up call');
+				handleHangUp();
+			});
+			peer.once('connect', () => {
+				peerConnected.current = true;
 				console.log('[WebRTC] Data channel open — peer connected');
-				peer.send('Hello world!');
 			});
 
 			/* eslint-disable @typescript-eslint/no-explicit-any */
@@ -225,8 +249,12 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			rtcPeerConnection.onconnectionstatechange = () => {
 				const iceState = rtcPeerConnection.iceConnectionState;
 				console.log(`[WebRTC] ICE connection state changed: ${iceState}`);
-				if (iceState === 'disconnected' || iceState === 'failed')
+				if (iceState === 'disconnected' || iceState === 'failed') {
+					console.log(
+						'[WebRTC] ICE connection failed/disconnected, hanging up call'
+					);
 					handleHangUp();
+				}
 			};
 
 			return peer;
@@ -240,6 +268,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		async (data: { callLogId: string }) => {
 			if (!socket?.id || !outgoingCall) return;
 
+			// Guard: if we already have a peer, don't create another one.
+			// This prevents double-creation when the event fires more than once.
+			if (peerRef.current) return;
+
 			console.log(
 				`[SocketContext] call accepted for callLogId ${data.callLogId}, creating peer as caller...`
 			);
@@ -247,6 +279,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			const stream = await getMediaStream();
 			const newPeer = createPeer(true, stream || undefined);
 			if (!newPeer) return;
+			peerRef.current = newPeer;
 			setPeer({ peerConnection: newPeer, stream: undefined });
 
 			newPeer.on('data', (data) => {
@@ -257,6 +290,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			});
 
 			newPeer.on('signal', (signalData: SignalData) => {
+				if (peerConnected.current) return;
 				console.log(
 					`[SocketContext] sending call offer signal for callLogId ${data.callLogId}...`
 				);
@@ -277,13 +311,47 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		async (data: { callLogId: string; sdp: SignalData }) => {
 			if (!socket?.id || !incomingCall) return;
 
+			// With trickle ICE the caller sends multiple signals:
+			// first the SDP offer, then individual ICE candidates.
+			// Only create the peer on the first signal (the offer);
+			// subsequent signals are ICE candidates that must be
+			// forwarded to the existing peer.
+
+			// If the peer is already created (committed to state), forward directly.
+			if (peerRef.current) {
+				if (peerConnected.current) return;
+				console.log(
+					`[SocketContext] forwarding trickle ICE candidate to existing callee peer for callLogId ${data.callLogId}`
+				);
+				peerRef.current.signal(data.sdp);
+				return;
+			}
+
+			// If we're already creating the peer (awaiting getMediaStream),
+			// queue the ICE candidate for later.
+			if (pendingIceCandidates.current.length > 0 || peer) {
+				console.log(
+					`[SocketContext] queuing trickle ICE candidate for callLogId ${data.callLogId}`
+				);
+				pendingIceCandidates.current.push(data.sdp);
+				return;
+			}
+
+			// First signal — mark that creation is in-flight by pushing
+			// a sentinel so subsequent calls go to the queue branch above.
+			pendingIceCandidates.current.push(data.sdp);
+
 			console.log(
 				`[SocketContext] received call offer signal for callLogId ${data.callLogId}, creating peer as callee...`
 			);
 
 			const stream = await getMediaStream();
 			const newPeer = createPeer(false, stream || undefined);
-			if (!newPeer) return;
+			if (!newPeer) {
+				pendingIceCandidates.current = [];
+				return;
+			}
+			peerRef.current = newPeer;
 			setPeer({ peerConnection: newPeer, stream: undefined });
 
 			newPeer.on('data', (data) => {
@@ -294,6 +362,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			});
 
 			newPeer.on('signal', (signalData: SignalData) => {
+				if (peerConnected.current) return;
 				sendGateway({
 					op: GatewayOpcode.CALL_ACTION,
 					t: 'CALL_RECEIVE_ANSWER',
@@ -304,26 +373,34 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				});
 			});
 
-			// The first signal from caller is the offer SDP, we need
-			// to signal it to the peer to generate the answer SDP.
-			newPeer.signal(data.sdp);
+			// Flush all queued signals (the offer SDP is first,
+			// followed by any ICE candidates that arrived while
+			// getMediaStream was awaited).
+			const queued = pendingIceCandidates.current;
+			pendingIceCandidates.current = [];
+			for (const sdp of queued) {
+				newPeer.signal(sdp);
+			}
 		},
+		// We use peerRef (a ref) instead of the `peer` state to avoid
+		// re-creating this callback on every peer change and to prevent
+		// race conditions with trickle ICE during the async peer creation.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[createPeer, socket, incomingCall, getMediaStream]
 	);
 
 	const onCallerReceivedAnswer = useCallback(
 		(data: { callLogId: string; sdp: SignalData }) => {
-			if (!peer) return;
+			if (!peerRef.current || peerConnected.current) return;
 
 			console.log(
-				`[SocketContext] received callee signal (trickle ICE) for callLogId ${data.callLogId}, passing to peer:`,
-				data
+				`[SocketContext] received callee signal (trickle ICE) for callLogId ${data.callLogId}, passing to peer`
 			);
 			// Complete the WebRTC handshake by signaling
 			// the answer SDP from callee to the caller peer
-			peer.peerConnection.signal(data.sdp);
+			peerRef.current.signal(data.sdp);
 		},
-		[peer]
+		[]
 	);
 
 	useEffect(() => {
