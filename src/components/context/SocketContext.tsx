@@ -62,7 +62,8 @@ const SocketContext = createContext<SocketContextValue | null>(null);
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const { getToken, isSignedIn } = useAuth();
-	const { selectedMicId, selectedCamId } = useMediaDevices();
+	const { selectedMicId, selectedCamId, micEnabledPref, camEnabledPref } =
+		useMediaDevices();
 	const [socket, setSocket] = useState<Socket | null>(null);
 	const activeRef = useRef(true);
 	const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -90,6 +91,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const pendingIceCandidates = useRef<SignalData[]>([]);
 	// Set to true once the data channel is open — stops further signaling.
 	const peerConnected = useRef(false);
+	// Remote peer's mic/cam enabled state — updated via data channel messages.
+	const [remoteMediaState, setRemoteMediaState] = useState({
+		micEnabled: true,
+		camEnabled: true,
+	});
 
 	// User camera
 	const getMediaStream = useCallback(async () => {
@@ -140,6 +146,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		setOutgoingCall(null);
 		setIsActingCall(false);
 		setIsCallAccepted(false);
+		setRemoteMediaState({ micEnabled: true, camEnabled: true });
 	}, []);
 
 	// Handle accepting an incoming call. This will be passed down to the CallingNotification
@@ -242,6 +249,24 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			peer.once('connect', () => {
 				peerConnected.current = true;
 				console.log('[WebRTC] Data channel open — peer connected');
+				// Broadcast our current mic/cam state so the remote side
+				// knows the initial enabled status immediately on connect.
+				try {
+					peer.send(
+						JSON.stringify({
+							type: 'MIC_STATE',
+							enabled: micEnabledPref ?? true,
+						})
+					);
+					peer.send(
+						JSON.stringify({
+							type: 'CAM_STATE',
+							enabled: camEnabledPref ?? true,
+						})
+					);
+				} catch {
+					// data channel may not be fully ready yet — ignore
+				}
 			});
 
 			/* eslint-disable @typescript-eslint/no-explicit-any */
@@ -259,8 +284,30 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
 			return peer;
 		},
-		[socket, handleHangUp]
+		[socket, handleHangUp, micEnabledPref, camEnabledPref]
 	);
+
+	const onNewPeerData = useCallback((raw: Buffer) => {
+		try {
+			const msg = JSON.parse(Buffer.from(raw).toString());
+			if (msg.type === 'MIC_STATE') {
+				setRemoteMediaState((prev) => ({
+					...prev,
+					micEnabled: msg.enabled,
+				}));
+			} else if (msg.type === 'CAM_STATE') {
+				setRemoteMediaState((prev) => ({
+					...prev,
+					camEnabled: msg.enabled,
+				}));
+			}
+		} catch {
+			console.log(
+				'[WebRTC] Received non-JSON data from callee:',
+				Buffer.from(raw).toString()
+			);
+		}
+	}, []);
 
 	// After accepted (both will receive notify), only caller will create peer and
 	// send signal then receiver creates peer after receiving the signal, so we can
@@ -282,13 +329,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			peerRef.current = newPeer;
 			setPeer({ peerConnection: newPeer, stream: undefined });
 
-			newPeer.on('data', (data) => {
-				console.log(
-					'[WebRTC] Received data from callee:',
-					Buffer.from(data).toString()
-				);
-			});
-
+			newPeer.on('data', onNewPeerData);
 			newPeer.on('signal', (signalData: SignalData) => {
 				if (peerConnected.current) return;
 				console.log(
@@ -304,7 +345,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				});
 			});
 		},
-		[createPeer, socket, outgoingCall, getMediaStream]
+		[createPeer, socket, outgoingCall, getMediaStream, onNewPeerData]
 	);
 
 	const onCalleeReceivedSignal = useCallback(
@@ -354,13 +395,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			peerRef.current = newPeer;
 			setPeer({ peerConnection: newPeer, stream: undefined });
 
-			newPeer.on('data', (data) => {
-				console.log(
-					'[WebRTC] Received data from caller:',
-					Buffer.from(data).toString()
-				);
-			});
-
+			newPeer.on('data', onNewPeerData);
 			newPeer.on('signal', (signalData: SignalData) => {
 				if (peerConnected.current) return;
 				sendGateway({
@@ -386,7 +421,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		// re-creating this callback on every peer change and to prevent
 		// race conditions with trickle ICE during the async peer creation.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[createPeer, socket, incomingCall, getMediaStream]
+		[createPeer, socket, incomingCall, getMediaStream, onNewPeerData]
 	);
 
 	const onCallerReceivedAnswer = useCallback(
@@ -402,6 +437,118 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		},
 		[]
 	);
+
+	// ── Media state notification (sent over WebRTC data channel) ─────────────
+
+	/** Called by VideoCalling when the user toggles their microphone on/off. */
+	const handleMicEnabledNotify = useCallback((enabled: boolean) => {
+		if (!peerRef.current || !peerConnected.current) return;
+		try {
+			peerRef.current.send(JSON.stringify({ type: 'MIC_STATE', enabled }));
+		} catch (err) {
+			console.error('[WebRTC] Failed to send MIC_STATE:', err);
+		}
+	}, []);
+
+	/** Called by VideoCalling when the user toggles their camera on/off. */
+	const handleCamEnabledNotify = useCallback((enabled: boolean) => {
+		if (!peerRef.current || !peerConnected.current) return;
+		try {
+			peerRef.current.send(JSON.stringify({ type: 'CAM_STATE', enabled }));
+		} catch (err) {
+			console.error('[WebRTC] Failed to send CAM_STATE:', err);
+		}
+	}, []);
+
+	// ── Device switching (replaces the track in-flight) ───────────────────────
+
+	/** Switches the microphone device while a call is active. */
+	const handleMicDeviceChange = useCallback(async (deviceId: string) => {
+		const stream = localStreamRef.current;
+		if (!stream) return;
+		try {
+			const tempStream = await navigator.mediaDevices.getUserMedia({
+				audio: { deviceId: { exact: deviceId } },
+			});
+			console.log(
+				`[SocketContext] changing microphone device id to ${deviceId}...`
+			);
+			const [newTrack] = tempStream.getAudioTracks();
+			if (!newTrack) return;
+
+			// Preserve the current enabled state
+			const [oldTrack] = stream.getAudioTracks();
+			newTrack.enabled = oldTrack?.enabled ?? true;
+
+			// Replace in the peer sender (live track swap, no renegotiation)
+			if (peerRef.current) {
+				/* eslint-disable @typescript-eslint/no-explicit-any */
+				const pc = (peerRef.current as any)._pc as RTCPeerConnection;
+				const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+				if (sender) await sender.replaceTrack(newTrack);
+			}
+
+			// Build a new MediaStream so React detects the reference change
+			// and re-assigns srcObject on the local video element.
+			const newStream = new MediaStream();
+			newStream.addTrack(newTrack);
+			stream.getVideoTracks().forEach((t) => newStream.addTrack(t));
+
+			if (oldTrack) oldTrack.stop();
+
+			localStreamRef.current = newStream;
+			setLocalStream(newStream);
+			console.log('[SocketContext] microphone device switched successfully');
+		} catch (err) {
+			console.error('[SocketContext] Failed to switch mic device:', err);
+			toast.error('Failed to switch microphone device.');
+		}
+	}, []);
+
+	/** Switches the camera device while a call is active. */
+	const handleCamDeviceChange = useCallback(async (deviceId: string) => {
+		const stream = localStreamRef.current;
+		if (!stream) return;
+		try {
+			console.log(
+				`[SocketContext] changing camera device id to ${deviceId}...`
+			);
+			const tempStream = await navigator.mediaDevices.getUserMedia({
+				video: {
+					deviceId: { exact: deviceId },
+					width: { ideal: 1280 },
+					height: { ideal: 720 },
+					frameRate: { ideal: 16, max: 30 },
+					facingMode: 'user',
+				},
+			});
+			const [newTrack] = tempStream.getVideoTracks();
+			if (!newTrack) return;
+
+			const [oldTrack] = stream.getVideoTracks();
+			newTrack.enabled = oldTrack?.enabled ?? true;
+
+			if (peerRef.current) {
+				/* eslint-disable @typescript-eslint/no-explicit-any */
+				const pc = (peerRef.current as any)._pc as RTCPeerConnection;
+				const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+				if (sender) await sender.replaceTrack(newTrack);
+			}
+
+			const newStream = new MediaStream();
+			stream.getAudioTracks().forEach((t) => newStream.addTrack(t));
+			newStream.addTrack(newTrack);
+
+			if (oldTrack) oldTrack.stop();
+
+			localStreamRef.current = newStream;
+			setLocalStream(newStream);
+			console.log('[SocketContext] camera device switched successfully');
+		} catch (err) {
+			console.error('[SocketContext] Failed to switch cam device:', err);
+			toast.error('Failed to switch camera device.');
+		}
+	}, []);
 
 	useEffect(() => {
 		activeRef.current = true;
@@ -546,6 +693,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				}
 				isConnecting={!!peer && !peer.stream}
 				onEndCall={handleHangUp}
+				onMicDeviceChange={handleMicDeviceChange}
+				onCamDeviceChange={handleCamDeviceChange}
+				onMicEnabledChange={handleMicEnabledNotify}
+				onCamEnabledChange={handleCamEnabledNotify}
+				remoteMediaState={remoteMediaState}
 			/>
 			{children}
 		</SocketContext.Provider>

@@ -1,7 +1,9 @@
 'use client';
 
 import { BackSVG } from '@/components/svg/BackSVG';
+import { MicrophoneOffSVG } from '@/components/svg/MicrophoneOffSVG';
 import { RejectCallSVG } from '@/components/svg/RejectCallSVG';
+import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -44,6 +46,12 @@ export interface VideoCallingProps {
 	onMicDeviceChange?: (deviceId: string) => void;
 	/** Forwarded to MediaControls — called when user switches camera device */
 	onCamDeviceChange?: (deviceId: string) => void;
+	/** Notified whenever the local mic enabled state changes */
+	onMicEnabledChange?: (enabled: boolean) => void;
+	/** Notified whenever the local cam enabled state changes */
+	onCamEnabledChange?: (enabled: boolean) => void;
+	/** Remote peer's mic/cam enabled state (received via data channel) */
+	remoteMediaState?: { micEnabled: boolean; camEnabled: boolean };
 }
 
 type Corner = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
@@ -111,6 +119,9 @@ export function VideoCalling({
 	onEndCall,
 	onMicDeviceChange,
 	onCamDeviceChange,
+	onMicEnabledChange,
+	onCamEnabledChange,
+	remoteMediaState,
 }: VideoCallingProps) {
 	const { isMobile } = useBreakpoint();
 	const defaultLocalW = isMobile ? LOCAL_W_MOBILE : LOCAL_W_DESKTOP;
@@ -218,8 +229,9 @@ export function VideoCalling({
 			localStream.getAudioTracks().forEach((t) => {
 				t.enabled = enabled;
 			});
+			onMicEnabledChange?.(enabled);
 		},
-		[localStream]
+		[localStream, onMicEnabledChange]
 	);
 
 	const handleCamEnabledChange = useCallback(
@@ -228,8 +240,9 @@ export function VideoCalling({
 			localStream.getVideoTracks().forEach((t) => {
 				t.enabled = enabled;
 			});
+			onCamEnabledChange?.(enabled);
 		},
-		[localStream]
+		[localStream, onCamEnabledChange]
 	);
 
 	// ── Local video drag (pointer events) ─────────────────────────────────
@@ -530,6 +543,22 @@ export function VideoCalling({
 					{remoteName}
 				</div>
 
+				{/* Remote mute indicators (PiP) */}
+				{(!remoteMediaState?.micEnabled || !remoteMediaState?.camEnabled) && (
+					<div className="absolute top-2 right-2 flex gap-1 pointer-events-none">
+						{!remoteMediaState?.micEnabled && (
+							<span className="flex items-center justify-center w-5 h-5 rounded-full bg-red-500/80">
+								<MicrophoneOffSVG className="w-3 h-3 text-white" />
+							</span>
+						)}
+						{!remoteMediaState?.camEnabled && (
+							<span className="flex items-center justify-center w-5 h-5 rounded-full bg-red-500/80">
+								<VideoOffSVG className="w-3 h-3 text-white" />
+							</span>
+						)}
+					</div>
+				)}
+
 				{/* Resize handle — opposite side from screen edge */}
 				{(() => {
 					const onRight = pipPos.x + pipSize.w / 2 > window.innerWidth / 2;
@@ -598,13 +627,35 @@ export function VideoCalling({
 
 				{/* ── Top bar ── */}
 				<div className="absolute top-0 left-0 right-0 p-4 flex items-center justify-between bg-linear-to-b from-black/60 to-transparent">
-					<button
-						onClick={() => setIsPiP(true)}
-						className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center hover:bg-black/60 transition"
-						aria-label="Picture in Picture"
-					>
-						<BackSVG className="w-5 h-5 text-white" />
-					</button>
+					<div className="flex flex-col gap-2">
+						<button
+							onClick={() => setIsPiP(true)}
+							className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center hover:bg-black/60 transition"
+							aria-label="Picture in Picture"
+						>
+							<BackSVG className="w-5 h-5 text-white" />
+						</button>
+
+						{/* Remote mute/cam-off badges */}
+						{!remoteMediaState?.micEnabled && (
+							<span
+								className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
+								title={`${remoteName} muted their mic`}
+							>
+								<MicrophoneOffSVG className="w-3 h-3" />
+								<span className="hidden sm:inline">Muted</span>
+							</span>
+						)}
+						{!remoteMediaState?.camEnabled && (
+							<span
+								className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
+								title={`${remoteName} turned off their camera`}
+							>
+								<VideoOffSVG className="w-3 h-3" />
+								<span className="hidden sm:inline">No camera</span>
+							</span>
+						)}
+					</div>
 
 					<span className="text-white text-sm font-medium truncate max-w-[50%]">
 						{remoteName}
