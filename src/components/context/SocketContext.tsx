@@ -2,7 +2,12 @@
 
 import { useMediaDevices } from '@/hooks/useMediaDevices';
 import { acceptVideoCall, cancelVideoCall, declineVideoCall } from '@/lib/api';
-import { fullNameParser } from '@/lib/utilities';
+import {
+	audioMediaConfig,
+	fullNameParser,
+	optimizeOpusSdp,
+	videoMediaConfig,
+} from '@/lib/utilities';
 import {
 	disconnectSocket,
 	initSocket,
@@ -101,16 +106,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const getMediaStream = useCallback(async () => {
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({
-				audio: {
-					deviceId: selectedMicId ? { exact: selectedMicId } : undefined,
-				},
-				video: {
-					deviceId: selectedCamId ? { exact: selectedCamId } : undefined,
-					width: { ideal: 1280 },
-					height: { ideal: 720 },
-					frameRate: { ideal: 16, max: 30 },
-					facingMode: 'user',
-				},
+				audio:
+					micEnabledPref === true ? audioMediaConfig(selectedMicId) : undefined,
+				video:
+					camEnabledPref === true ? videoMediaConfig(selectedCamId) : undefined,
 			});
 
 			setLocalStream(stream);
@@ -125,7 +124,13 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			localStreamRef.current = null;
 			return null;
 		}
-	}, [setLocalStream, selectedMicId, selectedCamId]);
+	}, [
+		setLocalStream,
+		selectedMicId,
+		selectedCamId,
+		micEnabledPref,
+		camEnabledPref,
+	]);
 
 	const handleHangUp = useCallback(() => {
 		if (peerRef.current) {
@@ -234,6 +239,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				trickle: true,
 				stream,
 				config: { iceServers },
+				sdpTransform: optimizeOpusSdp,
 			});
 
 			peer.on('stream', (stream) => {
@@ -468,7 +474,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		if (!stream) return;
 		try {
 			const tempStream = await navigator.mediaDevices.getUserMedia({
-				audio: { deviceId: { exact: deviceId } },
+				audio: audioMediaConfig(deviceId),
 			});
 			console.log(
 				`[SocketContext] changing microphone device id to ${deviceId}...`
@@ -514,13 +520,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				`[SocketContext] changing camera device id to ${deviceId}...`
 			);
 			const tempStream = await navigator.mediaDevices.getUserMedia({
-				video: {
-					deviceId: { exact: deviceId },
-					width: { ideal: 1280 },
-					height: { ideal: 720 },
-					frameRate: { ideal: 16, max: 30 },
-					facingMode: 'user',
-				},
+				video: videoMediaConfig(deviceId),
 			});
 			const [newTrack] = tempStream.getVideoTracks();
 			if (!newTrack) return;
