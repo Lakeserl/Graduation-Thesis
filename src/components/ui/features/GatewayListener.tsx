@@ -32,6 +32,7 @@ export function GatewayListener() {
 		onCallAccepted,
 		onCalleeReceivedSignal,
 		onCallerReceivedAnswer,
+		setIsCallAccepted,
 	} = useSocketContext();
 
 	// Latest-ref pattern: always points to the current callback without being
@@ -198,6 +199,7 @@ export function GatewayListener() {
 					setIsActingCall(true);
 					// todo: update state of calling message in message redux.
 					onCallAcceptedRef.current({ callLogId });
+					setIsCallAccepted(true);
 					break;
 				}
 
@@ -213,6 +215,7 @@ export function GatewayListener() {
 					setIncomingCall(null);
 					setOutgoingCall(null);
 					setIsActingCall(false);
+					setIsCallAccepted(false);
 					break;
 				}
 
@@ -275,6 +278,7 @@ export function GatewayListener() {
 		setIncomingCall,
 		setOutgoingCall,
 		setIsActingCall,
+		setIsCallAccepted,
 	]);
 
 	return null;

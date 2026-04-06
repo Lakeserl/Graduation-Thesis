@@ -29,6 +29,7 @@ import { Socket } from 'socket.io-client';
 import { toast } from '../ui/display/Toast';
 import { CallingNotification } from '../ui/features/CallingComponents/CallingNotification';
 import { StartCalling } from '../ui/features/CallingComponents/StartCalling';
+import { VideoCalling } from '../ui/features/CallingComponents/VideoCalling';
 
 interface SocketContextValue {
 	socket: Socket | null;
@@ -38,12 +39,14 @@ interface SocketContextValue {
 	 * Blocking from interaction with accept, reject, cancel buttons etc...
 	 */
 	setIsActingCall: (acting: boolean) => void;
-	setIsHideCalling: (status: boolean) => void;
+	setIsCallAccepted: (status: boolean) => void;
 	/**
 	 * The local media stream obtained from getUserMedia, stored here
 	 * for easy access across components without prop drilling or Redux.
 	 */
 	localStream: MediaStream | null;
+	/** The active WebRTC peer (null when no call is in progress). */
+	peer: PeerData | null;
 	onCallAccepted: (data: { callLogId: string }) => void;
 	onCalleeReceivedSignal: (data: {
 		callLogId: string;
@@ -72,7 +75,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		null
 	);
 	const [isActingCall, setIsActingCall] = useState(false);
-	const [isHideCalling, setIsHideCalling] = useState(false);
+	const [isCallAccepted, setIsCallAccepted] = useState(false);
 	const [localStream, setLocalStream] = useState<MediaStream | null>(null);
 	// Peer
 	const [peer, setPeer] = useState<PeerData | null>(null);
@@ -106,19 +109,18 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	}, [setLocalStream, selectedMicId, selectedCamId]);
 
 	const handleHangUp = useCallback(() => {
-		// todo: implement this.
-		// if (peer) {
-		// 	peer.peerConnection.destroy();
-		// 	setPeer(null);
-		// }
-		// if (localStream) {
-		// 	localStream.getTracks().forEach((track) => track.stop());
-		// 	setLocalStream(null);
-		// }
-		// setIncomingCall(null);
-		// setOutgoingCall(null);
-		// setIsActingCall(false);
-		// setIsHideCalling(false);
+		if (peer) {
+			peer.peerConnection.destroy();
+			setPeer(null);
+		}
+		if (localStream) {
+			localStream.getTracks().forEach((track) => track.stop());
+			setLocalStream(null);
+		}
+		setIncomingCall(null);
+		setOutgoingCall(null);
+		setIsActingCall(false);
+		setIsCallAccepted(false);
 	}, [peer, localStream]);
 
 	// Handle accepting an incoming call. This will be passed down to the CallingNotification
@@ -186,7 +188,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	}, [socket, outgoingCall]);
 
 	const createPeer = useCallback(
-		(isInitiator: boolean) => {
+		(isInitiator: boolean, stream?: MediaStream) => {
 			if (!socket) return null;
 
 			const iceServers: RTCIceServer[] = [
@@ -204,11 +206,12 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			const peer = new Peer({
 				initiator: isInitiator,
 				trickle: true,
+				stream,
 				config: { iceServers },
 			});
 
 			peer.on('stream', (stream) => {
-				setPeer((prev) => (prev ? { ...prev, stream } : null));
+				setPeer((prev) => (prev ? { ...prev, stream } : prev));
 			});
 			peer.on('error', console.error);
 			peer.on('close', () => handleHangUp());
@@ -234,14 +237,15 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	// After accepted (both will receive notify), only caller will create peer and
 	// send signal then receiver creates peer after receiving the signal, so we can
 	const onCallAccepted = useCallback(
-		(data: { callLogId: string }) => {
+		async (data: { callLogId: string }) => {
 			if (!socket?.id || !outgoingCall) return;
 
 			console.log(
 				`[SocketContext] call accepted for callLogId ${data.callLogId}, creating peer as caller...`
 			);
 
-			const newPeer = createPeer(true);
+			const stream = await getMediaStream();
+			const newPeer = createPeer(true, stream || undefined);
 			if (!newPeer) return;
 			setPeer({ peerConnection: newPeer, stream: undefined });
 
@@ -266,18 +270,19 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				});
 			});
 		},
-		[createPeer, socket, outgoingCall]
+		[createPeer, socket, outgoingCall, getMediaStream]
 	);
 
 	const onCalleeReceivedSignal = useCallback(
-		(data: { callLogId: string; sdp: SignalData }) => {
+		async (data: { callLogId: string; sdp: SignalData }) => {
 			if (!socket?.id || !incomingCall) return;
 
 			console.log(
 				`[SocketContext] received call offer signal for callLogId ${data.callLogId}, creating peer as callee...`
 			);
 
-			const newPeer = createPeer(false);
+			const stream = await getMediaStream();
+			const newPeer = createPeer(false, stream || undefined);
 			if (!newPeer) return;
 			setPeer({ peerConnection: newPeer, stream: undefined });
 
@@ -303,7 +308,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			// to signal it to the peer to generate the answer SDP.
 			newPeer.signal(data.sdp);
 		},
-		[createPeer, socket, incomingCall]
+		[createPeer, socket, incomingCall, getMediaStream]
 	);
 
 	const onCallerReceivedAnswer = useCallback(
@@ -409,9 +414,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				socket,
 				setIncomingCall,
 				setOutgoingCall,
-				setIsHideCalling,
+				setIsCallAccepted,
 				setIsActingCall,
 				localStream,
+				peer,
 				onCallAccepted,
 				onCalleeReceivedSignal,
 				onCallerReceivedAnswer,
@@ -423,7 +429,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 					incomingCall?.caller.lastName
 				)}
 				callerAvatar={incomingCall?.caller.avatar || ''}
-				isOpen={!!incomingCall && !isHideCalling}
+				isOpen={!!incomingCall && !isCallAccepted}
 				isLoading={isActingCall}
 				onReject={handleRejectCall}
 				onAccept={handleAcceptCall}
@@ -436,10 +442,33 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 					outgoingCall?.callee.lastName
 				)}
 				calleeAvatar={outgoingCall?.callee.avatar || ''}
-				isOpen={!!outgoingCall && !isHideCalling}
+				isOpen={!!outgoingCall && !isCallAccepted}
 				isLoading={isActingCall}
 				onEndCall={handleCancelCall}
 				onClose={() => {}}
+			/>
+			<VideoCalling
+				isOpen={isCallAccepted}
+				localStream={localStream}
+				remoteStream={peer?.stream}
+				remoteName={
+					outgoingCall
+						? fullNameParser(
+								outgoingCall.callee.firstName,
+								outgoingCall.callee.lastName
+							)
+						: incomingCall
+							? fullNameParser(
+									incomingCall.caller.firstName,
+									incomingCall.caller.lastName
+								)
+							: ''
+				}
+				remoteAvatar={
+					outgoingCall?.callee.avatar || incomingCall?.caller.avatar || null
+				}
+				isConnecting={!!peer && !peer.stream}
+				onEndCall={handleHangUp}
 			/>
 			{children}
 		</SocketContext.Provider>

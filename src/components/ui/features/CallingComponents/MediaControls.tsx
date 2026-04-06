@@ -268,6 +268,10 @@ export function MediaControls({
 		selectedCamId,
 		selectMic,
 		selectCam,
+		micEnabledPref,
+		camEnabledPref,
+		setMicEnabledPref,
+		setCamEnabledPref,
 		isEnumerating,
 		permissionState,
 		requestPermissions,
@@ -283,7 +287,7 @@ export function MediaControls({
 
 	useEffect(() => {
 		if (!isOpen) {
-			// Modal closed — reset everything for the next open
+			// Modal closed — disable tracks but keep preference refs
 			hasRequestedRef.current = false;
 			setMicEnabled(false);
 			setCamEnabled(false);
@@ -300,11 +304,15 @@ export function MediaControls({
 		setCamEnabled(false);
 
 		requestPermissions().then((result) => {
-			const granted = result === 'granted';
-			setMicEnabled(granted);
-			setCamEnabled(granted);
-			onMicEnabledChange?.(granted);
-			onCamEnabledChange?.(granted);
+			if (result !== 'granted') return;
+
+			// Restore from localStorage (first-ever open defaults to ON).
+			const mic = micEnabledPref ?? true;
+			const cam = camEnabledPref ?? true;
+			setMicEnabled(mic);
+			setCamEnabled(cam);
+			onMicEnabledChange?.(mic);
+			onCamEnabledChange?.(cam);
 		});
 		// requestPermissions is stable (useCallback), isOpen drives the trigger
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -315,6 +323,7 @@ export function MediaControls({
 	const handleToggleMic = async () => {
 		if (micEnabled) {
 			setMicEnabled(false);
+			setMicEnabledPref(false);
 			onMicEnabledChange?.(false);
 			return;
 		}
@@ -323,6 +332,7 @@ export function MediaControls({
 			permissionState === 'granted' ? 'granted' : await requestPermissions();
 		if (result === 'granted') {
 			setMicEnabled(true);
+			setMicEnabledPref(true);
 			onMicEnabledChange?.(true);
 		}
 	};
@@ -330,6 +340,7 @@ export function MediaControls({
 	const handleToggleCam = async () => {
 		if (camEnabled) {
 			setCamEnabled(false);
+			setCamEnabledPref(false);
 			onCamEnabledChange?.(false);
 			return;
 		}
@@ -337,6 +348,7 @@ export function MediaControls({
 			permissionState === 'granted' ? 'granted' : await requestPermissions();
 		if (result === 'granted') {
 			setCamEnabled(true);
+			setCamEnabledPref(true);
 			onCamEnabledChange?.(true);
 		}
 	};

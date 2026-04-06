@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const LS_KEY_MIC = 'preferred_mic_device_id';
 const LS_KEY_CAM = 'preferred_cam_device_id';
+const LS_KEY_MIC_ENABLED = 'media-pref-mic';
+const LS_KEY_CAM_ENABLED = 'media-pref-cam';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -31,6 +33,15 @@ export interface UseMediaDevicesReturn {
 	selectMic: (deviceId: string) => void;
 	/** Persist a new camera selection to state + localStorage */
 	selectCam: (deviceId: string) => void;
+
+	/** User's last mic-enabled preference (null = never toggled, defaults ON) */
+	micEnabledPref: boolean | null;
+	/** User's last cam-enabled preference (null = never toggled, defaults ON) */
+	camEnabledPref: boolean | null;
+	/** Persist mic-enabled preference to state + localStorage */
+	setMicEnabledPref: (enabled: boolean) => void;
+	/** Persist cam-enabled preference to state + localStorage */
+	setCamEnabledPref: (enabled: boolean) => void;
 
 	/** Whether device enumeration is still in progress */
 	isEnumerating: boolean;
@@ -65,6 +76,13 @@ function readLS(key: string): string | null {
 	} catch {
 		return null;
 	}
+}
+
+function readBoolLS(key: string): boolean | null {
+	const v = readLS(key);
+	if (v === 'true') return true;
+	if (v === 'false') return false;
+	return null;
 }
 
 function writeLS(key: string, value: string): void {
@@ -109,6 +127,13 @@ export function useMediaDevices(): UseMediaDevicesReturn {
 	);
 	const [selectedCamId, setSelectedCamId] = useState<string | null>(() =>
 		readLS(LS_KEY_CAM)
+	);
+
+	const [micEnabledPref, setMicEnabledPrefState] = useState<boolean | null>(
+		() => readBoolLS(LS_KEY_MIC_ENABLED)
+	);
+	const [camEnabledPref, setCamEnabledPrefState] = useState<boolean | null>(
+		() => readBoolLS(LS_KEY_CAM_ENABLED)
 	);
 
 	const [isEnumerating, setIsEnumerating] = useState(false);
@@ -224,6 +249,16 @@ export function useMediaDevices(): UseMediaDevicesReturn {
 		writeLS(LS_KEY_CAM, deviceId);
 	}, []);
 
+	const setMicEnabledPref = useCallback((enabled: boolean) => {
+		setMicEnabledPrefState(enabled);
+		writeLS(LS_KEY_MIC_ENABLED, String(enabled));
+	}, []);
+
+	const setCamEnabledPref = useCallback((enabled: boolean) => {
+		setCamEnabledPrefState(enabled);
+		writeLS(LS_KEY_CAM_ENABLED, String(enabled));
+	}, []);
+
 	return {
 		microphones,
 		cameras,
@@ -231,6 +266,10 @@ export function useMediaDevices(): UseMediaDevicesReturn {
 		selectedCamId,
 		selectMic,
 		selectCam,
+		micEnabledPref,
+		camEnabledPref,
+		setMicEnabledPref,
+		setCamEnabledPref,
 		isEnumerating,
 		permissionState,
 		requestPermissions,

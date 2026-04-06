@@ -4,14 +4,47 @@ import { Button } from '@/components/ui/atoms/Button';
 import { toast } from '@/components/ui/display/Toast';
 import { CallingNotification } from '@/components/ui/features/CallingComponents/CallingNotification';
 import { StartCalling } from '@/components/ui/features/CallingComponents/StartCalling';
+import { VideoCalling } from '@/components/ui/features/CallingComponents/VideoCalling';
 import { useClerkUser } from '@/context/ClerkUserContext';
 import { fullNameParser } from '@/lib/utilities';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 export default function DebugPage() {
 	const { user } = useClerkUser();
 	const [count, setCount] = useState(0);
 	const [handler, setHandler] = useState<string[]>([]);
+	const [debugLocalStream, setDebugLocalStream] = useState<MediaStream | null>(
+		null
+	);
+	const debugStreamRef = useRef<MediaStream | null>(null);
+
+	const acquireLocalStream = useCallback(async () => {
+		try {
+			const stream = await navigator.mediaDevices.getUserMedia({
+				audio: true,
+				video: {
+					width: { ideal: 1280 },
+					height: { ideal: 720 },
+					facingMode: 'user',
+				},
+			});
+			debugStreamRef.current = stream;
+			setDebugLocalStream(stream);
+			return stream;
+		} catch (err) {
+			console.error('Failed to get media stream:', err);
+			toast.error('Camera/mic permission denied');
+			return null;
+		}
+	}, []);
+
+	const releaseLocalStream = useCallback(() => {
+		if (debugStreamRef.current) {
+			debugStreamRef.current.getTracks().forEach((t) => t.stop());
+			debugStreamRef.current = null;
+		}
+		setDebugLocalStream(null);
+	}, []);
 
 	const addHandler = (key: string) => {
 		setHandler((prev) => (prev.includes(key) ? prev : [...prev, key]));
@@ -101,6 +134,15 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 							>
 								Calling Notification
 							</Button>
+							<Button
+								onClick={async () => {
+									const stream = await acquireLocalStream();
+									if (stream) addHandler('videoCalling');
+								}}
+								size="sm"
+							>
+								Video Calling
+							</Button>
 						</div>
 					</div>
 				</div>
@@ -136,6 +178,18 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 						removeHandler('callingNotification:loading');
 						toast.warning(`Snooze ended after ${minutes} minutes`);
 					}, 3 * 1000);
+				}}
+			/>
+			<VideoCalling
+				isOpen={handler.includes('videoCalling')}
+				localStream={debugLocalStream}
+				remoteStream={undefined}
+				remoteName={fullName}
+				remoteAvatar={user?.imageUrl || null}
+				isConnecting={true}
+				onEndCall={() => {
+					removeHandler('videoCalling');
+					releaseLocalStream();
 				}}
 			/>
 		</>
