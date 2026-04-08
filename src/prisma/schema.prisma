@@ -99,7 +99,6 @@ enum CallStatus {
 
 model CallLog {
     id        String     @id @default(uuid())
-    duration  Int? // Duration in seconds
     status    CallStatus @default(MISSED)
     startedAt DateTime   @default(now())
     endedAt   DateTime?
