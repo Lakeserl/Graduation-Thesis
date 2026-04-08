@@ -107,6 +107,7 @@ export async function POST(
 			callerData: callerData,
 			callerSocketId: socketId,
 			receiverId,
+			startedAt: callLog.startedAt,
 		});
 		global.activeCallSessions.set(callLog.id, callManager);
 

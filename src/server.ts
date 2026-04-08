@@ -73,7 +73,7 @@ app.prepare().then(() => {
 
 		// ── Client → Server events ───────────────────────────────────────────
 
-		socket.on('gateway', (payload: ClientToServerPayload) => {
+		socket.on('gateway', async (payload: ClientToServerPayload) => {
 			switch (payload.op) {
 				case GatewayOpcode.HEARTBEAT:
 					const ackPayload: HeartbeatAckPayload = {
@@ -84,7 +84,7 @@ app.prepare().then(() => {
 					socket.emit('gateway', ackPayload);
 					break;
 				case GatewayOpcode.CALL_ACTION:
-					callActionSocket.handle(payload);
+					await callActionSocket.handle(payload);
 					break;
 				default:
 					console.warn(

@@ -43,24 +43,16 @@ class CallLogService extends BaseService {
 	}
 
 	async endCall(callLogId: string, status: CallStatus) {
-		const callLog = await this._.findUnique({
-			where: { id: callLogId },
-			select: { startedAt: true, status: true },
-		});
-
-		const duration =
-			callLog?.status === CallStatus.ANSWERED
-				? Math.floor(
-						(Date.now() - new Date(callLog.startedAt).getTime()) / 1000
-					)
-				: null;
-
 		return this._.update({
 			where: { id: callLogId },
 			data: {
 				status,
 				endedAt: new Date(),
-				duration,
+			},
+			select: {
+				id: true,
+				startedAt: true,
+				endedAt: true,
 			},
 		});
 	}
@@ -73,7 +65,6 @@ class CallLogService extends BaseService {
 				callerId: true,
 				receiverId: true,
 				status: true,
-				duration: true,
 				startedAt: true,
 				endedAt: true,
 			},

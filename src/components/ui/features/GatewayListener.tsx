@@ -245,6 +245,22 @@ export function GatewayListener() {
 					break;
 				}
 
+				/**
+				 * @info - This event will be triggered for both parties.
+				 * * When a call ends (either party hangs up or the call is dropped), we clear the call state.
+				 * * The server will emit this event when it detects a call has ended, either by explicit hang-up or by timeout/disconnect.
+				 */
+				case GatewayEvent.CALL_ENDED: {
+					const { callLogId, messageId, startedAt, endedAt } = payload.d;
+					// todo: update state of calling message in message redux.
+
+					setIncomingCall(null);
+					setOutgoingCall(null);
+					setIsActingCall(false);
+					setIsCallAccepted(false);
+					break;
+				}
+
 				default:
 					console.warn(
 						`[GatewayListener] unhandled gateway event type: ${payload.t}`

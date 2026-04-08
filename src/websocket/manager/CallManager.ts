@@ -1,4 +1,5 @@
-import { dispatchCallRejected } from '../gateway';
+import { callLogService } from '@/services/callLog.service';
+import { dispatchCallEnded, dispatchCallRejected } from '../gateway';
 
 export interface CallManagerOptions {
 	messageId: string;
@@ -11,11 +12,14 @@ export interface CallManagerOptions {
 	};
 	callerSocketId: string;
 	receiverId: string;
+	startedAt: Date;
 }
 
 class CallManager {
 	/**
-	 * Message Id of the call log message associated with this call session, used for updating the message status (e.g. ringing, accepted, rejected) in real-time via WebSocket. Set after the call log message is created in the database.
+	 * Message Id of the call log message associated with this call session,
+	 * used for updating the message status (e.g. ringing, accepted, rejected)
+	 * in real-time via WebSocket. Set after the call log message is created in the database.
 	 */
 	messageId: string;
 	/**
@@ -32,8 +36,17 @@ class CallManager {
 	receiverId: string;
 	receiverSocketId: string | null = null; // Socket ID of the receiver
 
-	// Ref timeout for unanswered calls, will be set when the call is initiated and cleared when the call is accepted or rejected
+	/**
+	 * Ref timeout for unanswered calls, will be set when the call
+	 * is initiated and cleared when the call is accepted or rejected
+	 */
 	unansweredCallTimeout: NodeJS.Timeout | null = null;
+
+	/**
+	 * Flag to indicate if the call is in the process of
+	 * ending, to prevent multiple cleanup attempts
+	 */
+	isEnding = false;
 	constructor(options: CallManagerOptions) {
 		this.messageId = options.messageId;
 		this.callId = options.callId;
@@ -44,9 +57,6 @@ class CallManager {
 		// Add global userInCall for both
 		global.usersInCall.set(this.callerId, this.callId);
 		global.usersInCall.set(this.receiverId, this.callId);
-
-		// Join the caller to a personal room for this call session, so we can easily emit events to them
-		this.callerSocket?.join(this.callId);
 
 		this.#initialize();
 	}
@@ -93,7 +103,6 @@ class CallManager {
 
 	receiverJoin(socketId: string) {
 		this.receiverSocketId = socketId;
-		this.receiverSocket?.join(this.callId);
 
 		// Clear the unanswered call timeout since the receiver has joined
 		this.#clearTimeout();
@@ -107,15 +116,37 @@ class CallManager {
 	}
 
 	dispose() {
+		// Clear any existing timeout to prevent it
+		// from firing after disposal if available
 		this.#clearTimeout();
 
 		// Clean up global state
 		global.activeCallSessions.delete(this.callId);
 		global.usersInCall.delete(this.callerId);
 		global.usersInCall.delete(this.receiverId);
+	}
 
-		this.callerSocket?.leave(this.callId);
-		this.receiverSocket?.leave(this.callId);
+	async endCall() {
+		if (this.isEnding) return;
+		this.isEnding = true;
+
+		console.log(
+			`[CallManager] Ending call ${this.callId} between caller ${this.callerId} and receiver ${this.receiverId}`
+		);
+
+		const endedCall = await callLogService.endCall(this.callId, 'COMPLETED');
+
+		// Broadcast call ended event to both parties with the call duration
+		const payload = {
+			messageId: this.messageId,
+			callLogId: this.callId,
+			startedAt: endedCall.startedAt,
+			endedAt: endedCall.endedAt!,
+		};
+		dispatchCallEnded(this.callerId, payload);
+		dispatchCallEnded(this.receiverId, payload);
+
+		this.dispose();
 	}
 }
 

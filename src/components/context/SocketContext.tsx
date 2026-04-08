@@ -146,13 +146,30 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			stream.getTracks().forEach((track) => track.stop());
 		}
 		localStreamRef.current = null;
+
+		// Send packet to server to notify that the call has ended.
+		const callLogId = incomingCall?.callLogId || outgoingCall?.callLogId;
+		if (callLogId) {
+			console.log(
+				`[SocketContext] Hanging up call with callLogId ${callLogId}...`
+			);
+			sendGateway({
+				op: GatewayOpcode.CALL_ACTION,
+				t: 'CALL_END',
+				d: {
+					callLogId: callLogId,
+				},
+			});
+		}
+
 		setLocalStream(null);
-		setIncomingCall(null);
-		setOutgoingCall(null);
-		setIsActingCall(false);
-		setIsCallAccepted(false);
+		// Let's CALL_ENDED event handle the below state.
+		// setIncomingCall(null);
+		// setOutgoingCall(null);
+		// setIsActingCall(false);
+		// setIsCallAccepted(false);
 		setRemoteMediaState({ micEnabled: true, camEnabled: true });
-	}, []);
+	}, [incomingCall, outgoingCall]);
 
 	// Handle accepting an incoming call. This will be passed down to the CallingNotification
 	const handleAcceptCall = useCallback(async () => {

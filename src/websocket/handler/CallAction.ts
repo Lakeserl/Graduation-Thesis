@@ -12,9 +12,21 @@ export class CallActionSocket extends baseSocket {
 		super(io, socket);
 	}
 
-	handle(payload: Omit<CallActionPayload, 'op'>) {
+	async handle(payload: Omit<CallActionPayload, 'op'>) {
 		switch (payload.t) {
 			case 'CALL_END':
+				// Either party can end the call, just clean up the session and broadcast to both parties.
+				const { callLogId } = payload.d;
+				const callSession = global.activeCallSessions.get(callLogId);
+				// If caller or callee socket id is not the same, skip it
+				if (
+					!callSession ||
+					(callSession.callerSocketId !== this.socket.id &&
+						callSession.receiverSocketId !== this.socket.id)
+				)
+					return;
+
+				if (!callSession.isEnding) await callSession.endCall();
 				break;
 			case 'CALL_RECEIVE_OFFER':
 				// Caller send offer to receiver, receiver receive offer and send answer back to caller,
@@ -22,13 +34,14 @@ export class CallActionSocket extends baseSocket {
 				const { callLogId: offerCallLogId, sdp } =
 					payload.d as CallReceiveOfferAction;
 				const offerCall = global.activeCallSessions.get(offerCallLogId);
-				if (!offerCall) {
-					console.warn(
-						'No active call session to offer for callLogId',
-						offerCallLogId
-					);
+				// If caller socket id is not the same or no receiver socket id, skip it
+				if (
+					!offerCall ||
+					offerCall.callerSocketId !== this.socket.id ||
+					!offerCall.receiverSocketId
+				)
 					return;
-				}
+
 				const receiverSocketId = offerCall.receiverSocketId;
 
 				emitToSocket(
@@ -44,13 +57,14 @@ export class CallActionSocket extends baseSocket {
 				const { callLogId: answerCallLogId, sdp: answerSdp } =
 					payload.d as CallReceiveAnswerAction;
 				const answerCall = global.activeCallSessions.get(answerCallLogId);
-				if (!answerCall) {
-					console.warn(
-						'No active call session to answer for callLogId',
-						answerCallLogId
-					);
+				// If receiver socket id is not the same or no caller socket id, skip it
+				if (
+					!answerCall ||
+					answerCall.receiverSocketId !== this.socket.id ||
+					!answerCall.callerSocketId
+				)
 					return;
-				}
+
 				const callerSocketId = answerCall.callerSocketId;
 
 				emitToSocket(
