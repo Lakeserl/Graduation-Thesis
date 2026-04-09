@@ -1,0 +1,487 @@
+================================================================================
+  HƯỚNG DẪN TÍCH HỢP VSL AI SERVER VỚI NEXT.JS VIDEO CALL
+================================================================================
+
+Tác giả: Auto-generated
+Ngày: 2026-04-03
+
+Mục đích: Hướng dẫn bên Next.js app (project khác) kết nối với AI Server
+để thực hiện video call có nhận dạng thủ ngữ realtime + subtitle.
+
+================================================================================
+  1. KIẾN TRÚC TỔNG QUAN
+================================================================================
+
+  ┌─────────────────────────────────────────────────────────────┐
+  │  NEXT.JS APP (port 3000)                                   │
+  │                                                             │
+  │  ┌──────────┐    WebRTC P2P    ┌──────────┐                │
+  │  │ User A   │ ◄──────────────► │ User B   │                │
+  │  │ (ký thủ  │  Google STUN     │ (người   │                │
+  │  │  ngữ)    │  :19302          │  nghe)   │                │
+  │  └────┬─────┘                  └────┬─────┘                │
+  │       │                             │                       │
+  │       │ Canvas capture              │ Web Speech API        │
+  │       │ 10fps JPEG                  │ (speech-to-text)      │
+  │       ▼                             ▼                       │
+  │  ┌─────────────────────────────────────────┐               │
+  │  │          SUBTITLE DISPLAY               │               │
+  │  │  🤟 chào → xin lỗi → cảm ơn            │ ← từ AI      │
+  │  │  🎤 Xin chào bạn, tôi khỏe             │ ← từ Speech  │
+  │  └─────────────────────────────────────────┘               │
+  └───────────────┬─────────────────────────────────────────────┘
+                  │ WebSocket (JPEG binary frames)
+                  ▼
+  ┌─────────────────────────────────────────────────────────────┐
+  │  VSL AI SERVER - FastAPI (port 8000)                        │
+  │                                                             │
+  │  WS /ws/vsl  →  MediaPipe  →  BiLSTM  →  "chào" (0.85)    │
+  │                                                             │
+  │  REST APIs:                                                 │
+  │    POST /api/enrollment/calibrate                           │
+  │    POST /api/enrollment/finetune                            │
+  │    GET  /api/enrollment/status/{user_id}                    │
+  │    GET  /health                                             │
+  │    GET  /api/models/status                                  │
+  └─────────────────────────────────────────────────────────────┘
+
+
+================================================================================
+  2. LUỒNG DỮ LIỆU
+================================================================================
+
+  A. THỦ NGỮ → TEXT (người khiếm thính ký → hiện subtitle)
+     ──────────────────────────────────────────────────────
+     1. Camera stream → WebRTC (hiển thị cho đối phương)
+     2. Đồng thời: Canvas capture frame 10fps
+     3. Convert frame → JPEG blob
+     4. Gửi JPEG binary qua WebSocket → AI Server
+     5. AI Server trả: {"type":"word", "word":"chào", "confidence":0.85}
+     6. Hiển thị "chào" ở subtitle phía dưới video
+     7. Gửi subtitle cho đối phương qua Socket.IO / DataChannel
+
+  B. GIỌNG NÓI → TEXT (người nghe nói → hiện subtitle)
+     ──────────────────────────────────────────────────
+     1. Microphone → Web Speech API (browser built-in)
+     2. SpeechRecognition.onresult → transcript text
+     3. Hiển thị text ở subtitle phía dưới video
+     4. Gửi text cho đối phương qua Socket.IO / DataChannel
+
+
+================================================================================
+  3. API REFERENCE
+================================================================================
+
+  ┌─────────────────────────────────────────────────────────────┐
+  │  3.1  WEBSOCKET: REALTIME SIGN RECOGNITION                 │
+  └─────────────────────────────────────────────────────────────┘
+
+  URL:  ws://<AI_SERVER>:8000/ws/vsl?token=<JWT>&region=bac
+
+  Query params:
+    - token  : JWT token (hiện dùng Clerk, có thể sửa)
+    - region : "bac" | "nam" | "trung"
+
+  Client → Server:
+    - Gửi binary data (JPEG frame) mỗi 100ms (10fps)
+    - Frame size: 640x480 recommended
+    - JPEG quality: 70% (balance size/quality)
+
+  Server → Client (JSON):
+
+    Kết nối thành công:
+    {
+      "type": "status",
+      "status": "ready",
+      "region": "bac",
+      "personalized": true/false
+    }
+
+    Nhận diện được từ:
+    {
+      "type": "word",
+      "word": "chào",
+      "confidence": 0.85,
+      "margin": 0.69,
+      "region": "bac",
+      "timestamp": 1712345678.9
+    }
+
+    Lỗi:
+    {
+      "type": "error",
+      "message": "..."
+    }
+
+  ┌─────────────────────────────────────────────────────────────┐
+  │  3.2  REST: ENROLLMENT                                     │
+  └─────────────────────────────────────────────────────────────┘
+
+  A. Calibrate body (Step 1)
+     POST http://<AI_SERVER>:8000/api/enrollment/calibrate
+     Content-Type: multipart/form-data
+
+     Fields:
+       - token  : JWT token (string)
+       - region : "bac" | "nam" | "trung" (string)
+       - video  : file MP4 ~30 giây (file upload)
+
+     Response:
+     {
+       "success": true,
+       "user_id": "user_123",
+       "region": "bac",
+       "shoulder_width_mean": 0.4305,
+       "is_calibrated": true,
+       "message": "Calibration thành công!"
+     }
+
+  B. Fine-tune model (Step 2)
+     POST http://<AI_SERVER>:8000/api/enrollment/finetune
+     Content-Type: multipart/form-data
+
+     Fields:
+       - token   : JWT token (string)
+       - samples : JSON file với format:
+         {
+           "chào": {
+             "attempt_1": "<base64_encoded_mp4>",
+             "attempt_2": "<base64_encoded_mp4>"
+           },
+           "xinlỗi": {
+             "attempt_1": "<base64_encoded_mp4>",
+             "attempt_2": "<base64_encoded_mp4>"
+           }
+         }
+
+     Response:
+     {
+       "success": true,
+       "user_id": "user_123",
+       "model_path": "app/models/users/vsl_bilstm_bac_user_123.pth",
+       "words_trained": ["chào", "xinlỗi"],
+       "message": "Fine-tune xong 2 từ!"
+     }
+
+  C. Check enrollment status
+     GET http://<AI_SERVER>:8000/api/enrollment/status/{user_id}?token=<JWT>
+
+     Response:
+     {
+       "enrolled": true,
+       "user_id": "user_123",
+       "region": "bac",
+       "is_calibrated": true,
+       "is_finetuned": true,
+       "finetune_accuracy": 1.0,
+       "shoulder_width_mean": 0.4305
+     }
+
+  D. Health check
+     GET http://<AI_SERVER>:8000/health
+
+     Response:
+     {"status": "ok", "version": "3.0.0"}
+
+  E. Models status
+     GET http://<AI_SERVER>:8000/api/models/status
+
+     Response:
+     {
+       "models": {
+         "bac":   {"model_exists": true, "loaded": true},
+         "nam":   {"model_exists": true, "loaded": false},
+         "trung": {"model_exists": true, "loaded": false}
+       }
+     }
+
+
+================================================================================
+  4. CODE MẪU CHO NEXT.JS
+================================================================================
+
+  ┌─────────────────────────────────────────────────────────────┐
+  │  4.1  REACT HOOK: useVSLRecognition.ts                     │
+  └─────────────────────────────────────────────────────────────┘
+
+  // hooks/useVSLRecognition.ts
+
+  import { useRef, useCallback, useState, useEffect } from 'react';
+
+  const AI_SERVER = process.env.NEXT_PUBLIC_VSL_AI_URL || 'ws://localhost:8000';
+
+  interface VSLWord {
+    word: string;
+    confidence: number;
+    timestamp: number;
+  }
+
+  export function useVSLRecognition({
+    token,
+    region = 'bac',
+    fps = 10,
+    onWord,
+  }: {
+    token: string;
+    region?: string;
+    fps?: number;
+    onWord?: (w: VSLWord) => void;
+  }) {
+    const wsRef = useRef<WebSocket | null>(null);
+    const intervalRef = useRef<ReturnType<typeof setInterval>>();
+    const [connected, setConnected] = useState(false);
+    const [words, setWords] = useState<VSLWord[]>([]);
+
+    const connect = useCallback((videoEl: HTMLVideoElement) => {
+      if (!token) return;
+
+      const ws = new WebSocket(
+        `${AI_SERVER}/ws/vsl?token=${encodeURIComponent(token)}&region=${region}`
+      );
+      wsRef.current = ws;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 480;
+      const ctx = canvas.getContext('2d')!;
+
+      ws.onopen = () => {
+        setConnected(true);
+
+        // Capture + send frames
+        intervalRef.current = setInterval(() => {
+          if (videoEl.readyState >= 2 && ws.readyState === WebSocket.OPEN) {
+            ctx.drawImage(videoEl, 0, 0, 640, 480);
+            canvas.toBlob(
+              (blob) => {
+                if (blob && ws.readyState === WebSocket.OPEN) {
+                  blob.arrayBuffer().then((buf) => ws.send(buf));
+                }
+              },
+              'image/jpeg',
+              0.7
+            );
+          }
+        }, 1000 / fps);
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'word') {
+          const w: VSLWord = {
+            word: msg.word,
+            confidence: msg.confidence,
+            timestamp: msg.timestamp,
+          };
+          setWords((prev) => [...prev.slice(-50), w]);
+          onWord?.(w);
+        }
+      };
+
+      ws.onclose = () => {
+        setConnected(false);
+        if (intervalRef.current) clearInterval(intervalRef.current);
+      };
+    }, [token, region, fps, onWord]);
+
+    const disconnect = useCallback(() => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      wsRef.current?.close();
+      setConnected(false);
+    }, []);
+
+    useEffect(() => () => disconnect(), [disconnect]);
+
+    return { connect, disconnect, connected, words };
+  }
+
+
+  ┌─────────────────────────────────────────────────────────────┐
+  │  4.2  SỬ DỤNG TRONG VIDEO CALL COMPONENT                   │
+  └─────────────────────────────────────────────────────────────┘
+
+  // Trong component VideoCall.tsx
+
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const [subtitles, setSubtitles] = useState<string[]>([]);
+
+  const { connect, disconnect, connected } = useVSLRecognition({
+    token: userToken,
+    region: 'bac',
+    fps: 10,
+    onWord: (w) => {
+      // Thêm từ mới vào subtitle
+      setSubtitles(prev => [...prev.slice(-8), w.word]);
+
+      // Gửi subtitle cho đối phương qua Socket.IO
+      signalingSocket.emit('subtitle', {
+        to: remoteUserId,
+        text: w.word,
+        type: 'sign',
+      });
+    },
+  });
+
+  // Khi bắt đầu call:
+  const startCall = async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 640, height: 480 },
+      audio: true,
+    });
+    localVideoRef.current!.srcObject = stream;
+
+    // Setup WebRTC với Google STUN...
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+      ],
+    });
+    // ... (thêm tracks, tạo offer, exchange SDP qua signaling)
+
+    // Kết nối VSL AI
+    connect(localVideoRef.current!);
+  };
+
+  // JSX - Subtitle display:
+  <div className="subtitle-bar">
+    {/* Thủ ngữ → Text */}
+    <div className="sign-subtitle">
+      🤟 {subtitles.join(' → ')}
+    </div>
+
+    {/* Giọng nói → Text (Web Speech API) */}
+    <div className="speech-subtitle">
+      🎤 {speechText}
+    </div>
+  </div>
+
+
+  ┌─────────────────────────────────────────────────────────────┐
+  │  4.3  WEB SPEECH API (cho người nghe)                       │
+  └─────────────────────────────────────────────────────────────┘
+
+  // Hook or useEffect trong component
+
+  useEffect(() => {
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'vi-VN';
+
+    recognition.onresult = (event) => {
+      let transcript = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+      }
+      setSpeechText(transcript);
+
+      // Gửi cho đối phương
+      signalingSocket.emit('subtitle', {
+        to: remoteUserId,
+        text: transcript,
+        type: 'speech',
+      });
+    };
+
+    recognition.start();
+    return () => recognition.stop();
+  }, []);
+
+
+================================================================================
+  5. ENVIRONMENT VARIABLES
+================================================================================
+
+  Bên Next.js (.env.local):
+  ─────────────────────────
+  NEXT_PUBLIC_VSL_AI_URL=ws://localhost:8000
+
+  Bên AI Server (.env):
+  ─────────────────────
+  ALLOWED_ORIGINS=http://localhost:3000,https://your-domain.com
+
+
+================================================================================
+  6. CÁCH CHẠY
+================================================================================
+
+  Terminal 1 — AI Server:
+  ──────────────────────
+  cd server
+  uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  Terminal 2 — Next.js App:
+  ────────────────────────
+  cd your-nextjs-project
+  npm run dev
+
+  Test kết nối:
+  ────────────
+  curl http://localhost:8000/health
+  # → {"status":"ok","version":"3.0.0"}
+
+
+================================================================================
+  7. CÁC TỪ CÓ TRONG MODEL (ĐÃ VERIFY)
+================================================================================
+
+  Model region "bac" có 3271 từ. Một số từ phổ biến:
+
+  Từ              │ Class ID
+  ────────────────┼─────────
+  chào            │ 492
+  chàomừng        │ 494
+  xinlỗi          │ 2891
+  bạn             │ 291
+  giúpđỡ          │ 1071
+  cha             │ (có)
+  chamẹ           │ (có)
+  ănuống          │ (có)
+  bạntrai         │ (có)
+  bạngái          │ (có)
+
+  Lưu ý: Từ trong label_map KHÔNG có dấu cách (vd: "xinlỗi" chứ không
+  phải "xin lỗi"). Khi hiển thị subtitle nên tự thêm dấu cách lại.
+
+
+================================================================================
+  8. LƯU Ý QUAN TRỌNG
+================================================================================
+
+  a) JWT AUTH:
+     Server hiện dùng Clerk JWT (verify qua api.clerk.dev).
+     Nếu Next.js app dùng NextAuth hoặc auth khác, cần sửa hàm
+     verify_clerk_token() trong server/app/routers/vsl_ws.py
+     Hoặc tạm disable auth để test nhanh.
+
+  b) FRAME RATE:
+     Gửi 10fps là ĐỦ. Gửi nhiều hơn chỉ tốn bandwidth.
+     JPEG quality 70% (~15-30KB/frame) là tối ưu.
+
+  c) ENROLLMENT:
+     Để kết quả tốt nhất, cho user enrollment TRƯỚC khi video call.
+     Tạo trang /enrollment riêng trong Next.js app.
+     Flow: Calibrate (30s video) → Ký mẫu 3-5 từ → Fine-tune → Done.
+
+  d) CORS:
+     Khi deploy production, đặt ALLOWED_ORIGINS trong .env của AI server.
+
+  e) SUBTITLE SYNC:
+     Subtitle chỉ hiện ở client gửi frame. Để đối phương cũng thấy,
+     gửi detected word qua Socket.IO hoặc WebRTC DataChannel.
+
+  f) DEPLOY:
+     AI Server cần GPU (CUDA) để inference nhanh.
+     Có thể deploy trên:
+     - Google Cloud (T4 GPU)
+     - AWS (g4dn instance)
+     - Hoặc chạy local nếu máy có GPU
+
+================================================================================
+  HẾT
+================================================================================

@@ -1,0 +1,53 @@
+{
+	"name": "sign-connect",
+	"version": "0.1.0",
+	"private": true,
+	"scripts": {
+		"dev": "tsx src/server.ts",
+		"build": "next build",
+		"start": "cross-env NODE_ENV=production tsx src/server.ts",
+		"lint": "eslint .",
+		"lint:fix": "eslint . --fix",
+		"format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,css,md}\"",
+		"format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,css,md}\"",
+		"type-check": "tsc --noEmit",
+		"test:build": "next build --dry-run",
+		"prisma:generate": "prisma generate",
+		"prisma:migrate": "prisma migrate dev",
+		"prisma:migrate:reset": "prisma migrate reset",
+		"prisma:push": "prisma db push",
+		"prisma:studio": "prisma studio"
+	},
+	"dependencies": {
+		"@clerk/backend": "^2.33.0",
+		"@clerk/nextjs": "^6.36.5",
+		"@prisma/adapter-pg": "^7.2.0",
+		"@prisma/client": "^7.2.0",
+		"@prisma/client-runtime-utils": "^7.2.0",
+		"@reduxjs/toolkit": "^2.11.2",
+		"dotenv": "^17.2.3",
+		"next": "16.1.1",
+		"prettier": "^3.7.4",
+		"prisma": "^7.2.0",
+		"react": "19.2.3",
+		"react-dom": "19.2.3",
+		"react-redux": "^9.2.0",
+		"react-toastify": "^11.0.5",
+		"simple-peer": "^9.11.1",
+		"socket.io": "^4.8.3",
+		"socket.io-client": "^4.8.3"
+	},
+	"devDependencies": {
+		"@tailwindcss/postcss": "^4.1.18",
+		"@types/node": "^20.19.27",
+		"@types/react": "^19.2.7",
+		"@types/react-dom": "^19.2.3",
+		"@types/simple-peer": "^9.11.9",
+		"cross-env": "^10.1.0",
+		"eslint": "^9.39.2",
+		"eslint-config-next": "16.1.1",
+		"tailwindcss": "^4.1.18",
+		"tsx": "^4.21.0",
+		"typescript": "^5.9.3"
+	}
+}
