@@ -79,4 +79,22 @@ export class CallActionSocket extends baseSocket {
 				console.warn('Unknown CALL_ACTION for type', payload.t);
 		}
 	}
+
+	async handleOnDisconnect() {
+		// If the user is in an active call session, end the call and clean up the session.
+		const userInCall = global.usersInCall.get(this.userId);
+		if (!userInCall) return;
+
+		const callSession = global.activeCallSessions.get(userInCall);
+		if (
+			callSession &&
+			// Only end call if match specifies socket id
+			(callSession.callerSocketId === this.socket.id ||
+				callSession.receiverSocketId === this.socket.id) &&
+			// Check if the current state is ending
+			!callSession.isEnding
+		) {
+			await callSession.endCall();
+		}
+	}
 }

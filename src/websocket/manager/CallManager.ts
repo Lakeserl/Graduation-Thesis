@@ -43,6 +43,10 @@ class CallManager {
 	unansweredCallTimeout: NodeJS.Timeout | null = null;
 
 	/**
+	 * Flag to indicate if the call has been accepted by the receiver
+	 */
+	isAnswered = false;
+	/**
 	 * Flag to indicate if the call is in the process of
 	 * ending, to prevent multiple cleanup attempts
 	 */
@@ -103,6 +107,7 @@ class CallManager {
 
 	receiverJoin(socketId: string) {
 		this.receiverSocketId = socketId;
+		this.isAnswered = true;
 
 		// Clear the unanswered call timeout since the receiver has joined
 		this.#clearTimeout();
@@ -134,7 +139,10 @@ class CallManager {
 			`[CallManager] Ending call ${this.callId} between caller ${this.callerId} and receiver ${this.receiverId}`
 		);
 
-		const endedCall = await callLogService.endCall(this.callId, 'COMPLETED');
+		const endedCall = await callLogService.endCall(
+			this.callId,
+			this.isAnswered ? 'COMPLETED' : 'CANCELLED'
+		);
 
 		// Broadcast call ended event to both parties with the call duration
 		const payload = {

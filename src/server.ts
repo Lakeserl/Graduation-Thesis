@@ -95,8 +95,10 @@ app.prepare().then(() => {
 		});
 
 		// ── Disconnect ───────────────────────────────────────────────────────
-		socket.on('disconnect', () => {
+		socket.on('disconnect', async () => {
 			console.log(`[Gateway] User ${userId} disconnected`);
+
+			await callActionSocket.handleOnDisconnect();
 		});
 
 		// ── Retrieve current state ─────────────────────────────────────────────
