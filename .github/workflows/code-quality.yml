@@ -53,6 +53,8 @@ jobs:
 
       - name: Generate Prisma client
         run: pnpm run prisma:generate
+        env:
+          POSTGRES_URI: postgresql://ci:ci@localhost:5432/ci
 
       # Check 1: Run ESLint to find code quality issues
       - name: Run ESLint
