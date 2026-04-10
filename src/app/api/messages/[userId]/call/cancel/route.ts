@@ -68,7 +68,6 @@ export async function POST(
 			messageId: callManager.messageId,
 			reason: 'cancelled',
 		});
-		// todo: receive this event in caller client and show "Call cancelled" notification, also update the call log message status to "Cancelled" in real-time
 
 		return Response({
 			message: 'Call cancelled.',

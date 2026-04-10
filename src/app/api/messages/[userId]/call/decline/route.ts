@@ -83,7 +83,6 @@ export async function POST(
 			messageId: callManager.messageId,
 			reason: 'declined',
 		});
-		// todo: receive this event in caller client and show "Call declined" notification, also update the call log message status to "Declined" in real-time
 
 		return Response({
 			message: 'Call declined.',

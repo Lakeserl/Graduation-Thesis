@@ -1,3 +1,4 @@
+import Constants from '@/lib/constants/Contants';
 import { callLogService } from '@/services/callLog.service';
 import { dispatchCallEnded, dispatchCallRejected } from '../gateway';
 
@@ -87,22 +88,19 @@ class CallManager {
 
 	#initialize() {
 		// After initialized, make a cooldown like for 2 minutes for ringing
-		this.unansweredCallTimeout = setTimeout(
-			() => {
-				// Broadcast to both parties in case the caller is still
-				// waiting or the receiver just missed the notification
-				const payload = {
-					messageId: this.messageId,
-					callLogId: this.callId,
-					reason: 'missed' as const,
-				};
-				dispatchCallRejected(this.callerId, payload);
-				dispatchCallRejected(this.receiverId, payload);
+		this.unansweredCallTimeout = setTimeout(() => {
+			// Broadcast to both parties in case the caller is still
+			// waiting or the receiver just missed the notification
+			const payload = {
+				messageId: this.messageId,
+				callLogId: this.callId,
+				reason: 'missed' as const,
+			};
+			dispatchCallRejected(this.callerId, payload);
+			dispatchCallRejected(this.receiverId, payload);
 
-				this.dispose();
-			},
-			2 * 60 * 1000
-		); // 2 minutes
+			this.dispose();
+		}, Constants.CALL_RINGING_TIMEOUT_MS); // Timeout for ringing call
 	}
 
 	receiverJoin(socketId: string) {
@@ -148,8 +146,8 @@ class CallManager {
 		const payload = {
 			messageId: this.messageId,
 			callLogId: this.callId,
-			startedAt: endedCall.startedAt,
-			endedAt: endedCall.endedAt!,
+			startedAt: endedCall.startedAt.toISOString(),
+			endedAt: endedCall.endedAt!.toISOString(),
 		};
 		dispatchCallEnded(this.callerId, payload);
 		dispatchCallEnded(this.receiverId, payload);

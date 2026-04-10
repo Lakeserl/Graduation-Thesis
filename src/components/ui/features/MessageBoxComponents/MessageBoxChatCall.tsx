@@ -1,5 +1,6 @@
 'use client';
 
+import Constants from '@/lib/constants/Contants';
 import { CallMetadata, messageMetadataResolvable } from '@/lib/utilities';
 import { Message } from '@/redux/messages/MessagesSlice';
 import { useEffect, useState } from 'react';
@@ -16,12 +17,20 @@ type StatusConfig = {
 	icon: string;
 };
 
-const STATUS_CONFIG: Record<CallMetadata['status'], StatusConfig> = {
+type EffectiveStatus = CallMetadata['status'] | 'RINGING';
+
+const STATUS_CONFIG: Record<EffectiveStatus, StatusConfig> = {
 	MISSED: {
 		label: 'Missed',
 		boxClass: 'bg-red-50 border-red-200',
 		textClass: 'text-red-600',
 		icon: '📵',
+	},
+	RINGING: {
+		label: 'Ringing',
+		boxClass: 'bg-blue-50 border-blue-200',
+		textClass: 'text-blue-600',
+		icon: '🔔',
 	},
 	CANCELLED: {
 		label: 'Cancelled',
@@ -69,8 +78,17 @@ function formatDuration(totalSeconds: number): string {
 export function MessageBoxChatCall({ raw, type }: MessageBoxChatCallProps) {
 	const metadata = messageMetadataResolvable<CallMetadata>(raw);
 	const [elapsed, setElapsed] = useState('');
+	const [mountedAt] = useState(() => Date.now());
 
-	const status = metadata?.status ?? 'MISSED';
+	const rawStatus = metadata?.status ?? 'MISSED';
+	const effectiveStatus: EffectiveStatus =
+		rawStatus === 'MISSED' &&
+		metadata?.startedAt &&
+		mountedAt - new Date(metadata.startedAt).getTime() <
+			Constants.CALL_RINGING_TIMEOUT_MS
+			? 'RINGING'
+			: rawStatus;
+	const status = effectiveStatus;
 	const config = STATUS_CONFIG[status];
 
 	useEffect(() => {

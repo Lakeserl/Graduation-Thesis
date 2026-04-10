@@ -38,6 +38,8 @@ import { VideoCalling } from '../ui/features/CallingComponents/VideoCalling';
 
 interface SocketContextValue {
 	socket: Socket | null;
+	incomingCall: CallIncomingData | null;
+	outgoingCall: CallOutgoingData | null;
 	setIncomingCall: (data: CallIncomingData | null) => void;
 	setOutgoingCall: (data: CallOutgoingData | null) => void;
 	/**
@@ -653,6 +655,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		<SocketContext.Provider
 			value={{
 				socket,
+				incomingCall,
+				outgoingCall,
 				setIncomingCall,
 				setOutgoingCall,
 				setIsCallAccepted,

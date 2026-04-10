@@ -2,6 +2,7 @@
 
 import { useSmartSearch } from '@/hooks/useSmartSearch';
 import { findConversations } from '@/lib/api';
+import Constants from '@/lib/constants/Contants';
 import { CallMetadata, messageMetadataResolvable } from '@/lib/utilities';
 import { Conversation } from '@/redux/conversations/ConversationsSlice';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
@@ -35,6 +36,7 @@ export function MessageConversations({
 	const dispatch = useAppDispatch();
 
 	const [localSearchQuery, setLocalSearchQuery] = useState('');
+	const [mountedAt] = useState(() => Date.now());
 	const [isRequestsModalOpen, setIsRequestsModalOpen] = useState(false);
 	const [isFindFriendsOpen, setIsFindFriendsOpen] = useState(false);
 
@@ -198,16 +200,24 @@ export function MessageConversations({
 											const callMeta = messageMetadataResolvable<CallMetadata>(
 												conversation.lastMessage
 											);
+											const rawStatus = callMeta?.status ?? 'MISSED';
+											const effectiveStatus =
+												rawStatus === 'MISSED' &&
+												callMeta?.startedAt &&
+												mountedAt - new Date(callMeta.startedAt).getTime() <
+													Constants.CALL_RINGING_TIMEOUT_MS
+													? 'RINGING'
+													: rawStatus;
 											const statusLabels: Record<string, string> = {
 												MISSED: 'Missed',
+												RINGING: 'Ringing',
 												CANCELLED: 'Cancelled',
 												DECLINED: 'Declined',
 												ANSWERED: 'Active',
 												COMPLETED: 'Completed',
 												FAILED: 'Failed',
 											};
-											const status = callMeta?.status ?? 'MISSED';
-											inlineMessageContent = `📹 Video Call · ${statusLabels[status] ?? status}`;
+											inlineMessageContent = `📹 Video Call · ${statusLabels[effectiveStatus] ?? effectiveStatus}`;
 											break;
 										}
 										default:

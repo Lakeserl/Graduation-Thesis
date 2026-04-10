@@ -202,8 +202,8 @@ export interface CallRejectedData {
 export interface CallEndedData {
 	messageId: string;
 	callLogId: string;
-	startedAt: Date;
-	endedAt: Date;
+	startedAt: string;
+	endedAt: string;
 }
 
 export interface CallOfferData {

@@ -112,8 +112,7 @@ export async function POST(
 			receiverId,
 		});
 
-		// Emit MESSAGE_CREATE to the receiver in real time
-		dispatchMessageCreate(receiverId, {
+		const eventPayload = {
 			id: newMessage.id,
 			senderId: user.id,
 			receiverId,
@@ -121,19 +120,12 @@ export async function POST(
 			type,
 			createdAt: newMessage.createdAt.toISOString(),
 			metadata: '',
-		});
-
+		};
+		// Emit MESSAGE_CREATE to the receiver in real time
+		dispatchMessageCreate(receiverId, eventPayload);
 		// Also emit to the sender's other open clients (same user, different tab).
 		// The receiving client deduplicates by message id so there is no double-add.
-		dispatchMessageCreate(user.id, {
-			id: newMessage.id,
-			senderId: user.id,
-			receiverId,
-			content,
-			type,
-			createdAt: newMessage.createdAt.toISOString(),
-			metadata: '',
-		});
+		dispatchMessageCreate(user.id, eventPayload);
 
 		return Response({
 			...newMessage,
