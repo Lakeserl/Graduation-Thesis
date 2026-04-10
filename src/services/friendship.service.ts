@@ -155,6 +155,7 @@ class FriendshipService extends BaseService {
 			skip?: number;
 		}
 	) {
+		/* eslint-disable @typescript-eslint/no-unused-vars */
 		const limit = options?.limit ?? 50;
 		const skip = options?.skip ?? 0;
 

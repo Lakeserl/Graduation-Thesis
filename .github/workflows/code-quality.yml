@@ -21,9 +21,9 @@ name: Code Quality Checks
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, FrontendWithWebsocket]
   pull_request:
-    branches: [main, develop]
+    branches: [main, FrontendWithWebsocket]
 
 jobs:
   quality-checks:
@@ -31,7 +31,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [20.x]
+        node-version: [22.x]
 
     steps:
       - name: Checkout code
@@ -40,7 +40,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 8
+          version: 9
 
       - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
@@ -64,6 +64,9 @@ jobs:
         run: pnpm run type-check
 
       # Check 4: Test that the project builds successfully
+      - name: Generate Prisma client
+        run: pnpm run prisma:generate
+
       - name: Test build
         run: pnpm run build
 
