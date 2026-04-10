@@ -51,6 +51,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate Prisma client
+        run: pnpm run prisma:generate
+
       # Check 1: Run ESLint to find code quality issues
       - name: Run ESLint
         run: pnpm run lint
@@ -64,9 +67,6 @@ jobs:
         run: pnpm run type-check
 
       # Check 4: Test that the project builds successfully
-      - name: Generate Prisma client
-        run: pnpm run prisma:generate
-
       - name: Test build
         run: pnpm run build
 
