@@ -11,6 +11,7 @@ import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AvatarFrame } from '../../display/AvatarFrame';
+import { CallingSettingsModal } from './CallingSettingsModal';
 import { MediaControls } from './MediaControls';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -135,6 +136,7 @@ export function VideoCalling({
 	// ── State ──────────────────────────────────────────────────────────────
 	const [isPreviewVisible, setIsPreviewVisible] = useState(true);
 	const [isPiP, setIsPiP] = useState(false);
+	const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
 	// Local video (draggable, snaps to corner, resizable)
 	const [localVideoPos, setLocalVideoPos] = useState({ x: 0, y: 0 });
@@ -587,173 +589,187 @@ export function VideoCalling({
 	// ─────────────────────────────────────────────────────────────────────
 	// Full-screen view
 	// ─────────────────────────────────────────────────────────────────────
-	return createPortal(
-		<div className="fixed inset-0 z-9998 bg-black flex flex-col select-none">
-			{/* ── Remote video / connecting placeholder ── */}
-			<div className="relative flex-1 overflow-hidden">
-				{isConnecting || !remoteStream ? (
-					<div className="w-full h-full flex flex-col items-center justify-center bg-linear-to-br from-slate-900 via-indigo-950 to-purple-950">
-						<div className="relative flex items-center justify-center">
-							<span className="absolute inline-flex h-28 w-28 rounded-full bg-indigo-500 opacity-20 animate-ping" />
-							<span className="absolute inline-flex h-24 w-24 rounded-full bg-indigo-400 opacity-15 animate-ping [animation-delay:0.3s]" />
-							<AvatarFrame
-								avatarUrl={remoteAvatar}
-								frameWidth={24}
-								username={remoteName}
-								className="ring-2 ring-indigo-400 ring-offset-2 ring-offset-slate-900"
-							/>
-						</div>
-						<p className="mt-6 text-white text-lg font-semibold">
-							{remoteName}
-						</p>
-						<p className="mt-1 text-indigo-300 text-sm">
-							Connecting
-							<span className="animate-pulse">…</span>
-						</p>
-					</div>
-				) : (
-					<video
-						ref={remoteVideoRef}
-						autoPlay
-						playsInline
-						className={`w-full h-full ${isMobile ? 'object-cover' : 'object-contain'} bg-black`}
-					/>
-				)}
-
-				{/* ── Top bar ── */}
-				<div className="absolute top-0 left-0 right-0 p-4 flex items-center justify-between bg-linear-to-b from-black/60 to-transparent">
-					<div className="flex flex-col gap-2">
-						<button
-							onClick={() => setIsPiP(true)}
-							className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center hover:bg-black/60 transition"
-							aria-label="Picture in Picture"
-						>
-							<BackSVG className="w-5 h-5 text-white" />
-						</button>
-
-						{/* Remote mute/cam-off badges */}
-						{!remoteMediaState?.micEnabled && (
-							<span
-								className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
-								title={`${remoteName} muted their mic`}
-							>
-								<MicrophoneOffSVG className="w-3 h-3" />
-								<span className="hidden sm:inline">Muted</span>
-							</span>
-						)}
-						{!remoteMediaState?.camEnabled && (
-							<span
-								className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
-								title={`${remoteName} turned off their camera`}
-							>
-								<VideoOffSVG className="w-3 h-3" />
-								<span className="hidden sm:inline">No camera</span>
-							</span>
-						)}
-					</div>
-
-					<span className="text-white text-sm font-medium truncate max-w-[50%]">
-						{remoteName}
-					</span>
-
-					{/* Spacer */}
-					<div className="w-10" />
-				</div>
-
-				{/* ── Draggable local video preview ── */}
-				{isPreviewVisible && localStream && (
-					<div
-						style={{
-							position: 'absolute',
-							left: localVideoPos.x,
-							top: localVideoPos.y,
-							width: localW,
-							height: localH,
-							transition: isSnapping ? 'left 0.3s ease, top 0.3s ease' : 'none',
-							touchAction: 'none',
-						}}
-						className="rounded-xl overflow-hidden shadow-lg border-2 border-white/20 cursor-grab active:cursor-grabbing z-10"
-						onPointerDown={handleLocalPointerDown}
-						onPointerMove={handleLocalPointerMove}
-						onPointerUp={handleLocalPointerUp}
-					>
-						<video
-							ref={localVideoRef}
-							autoPlay
-							playsInline
-							muted
-							className="w-full h-full object-cover"
-							style={{ transform: 'scaleX(-1)' }}
-						/>
-						{/* Resize handle — opposite side from screen edge */}
-						{(() => {
-							const onRight =
-								localVideoPos.x + localW / 2 > window.innerWidth / 2;
-							return (
-								<div
-									className={`absolute bottom-0 w-5 h-5 ${onRight ? 'left-0 cursor-sw-resize' : 'right-0 cursor-se-resize'}`}
-									onPointerDown={handleLocalResizePointerDown}
-									onPointerMove={handleLocalResizePointerMove}
-									onPointerUp={handleLocalResizePointerUp}
-								>
-									<ResizeHandleSVG
-										direction={onRight ? 'left' : 'right'}
-										className="w-full h-full text-white/40"
+	return (
+		<>
+			{createPortal(
+				<div className="fixed inset-0 z-9998 bg-black flex flex-col select-none">
+					{/* ── Remote video / connecting placeholder ── */}
+					<div className="relative flex-1 overflow-hidden">
+						{isConnecting || !remoteStream ? (
+							<div className="w-full h-full flex flex-col items-center justify-center bg-linear-to-br from-slate-900 via-indigo-950 to-purple-950">
+								<div className="relative flex items-center justify-center">
+									<span className="absolute inline-flex h-28 w-28 rounded-full bg-indigo-500 opacity-20 animate-ping" />
+									<span className="absolute inline-flex h-24 w-24 rounded-full bg-indigo-400 opacity-15 animate-ping [animation-delay:0.3s]" />
+									<AvatarFrame
+										avatarUrl={remoteAvatar}
+										frameWidth={24}
+										username={remoteName}
+										className="ring-2 ring-indigo-400 ring-offset-2 ring-offset-slate-900"
 									/>
 								</div>
-							);
-						})()}
+								<p className="mt-6 text-white text-lg font-semibold">
+									{remoteName}
+								</p>
+								<p className="mt-1 text-indigo-300 text-sm">
+									Connecting
+									<span className="animate-pulse">…</span>
+								</p>
+							</div>
+						) : (
+							<video
+								ref={remoteVideoRef}
+								autoPlay
+								playsInline
+								className={`w-full h-full ${isMobile ? 'object-cover' : 'object-contain'} bg-black`}
+							/>
+						)}
+
+						{/* ── Top bar ── */}
+						<div className="absolute top-0 left-0 right-0 p-4 flex items-center justify-between bg-linear-to-b from-black/60 to-transparent">
+							<div className="flex flex-col gap-2">
+								<button
+									onClick={() => setIsPiP(true)}
+									className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center hover:bg-black/60 transition"
+									aria-label="Picture in Picture"
+								>
+									<BackSVG className="w-5 h-5 text-white" />
+								</button>
+
+								{/* Remote mute/cam-off badges */}
+								{!remoteMediaState?.micEnabled && (
+									<span
+										className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
+										title={`${remoteName} muted their mic`}
+									>
+										<MicrophoneOffSVG className="w-3 h-3" />
+										<span className="hidden sm:inline">Muted</span>
+									</span>
+								)}
+								{!remoteMediaState?.camEnabled && (
+									<span
+										className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
+										title={`${remoteName} turned off their camera`}
+									>
+										<VideoOffSVG className="w-3 h-3" />
+										<span className="hidden sm:inline">No camera</span>
+									</span>
+								)}
+							</div>
+
+							<span className="text-white text-sm font-medium truncate max-w-[50%]">
+								{remoteName}
+							</span>
+
+							{/* Spacer */}
+							<div className="w-10" />
+						</div>
+
+						{/* ── Draggable local video preview ── */}
+						{isPreviewVisible && localStream && (
+							<div
+								style={{
+									position: 'absolute',
+									left: localVideoPos.x,
+									top: localVideoPos.y,
+									width: localW,
+									height: localH,
+									transition: isSnapping
+										? 'left 0.3s ease, top 0.3s ease'
+										: 'none',
+									touchAction: 'none',
+								}}
+								className="rounded-xl overflow-hidden shadow-lg border-2 border-white/20 cursor-grab active:cursor-grabbing z-10"
+								onPointerDown={handleLocalPointerDown}
+								onPointerMove={handleLocalPointerMove}
+								onPointerUp={handleLocalPointerUp}
+							>
+								<video
+									ref={localVideoRef}
+									autoPlay
+									playsInline
+									muted
+									className="w-full h-full object-cover"
+									style={{ transform: 'scaleX(-1)' }}
+								/>
+								{/* Resize handle — opposite side from screen edge */}
+								{(() => {
+									const onRight =
+										localVideoPos.x + localW / 2 > window.innerWidth / 2;
+									return (
+										<div
+											className={`absolute bottom-0 w-5 h-5 ${onRight ? 'left-0 cursor-sw-resize' : 'right-0 cursor-se-resize'}`}
+											onPointerDown={handleLocalResizePointerDown}
+											onPointerMove={handleLocalResizePointerMove}
+											onPointerUp={handleLocalResizePointerUp}
+										>
+											<ResizeHandleSVG
+												direction={onRight ? 'left' : 'right'}
+												className="w-full h-full text-white/40"
+											/>
+										</div>
+									);
+								})()}
+							</div>
+						)}
 					</div>
-				)}
-			</div>
 
-			{/* ── Bottom controls ── */}
-			<div className="bg-linear-to-t from-black/80 via-black/60 to-transparent px-4 pb-8 pt-4">
-				<div className="flex items-center justify-center gap-4 sm:gap-6">
-					{/* Mic & Camera controls (device selector + toggle) */}
-					<MediaControls
-						isOpen={isOpen}
-						onMicDeviceChange={onMicDeviceChange}
-						onCamDeviceChange={onCamDeviceChange}
-						onMicEnabledChange={handleMicEnabledChange}
-						onCamEnabledChange={handleCamEnabledChange}
-					/>
+					{/* ── Bottom controls ── */}
+					<div className="bg-linear-to-t from-black/80 via-black/60 to-transparent px-4 pb-8 pt-4">
+						<div className="flex items-center justify-center gap-4 sm:gap-6">
+							{/* Mic & Camera controls (device selector + toggle) */}
+							<MediaControls
+								isOpen={isOpen}
+								onMicDeviceChange={onMicDeviceChange}
+								onCamDeviceChange={onCamDeviceChange}
+								onMicEnabledChange={handleMicEnabledChange}
+								onCamEnabledChange={handleCamEnabledChange}
+							/>
 
-					{/* End call */}
-					<div className="flex flex-col items-center gap-1">
-						<button
-							onClick={onEndCall}
-							className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-red-500 hover:bg-red-400 active:scale-95 transition-all duration-150 flex items-center justify-center shadow-lg shadow-red-900/40"
-							aria-label="End call"
-						>
-							<RejectCallSVG className="w-7 h-7 text-white" />
-						</button>
-						<span className="text-[10px] text-gray-300">End</span>
+							{/* End call */}
+							<div className="flex flex-col items-center gap-1">
+								<button
+									onClick={onEndCall}
+									className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-red-500 hover:bg-red-400 active:scale-95 transition-all duration-150 flex items-center justify-center shadow-lg shadow-red-900/40"
+									aria-label="End call"
+								>
+									<RejectCallSVG className="w-7 h-7 text-white" />
+								</button>
+								<span className="text-[10px] text-gray-300">End</span>
+							</div>
+
+							{/* Toggle preview */}
+							<ControlButton
+								active={isPreviewVisible}
+								label={isPreviewVisible ? 'Preview' : 'Hidden'}
+								ariaLabel={isPreviewVisible ? 'Hide preview' : 'Show preview'}
+								onClick={() => setIsPreviewVisible((p) => !p)}
+								icon={
+									<EyeSVG
+										open={isPreviewVisible}
+										className="w-6 h-6 text-white"
+									/>
+								}
+							/>
+
+							{/* More options */}
+							<ControlButton
+								active
+								label="More"
+								ariaLabel="More options"
+								onClick={() => setIsSettingsOpen(true)}
+								icon={<DotsVerticalSVG className="w-6 h-6 text-white" />}
+							/>
+						</div>
 					</div>
+				</div>,
+				document.body
+			)}
 
-					{/* Toggle preview */}
-					<ControlButton
-						active={isPreviewVisible}
-						label={isPreviewVisible ? 'Preview' : 'Hidden'}
-						ariaLabel={isPreviewVisible ? 'Hide preview' : 'Show preview'}
-						onClick={() => setIsPreviewVisible((p) => !p)}
-						icon={
-							<EyeSVG open={isPreviewVisible} className="w-6 h-6 text-white" />
-						}
-					/>
-
-					{/* More options (placeholder) */}
-					<ControlButton
-						active
-						label="More"
-						ariaLabel="More options"
-						onClick={() => {}}
-						icon={<DotsVerticalSVG className="w-6 h-6 text-white" />}
-					/>
-				</div>
-			</div>
-		</div>,
-		document.body
+			<CallingSettingsModal
+				isOpen={isSettingsOpen}
+				onClose={() => setIsSettingsOpen(false)}
+			/>
+		</>
 	);
 }
 

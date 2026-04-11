@@ -23,6 +23,8 @@ export interface ModalProps {
 	lockBodyScroll?: boolean;
 	/** Show the default close (×) button in the top-right corner. Default: false */
 	showCloseButton?: boolean;
+	/** Override the z-index of the backdrop (useful when rendering above other portals). Defaults to 50. */
+	zIndex?: number;
 }
 
 export function Modal({
@@ -35,6 +37,7 @@ export function Modal({
 	backdropClassName = '',
 	lockBodyScroll = true,
 	showCloseButton = false,
+	zIndex,
 }: ModalProps) {
 	const panelRef = useRef<HTMLDivElement>(null);
 	const modalId = useId();
@@ -90,6 +93,7 @@ export function Modal({
 	return createPortal(
 		<div
 			className={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 ${backdropClassName}`}
+			style={zIndex !== undefined ? { zIndex } : undefined}
 			onMouseDown={handleBackdropClick}
 			aria-modal="true"
 			role="dialog"
