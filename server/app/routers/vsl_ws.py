@@ -11,7 +11,7 @@ from fastapi import (APIRouter, WebSocket, WebSocketDisconnect,
                      Query, HTTPException, UploadFile, File, Form)
 from fastapi.responses import JSONResponse
 
-from app.pipelines.inference_v3 import VSLInferenceEngine, InferenceConfig
+from app.pipelines.inference import VSLInferenceEngine, InferenceConfig
 from app.pipelines.user_enrollment import UserEnrollmentManager, EnrollmentConfig
 
 logger = logging.getLogger(__name__)
@@ -377,11 +377,6 @@ async def enrollment_status(
         'shoulder_width_mean': profile.shoulder_width_mean,
     })
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Startup: preload base engines
-# ══════════════════════════════════════════════════════════════════════════════
-
 @router.on_event('startup')
 async def startup():
     """Preload tất cả base engines khi server start."""
@@ -414,6 +409,44 @@ def _extract_frames_from_video(video_path: str,
 
     cap.release()
     return frames
+
+def _parse_frontend_landmarks(payload: dict) -> np.ndarray:
+    """
+    Parse payload từ frontend (Interface SerializedLandmarks)
+    thành Numpy array 201-dim cho Inference engine.
+    """
+    pose_kps       = np.zeros((25, 3), dtype=np.float32)
+    left_hand_kps  = np.zeros((21, 3), dtype=np.float32)
+    right_hand_kps = np.zeros((21, 3), dtype=np.float32)
+
+    # 1. Pose (Frontend gửi 33 điểm, [x, y, z, visibility])
+    pose_data = payload.get('p')
+    if pose_data and len(pose_data) > 0:
+        # Lấy tối đa 25 điểm đầu tiên (N_UPPER_BODY_POSE)
+        length = min(25, len(pose_data))
+        for i in range(length):
+            if pose_data[i] and len(pose_data[i]) >= 3:
+                pose_kps[i] = [pose_data[i][0], pose_data[i][1], pose_data[i][2]]
+
+    # 2. Left hand (Frontend gửi 21 điểm [x, y, z])
+    left_data = payload.get('l')
+    if left_data and len(left_data) > 0:
+        length = min(21, len(left_data))
+        for i in range(length):
+            if left_data[i] and len(left_data[i]) >= 3:
+                left_hand_kps[i] = [left_data[i][0], left_data[i][1], left_data[i][2]]
+                
+    # 3. Right hand (Frontend gửi 21 điểm [x, y, z])
+    right_data = payload.get('r')
+    if right_data and len(right_data) > 0:
+        length = min(21, len(right_data))
+        for i in range(length):
+            if right_data[i] and len(right_data[i]) >= 3:
+                right_hand_kps[i] = [right_data[i][0], right_data[i][1], right_data[i][2]]
+                
+    # Nối lại và flatten thành 201-dim
+    return np.concatenate([pose_kps, left_hand_kps, right_hand_kps]).flatten().astype(np.float32)
+
 
 @router.websocket('/ws/vsl/landmarks')
 async def vsl_landmarks_websocket(
@@ -458,14 +491,15 @@ async def vsl_landmarks_websocket(
             )
             msg = json.loads(data)
 
-            if msg.get('type') != 'landmarks':
+            # Support frontend format
+            if 'p' in msg or 'l' in msg or 'r' in msg:
+                landmark = _parse_frontend_landmarks(msg)
+            elif 'landmarks' in msg and isinstance(msg['landmarks'], dict):
+                landmark = _parse_frontend_landmarks(msg['landmarks'])
+            elif msg.get('type') == 'landmarks' and 'landmarks' in msg and isinstance(msg['landmarks'], list) and len(msg['landmarks']) == 201:
+                landmark = np.array(msg['landmarks'], dtype=np.float32)
+            else:
                 continue
-
-            landmark_array = msg.get('landmarks')
-            if not landmark_array or len(landmark_array) != 201:
-                continue
-
-            landmark = np.array(landmark_array, dtype=np.float32)
 
             result = engine.push_landmark(landmark)
 
