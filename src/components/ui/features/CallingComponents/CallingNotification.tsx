@@ -11,11 +11,11 @@ import { MediaControls } from './MediaControls';
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const SNOOZE_OPTIONS = [
-	{ value: 1, label: '1 minute' },
-	{ value: 5, label: '5 minutes' },
-	{ value: 10, label: '10 minutes' },
-	{ value: 30, label: '30 minutes' },
-	{ value: 60, label: '60 minutes' },
+	{ value: 1, label: '1 phút' },
+	{ value: 5, label: '5 phút' },
+	{ value: 10, label: '10 phút' },
+	{ value: 30, label: '30 phút' },
+	{ value: 60, label: '60 phút' },
 ] as const;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -107,9 +107,7 @@ export function CallingNotification({
 					<p className="text-lg sm:text-xl font-semibold tracking-wide">
 						{callerName}
 					</p>
-					<p className="text-sm text-indigo-300 animate-pulse">
-						Incoming call…
-					</p>
+					<p className="text-sm text-indigo-300 animate-pulse">Cuộc gọi đến…</p>
 				</div>
 
 				{/* ── Accept / Reject buttons (same row) ── */}
@@ -124,7 +122,7 @@ export function CallingNotification({
 						>
 							<AcceptCallSVG className="h-7 w-7 text-white" />
 						</button>
-						<span className="text-xs text-gray-300 font-medium">Accept</span>
+						<span className="text-xs text-gray-300 font-medium">Chấp nhận</span>
 					</div>
 
 					{/* Reject */}
@@ -137,7 +135,7 @@ export function CallingNotification({
 						>
 							<RejectCallSVG className="h-7 w-7 text-white" />
 						</button>
-						<span className="text-xs text-gray-300 font-medium">Reject</span>
+						<span className="text-xs text-gray-300 font-medium">Từ chối</span>
 					</div>
 				</div>
 
@@ -147,8 +145,8 @@ export function CallingNotification({
 				{/* ── Snooze select ── */}
 				<div className="w-full mt-1 space-y-2">
 					<p className="text-xs text-gray-400 text-center leading-relaxed">
-						Select a duration to stop getting calls from this person and reject
-						them
+						Chọn một khoảng thời gian để ngừng nhận cuộc gọi từ người này và từ
+						chối them
 					</p>
 					<select
 						value={snoozedMinutes}
@@ -158,7 +156,7 @@ export function CallingNotification({
 						disabled={isLoading}
 					>
 						<option value="" className="bg-slate-900 text-gray-200">
-							-- Select duration --
+							-- Chọn khoảng thời gian --
 						</option>
 						{SNOOZE_OPTIONS.map(({ value, label }) => (
 							<option

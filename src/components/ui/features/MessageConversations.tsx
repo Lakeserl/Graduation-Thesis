@@ -101,7 +101,7 @@ export function MessageConversations({
 			>
 				<div className="flex items-center justify-between mb-4 sm:mb-6">
 					<h2 className="text-xl sm:text-2xl font-bold text-gray-800">
-						Conversations
+						Tin nhắn
 					</h2>
 
 					{/* Friend buttons */}
@@ -135,34 +135,34 @@ export function MessageConversations({
 					value={localSearchQuery}
 					onChange={setLocalSearchQuery}
 					className="mb-4"
-					placeholder="Search conversations.."
+					placeholder="Tìm kiếm cuộc trò chuyện.."
 				/>
 
 				{/* Conversations */}
 				<div className="flex-1 overflow-y-auto pr-2 space-y-2 custom-scrollbar min-h-0">
 					{!isSearchActive && isConversationsLoading ? (
 						<div className="text-center py-8 text-gray-500 animate-pulse">
-							Loading conversations...
+							Đang tải cuộc trò chuyện...
 						</div>
 					) : displayedConversations.length === 0 ? (
 						isSearchActive && isSearchFetching ? (
 							<div className="text-center py-8 text-gray-500 animate-pulse">
-								Searching...
+								Đang tìm kiếm...
 							</div>
 						) : (
 							<div className="text-center py-8 sm:py-12">
 								<div className="text-5xl sm:text-6xl mb-3 sm:mb-4">👋</div>
 								<p className="text-sm sm:text-base text-gray-500 mb-3 sm:mb-4">
 									{isSearchActive
-										? 'No conversations found'
-										: 'No conversations yet'}
+										? 'Không tìm thấy cuộc trò chuyện'
+										: 'Chưa có cuộc trò chuyện'}
 								</p>
 								{!isSearchActive && (
 									<button
 										onClick={() => setIsFindFriendsOpen(true)}
 										className="px-5 sm:px-6 py-2 text-sm sm:text-base bg-indigo-600 text-white rounded-full hover:bg-indigo-700 transition shadow-md"
 									>
-										Find Friends
+										Tìm Bạn Bè
 									</button>
 								)}
 							</div>
@@ -185,7 +185,7 @@ export function MessageConversations({
 									conversation.lastMessage === null
 								) {
 									inlineMessageContent =
-										'*This is the beginning of your conversation*';
+										'*Đây là phần đầu của cuộc trò chuyện*';
 								} else {
 									// Determine content based on message type
 									switch (conversation.lastMessage.type) {
@@ -194,7 +194,7 @@ export function MessageConversations({
 												conversation.lastMessage.content ?? '*Empty message*';
 											break;
 										case 'VIDEO':
-											inlineMessageContent = '📹 Video message';
+											inlineMessageContent = '📹 Tin nhắn video';
 											break;
 										case 'CALL': {
 											const callMeta = messageMetadataResolvable<CallMetadata>(
@@ -209,23 +209,22 @@ export function MessageConversations({
 													? 'RINGING'
 													: rawStatus;
 											const statusLabels: Record<string, string> = {
-												MISSED: 'Missed',
-												RINGING: 'Ringing',
-												CANCELLED: 'Cancelled',
-												DECLINED: 'Declined',
-												ANSWERED: 'Active',
-												COMPLETED: 'Completed',
-												FAILED: 'Failed',
+												MISSED: 'Nhở',
+												RINGING: 'Đang gọi',
+												CANCELLED: 'Đã hủy',
+												DECLINED: 'Từ chối',
+												ANSWERED: 'Đang kết nối',
+												COMPLETED: 'Đã kết thúc',
+												FAILED: 'Thất bại',
 											};
-											inlineMessageContent = `📹 Video Call · ${statusLabels[effectiveStatus] ?? effectiveStatus}`;
+											inlineMessageContent = `📹 Cuộc gọi video · ${statusLabels[effectiveStatus] ?? effectiveStatus}`;
 											break;
 										}
 										default:
 											inlineMessageContent = '';
 									}
 									if (conversation.lastMessage.sentByUser)
-										inlineMessageContent = `You: ${inlineMessageContent}`;
-
+										inlineMessageContent = `Bạn: ${inlineMessageContent}`;
 									/**
 									 * Format last message date.
 									 */

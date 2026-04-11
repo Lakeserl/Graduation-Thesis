@@ -154,27 +154,29 @@ export function CallingSettingsModal({
 		>
 			{/* Header */}
 			<div className="px-5 pt-5 pb-3 border-b border-gray-100">
-				<h2 className="text-base font-semibold text-gray-900">Call Settings</h2>
+				<h2 className="text-base font-semibold text-gray-900">
+					Cài đặt cuộc gọi
+				</h2>
 				<p className="text-xs text-gray-500 mt-0.5">
-					Preferences are saved automatically.
+					Các tùy chọn được lưu tự động.
 				</p>
 			</div>
 
 			{/* Body */}
 			<div className="px-4 py-4 space-y-5 max-h-[70vh] overflow-y-auto">
 				{/* ── Accessibility ── */}
-				<SettingsSection title="Accessibility">
+				<SettingsSection title="Trợ năng">
 					<ToggleRow
-						label="Landmark detection for yourself"
-						description="Append sign-language landmark detection to your local video. Recommended if you are the deaf."
+						label="Phát hiện cử chỉ bằng máy học"
+						description="Thêm phát hiện cử chỉ bằng máy học vào video cục bộ của bạn. Được khuyến nghị nếu bạn là người khiếm thính."
 						checked={config.landmarkDetectionEnabled}
 						onChange={(v) => setConfig('landmarkDetectionEnabled', v)}
 					/>
 
 					{config.landmarkDetectionEnabled && (
 						<ToggleRow
-							label="Show separate landmark preview"
-							description="Display a second preview window showing the annotated landmark feed."
+							label="Hiển thị bản xem trước cử chỉ riêng biệt"
+							description="Hiển thị một cửa sổ xem trước thứ hai hiển thị luồng cử chỉ đã được chú thích."
 							checked={config.landmarkPreviewEnabled}
 							onChange={(v) => setConfig('landmarkPreviewEnabled', v)}
 							indent

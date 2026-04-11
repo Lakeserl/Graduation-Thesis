@@ -43,47 +43,47 @@ const CONFIRM_CONFIG: Record<
 	}
 > = {
 	addFriend: {
-		title: 'Send Friend Request',
-		description: 'Send a friend request to this user?',
-		confirmText: 'Send Request',
+		title: 'Gửi Lời Mời Kết Bạn',
+		description: 'Gửi lời mời kết bạn đến người dùng này?',
+		confirmText: 'Gửi lời mời',
 		variant: 'default',
 	},
 	cancelRequest: {
-		title: 'Cancel Friend Request',
-		description: 'Cancel the friend request you sent?',
-		confirmText: 'Cancel Request',
+		title: 'Hủy Lời Mời Kết Bạn',
+		description: 'Hủy lời mời kết bạn bạn đã gửi?',
+		confirmText: 'Hủy lời mời',
 		variant: 'danger',
 	},
 	acceptFriend: {
-		title: 'Accept Friend Request',
-		description: "Accept this user's friend request?",
-		confirmText: 'Accept',
+		title: 'Chấp Nhận Lời Mời Kết Bạn',
+		description: 'Chấp nhận lời mời kết bạn của người dùng này?',
+		confirmText: 'Chấp nhận',
 		variant: 'default',
 	},
 	declineFriend: {
-		title: 'Decline Friend Request',
-		description: "Decline this user's friend request?",
-		confirmText: 'Decline',
+		title: 'Từ Chối Lời Mời Kết Bạn',
+		description: 'Từ chối lời mời kết bạn của người dùng này?',
+		confirmText: 'Từ chối',
 		variant: 'danger',
 	},
 	removeFriend: {
-		title: 'Remove Friend',
-		description: 'Are you sure you want to remove this user from your friends?',
-		confirmText: 'Remove',
+		title: 'Xóa Bạn Bè',
+		description: 'Bạn có chắc muốn xóa người dùng này khỏi danh sách bạn bè?',
+		confirmText: 'Xóa',
 		variant: 'danger',
 	},
 	blockUser: {
-		title: 'Block User',
+		title: 'Chặn Người Dùng',
 		description:
-			"Are you sure you want to block this user? They won't be able to message you.",
-		confirmText: 'Block',
+			'Bạn có chắc muốn chặn người dùng này? Họ sẽ không thể nhắn tin cho bạn.',
+		confirmText: 'Chặn',
 		variant: 'danger',
 	},
 	unblockUser: {
-		title: 'Unblock User',
+		title: 'Bỏ Chặn Người Dùng',
 		description:
-			'Are you sure you want to unblock this user? They will be able to message you again.',
-		confirmText: 'Unblock',
+			'Bạn có chắc muốn bỏ chặn người dùng này? Họ sẽ có thể nhắn tin cho bạn lại.',
+		confirmText: 'Bỏ chặn',
 		variant: 'danger',
 	},
 };
@@ -216,7 +216,9 @@ export function MessageUserInfo({ userId, onClose }: MessageBoxUserInfoProps) {
 							{user.bio}
 						</p>
 					) : (
-						<p className="text-xs text-gray-400 mt-1 italic">No bio yet</p>
+						<p className="text-xs text-gray-400 mt-1 italic">
+							Chưa có giới thiệu
+						</p>
 					)}
 				</div>
 
@@ -228,14 +230,14 @@ export function MessageUserInfo({ userId, onClose }: MessageBoxUserInfoProps) {
 						onClick={onClose}
 						className="w-full py-2 text-sm font-medium rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 transition text-center"
 					>
-						Message
+						Nhắn tin
 					</Link>
 					{isBlocked && (
 						<button
 							onClick={() => setPendingAction('unblockUser')}
 							className="w-full py-2 text-sm font-medium rounded-xl bg-red-50 text-red-600 hover:bg-red-100 transition"
 						>
-							Unblock User
+							Bỏ chặn
 						</button>
 					)}
 
@@ -245,13 +247,13 @@ export function MessageUserInfo({ userId, onClose }: MessageBoxUserInfoProps) {
 								onClick={() => setPendingAction('removeFriend')}
 								className="w-full py-2 text-sm font-medium rounded-xl bg-red-50 text-red-600 hover:bg-red-100 transition"
 							>
-								Remove Friend
+								Xóa bạn bè
 							</button>
 							<button
 								onClick={() => setPendingAction('blockUser')}
 								className="w-full py-2 text-sm font-medium rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
 							>
-								Block User
+								Chặn người này
 							</button>
 						</>
 					)}
@@ -262,19 +264,19 @@ export function MessageUserInfo({ userId, onClose }: MessageBoxUserInfoProps) {
 								onClick={() => setPendingAction('acceptFriend')}
 								className="w-full py-2 text-sm font-medium rounded-xl bg-green-50 text-green-700 hover:bg-green-100 transition"
 							>
-								Accept Friend Request
+								Chấp nhận yêu cầu kết bạn
 							</button>
 							<button
 								onClick={() => setPendingAction('declineFriend')}
 								className="w-full py-2 text-sm font-medium rounded-xl bg-red-50 text-red-600 hover:bg-red-100 transition"
 							>
-								Decline Friend Request
+								Từ chối yêu cầu kết bạn
 							</button>
 							<button
 								onClick={() => setPendingAction('blockUser')}
 								className="w-full py-2 text-sm font-medium rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
 							>
-								Block User
+								Chặn người này
 							</button>
 						</>
 					)}
@@ -285,13 +287,13 @@ export function MessageUserInfo({ userId, onClose }: MessageBoxUserInfoProps) {
 								onClick={() => setPendingAction('cancelRequest')}
 								className="w-full py-2 text-sm font-medium rounded-xl bg-yellow-50 text-yellow-700 hover:bg-yellow-100 transition"
 							>
-								Cancel Friend Request
+								Hủy yêu cầu kết bạn
 							</button>
 							<button
 								onClick={() => setPendingAction('blockUser')}
 								className="w-full py-2 text-sm font-medium rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
 							>
-								Block User
+								Chặn người này
 							</button>
 						</>
 					)}
@@ -302,13 +304,13 @@ export function MessageUserInfo({ userId, onClose }: MessageBoxUserInfoProps) {
 								onClick={() => setPendingAction('addFriend')}
 								className="w-full py-2 text-sm font-medium rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition"
 							>
-								Add Friend
+								Thêm bạn
 							</button>
 							<button
 								onClick={() => setPendingAction('blockUser')}
 								className="w-full py-2 text-sm font-medium rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 transition"
 							>
-								Block User
+								Chặn người này
 							</button>
 						</>
 					)}

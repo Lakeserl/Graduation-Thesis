@@ -731,7 +731,7 @@ export function VideoCalling({
 									{remoteName}
 								</p>
 								<p className="mt-1 text-indigo-300 text-sm">
-									Connecting
+									Đang kết nối
 									<span className="animate-pulse">…</span>
 								</p>
 							</div>
@@ -762,7 +762,7 @@ export function VideoCalling({
 										title={`${remoteName} muted their mic`}
 									>
 										<MicrophoneOffSVG className="w-3 h-3" />
-										<span className="hidden sm:inline">Muted</span>
+										<span className="hidden sm:inline">Đang tắt micro</span>
 									</span>
 								)}
 								{!remoteMediaState?.camEnabled && (
@@ -771,7 +771,7 @@ export function VideoCalling({
 										title={`${remoteName} turned off their camera`}
 									>
 										<VideoOffSVG className="w-3 h-3" />
-										<span className="hidden sm:inline">No camera</span>
+										<span className="hidden sm:inline">Không có máy ảnh</span>
 									</span>
 								)}
 							</div>
@@ -881,7 +881,9 @@ export function VideoCalling({
 								>
 									<RejectCallSVG className="w-7 h-7 text-white" />
 								</button>
-								<span className="text-[10px] text-gray-300">End</span>
+								<span className="text-[10px] text-gray-300">
+									Kết thúc cuộc gọi
+								</span>
 							</div>
 
 							{/* Toggle preview */}

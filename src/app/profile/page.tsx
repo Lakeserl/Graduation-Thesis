@@ -4,9 +4,8 @@ import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
 import { AreaPreferencesModal } from '@/components/ui/informations/AreaPreferencesModal';
 import { useClerkUser } from '@/context/ClerkUserContext';
 import { syncUser } from '@/lib/api';
-import { useState } from 'react';
-import { UserArea } from '../../../.prisma/generated';
 import Constants from '@/lib/constants/Contants';
+import { useState } from 'react';
 
 export default function ProfilePage() {
 	const { user } = useClerkUser();
@@ -77,7 +76,7 @@ export default function ProfilePage() {
 						<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
 							<div>
 								<label className="block text-sm font-medium text-gray-700 mb-2">
-									First Name
+									Tên thường gọi
 								</label>
 								{editing ? (
 									<input
@@ -96,7 +95,7 @@ export default function ProfilePage() {
 
 							<div>
 								<label className="block text-sm font-medium text-gray-700 mb-2">
-									Last Name
+									Tên đệm / Họ
 								</label>
 								{editing ? (
 									<input
@@ -108,7 +107,7 @@ export default function ProfilePage() {
 									/>
 								) : (
 									<div className="text-base sm:text-lg text-gray-800">
-										{user?.lastName || '*Not set*'}
+										{user?.lastName || '*Chưa có*'}
 									</div>
 								)}
 							</div>
@@ -116,7 +115,7 @@ export default function ProfilePage() {
 
 						<div>
 							<label className="block text-sm font-medium text-gray-700 mb-2">
-								Bio
+								Tiểu sử
 							</label>
 							{editing ? (
 								<input
@@ -127,7 +126,7 @@ export default function ProfilePage() {
 								/>
 							) : (
 								<div className="text-sm sm:text-base text-gray-800">
-									{bio || '*No bio yet*'}
+									{bio || '*Chưa có tiểu sử*'}
 								</div>
 							)}
 						</div>
@@ -160,7 +159,7 @@ export default function ProfilePage() {
 										disabled={saving}
 										className="flex-1 bg-indigo-600 text-white py-2 sm:py-3 rounded-lg font-semibold hover:bg-indigo-700 transition text-sm sm:text-base"
 									>
-										{saving ? 'Saving...' : 'Save Changes'}
+										{saving ? 'Đang lưu...' : 'Lưu thay đổi'}
 									</button>
 									<button
 										onClick={() => {
@@ -172,7 +171,7 @@ export default function ProfilePage() {
 										disabled={saving}
 										className="flex-1 bg-gray-200 text-gray-700 py-2 sm:py-3 rounded-lg font-semibold hover:bg-gray-300 transition text-sm sm:text-base"
 									>
-										Cancel
+										Hủy
 									</button>
 								</>
 							) : (
@@ -180,7 +179,7 @@ export default function ProfilePage() {
 									onClick={() => setEditing(true)}
 									className="w-full bg-indigo-600 text-white py-2 sm:py-3 rounded-lg font-semibold hover:bg-indigo-700 transition text-sm sm:text-base"
 								>
-									Edit Profile
+									Chỉnh sửa hồ sơ
 								</button>
 							)}
 						</div>

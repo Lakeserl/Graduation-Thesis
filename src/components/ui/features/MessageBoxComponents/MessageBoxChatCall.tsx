@@ -21,43 +21,43 @@ type EffectiveStatus = CallMetadata['status'] | 'RINGING';
 
 const STATUS_CONFIG: Record<EffectiveStatus, StatusConfig> = {
 	MISSED: {
-		label: 'Missed',
+		label: 'Nhỡ cuộc gọi',
 		boxClass: 'bg-red-50 border-red-200',
 		textClass: 'text-red-600',
 		icon: '📵',
 	},
 	RINGING: {
-		label: 'Ringing',
+		label: 'Đang đổ chuông',
 		boxClass: 'bg-blue-50 border-blue-200',
 		textClass: 'text-blue-600',
 		icon: '🔔',
 	},
 	CANCELLED: {
-		label: 'Cancelled',
+		label: 'Đã hủy',
 		boxClass: 'bg-gray-100 border-gray-300',
 		textClass: 'text-gray-500',
 		icon: '✖',
 	},
 	DECLINED: {
-		label: 'Declined',
+		label: 'Đã từ chối',
 		boxClass: 'bg-orange-50 border-orange-200',
 		textClass: 'text-orange-600',
 		icon: '🚫',
 	},
 	ANSWERED: {
-		label: 'Active',
+		label: 'Đang hoạt động',
 		boxClass: 'bg-green-50 border-green-200',
 		textClass: 'text-green-600',
 		icon: '🟢',
 	},
 	COMPLETED: {
-		label: 'Completed',
+		label: 'Đã hoàn thành',
 		boxClass: 'bg-green-50 border-green-200',
 		textClass: 'text-green-700',
 		icon: '✓',
 	},
 	FAILED: {
-		label: 'Failed',
+		label: 'Thất bại',
 		boxClass: 'bg-red-50 border-red-200',
 		textClass: 'text-red-600',
 		icon: '⚠',
@@ -120,7 +120,7 @@ export function MessageBoxChatCall({ raw, type }: MessageBoxChatCallProps) {
 					1000
 			)
 		);
-		durationLine = `Called for ${formatDuration(seconds)}`;
+		durationLine = `Đã gọi trong ${formatDuration(seconds)}`;
 	}
 
 	const align = type === 'SELF' ? 'justify-end' : 'justify-start';
@@ -134,7 +134,7 @@ export function MessageBoxChatCall({ raw, type }: MessageBoxChatCallProps) {
 				<div className="flex items-center gap-2 mb-2">
 					<span className="text-xl leading-none">📹</span>
 					<span className="font-semibold text-gray-800 text-sm">
-						Video Call
+						Cuộc gọi video
 					</span>
 				</div>
 
