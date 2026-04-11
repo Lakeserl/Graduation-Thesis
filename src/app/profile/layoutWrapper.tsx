@@ -2,6 +2,8 @@
 
 import { LoadingAnimation } from '@/components/ui/feedback/LoadingAnimation';
 import { MessagesHeader } from '@/components/ui/features/MessagesHeader';
+import { AreaPreferencesModal } from '@/components/ui/informations/AreaPreferencesModal';
+import { useClerkUser } from '@/context/ClerkUserContext';
 import { useUser } from '@clerk/nextjs';
 
 interface LayoutWrapperProps {
@@ -10,6 +12,9 @@ interface LayoutWrapperProps {
 
 export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 	const { isLoaded } = useUser();
+	const { user } = useClerkUser();
+
+	const needsArea = isLoaded && !!user && !user.area;
 
 	if (!isLoaded) {
 		return (
@@ -21,6 +26,12 @@ export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 
 	return (
 		<div className="flex flex-col overflow-hidden">
+			<AreaPreferencesModal
+				isOpen={needsArea}
+				mode="force"
+				onSuccess={() => {}}
+			/>
+
 			<MessagesHeader />
 
 			{children}

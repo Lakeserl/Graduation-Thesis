@@ -1,9 +1,12 @@
 'use client';
 
 import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
-import { syncUser } from '@/lib/api';
+import { AreaPreferencesModal } from '@/components/ui/informations/AreaPreferencesModal';
 import { useClerkUser } from '@/context/ClerkUserContext';
+import { syncUser } from '@/lib/api';
 import { useState } from 'react';
+import { UserArea } from '../../../.prisma/generated';
+import Constants from '@/lib/constants/Contants';
 
 export default function ProfilePage() {
 	const { user } = useClerkUser();
@@ -13,6 +16,7 @@ export default function ProfilePage() {
 	const [lastName, setLastName] = useState(user?.lastName ?? '');
 	const [bio, setBio] = useState(user?.bio ?? '');
 	const [saving, setSaving] = useState(false);
+	const [areaModalOpen, setAreaModalOpen] = useState(false);
 
 	const handleSave = async () => {
 		setSaving(true);
@@ -42,6 +46,13 @@ export default function ProfilePage() {
 
 	return (
 		<div>
+			<AreaPreferencesModal
+				isOpen={areaModalOpen}
+				mode="change"
+				onClose={() => setAreaModalOpen(false)}
+				onSuccess={() => setAreaModalOpen(false)}
+			/>
+
 			{/* Profile Content */}
 			<div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
 				<div className="bg-white rounded-xl shadow-lg p-6 sm:p-8">
@@ -119,6 +130,26 @@ export default function ProfilePage() {
 									{bio || '*No bio yet*'}
 								</div>
 							)}
+						</div>
+
+						{/* Area preference */}
+						<div>
+							<label className="block text-sm font-medium text-gray-700 mb-2">
+								Khu vực phương ngữ
+							</label>
+							<div className="flex items-center gap-3">
+								<div className="text-sm sm:text-base text-gray-800">
+									{user?.area
+										? Constants.USER_AREA_LABELS[user.area]
+										: '*Chưa chọn*'}
+								</div>
+								<button
+									onClick={() => setAreaModalOpen(true)}
+									className="text-xs px-3 py-1 rounded-full border border-indigo-400 text-indigo-600 hover:bg-indigo-50 transition"
+								>
+									Thay đổi
+								</button>
+							</div>
 						</div>
 
 						<div className="flex flex-col sm:flex-row gap-3 sm:gap-4 mt-6 sm:mt-8">
