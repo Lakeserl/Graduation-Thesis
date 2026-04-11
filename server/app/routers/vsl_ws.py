@@ -1,23 +1,3 @@
-"""
-vsl_ws.py
-=========
-FastAPI WebSocket handler cho VSL inference + User Enrollment
-
-Endpoints:
-  WS  /ws/vsl?token=JWT&region=bac     ← realtime sign recognition
-  POST /api/enrollment/calibrate        ← step 1: calibrate body
-  POST /api/enrollment/finetune         ← step 2: fine-tune model
-  GET  /api/enrollment/status/{user_id} ← check enrollment status
-
-WebSocket Protocol:
-  Client → Server: binary JPEG frames (mỗi 100ms = 10fps)
-
-  Server → Client: JSON
-    {"type": "word",   "word": "bạn", "confidence": 0.94, "region": "bac"}
-    {"type": "status", "status": "ready", "region": "bac"}
-    {"type": "error",  "message": "..."}
-"""
-
 import cv2
 import json
 import time
@@ -31,18 +11,13 @@ from fastapi import (APIRouter, WebSocket, WebSocketDisconnect,
                      Query, HTTPException, UploadFile, File, Form)
 from fastapi.responses import JSONResponse
 
-from app.pipelines.inference import VSLInferenceEngine, InferenceConfig
+from app.pipelines.inference_v3 import VSLInferenceEngine, InferenceConfig
 from app.pipelines.user_enrollment import UserEnrollmentManager, EnrollmentConfig
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Global state
-# ══════════════════════════════════════════════════════════════════════════════
-
-# Base engines (1 per region) — dùng cho user chưa fine-tune
 _base_engines: Dict[str, VSLInferenceEngine] = {}
 
 # Enrollment manager
@@ -209,7 +184,6 @@ async def vsl_websocket(
                     'type'      : 'word',
                     'word'      : result.word,
                     'confidence': round(result.confidence, 3),
-                    'margin'    : round(result.margin, 3),
                     'region'    : result.region,
                     'timestamp' : result.timestamp,
                 })
@@ -426,10 +400,6 @@ async def startup():
     logger.info("✅ VSL engines ready!")
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Helper
-# ══════════════════════════════════════════════════════════════════════════════
-
 def _extract_frames_from_video(video_path: str,
                                 max_frames: int = 900) -> list:
     """Extract frames từ video file."""
@@ -444,4 +414,73 @@ def _extract_frames_from_video(video_path: str,
 
     cap.release()
     return frames
-    
+
+@router.websocket('/ws/vsl/landmarks')
+async def vsl_landmarks_websocket(
+    websocket: WebSocket,
+    token : str = Query(...),
+    region: str = Query('bac'),
+):
+    try:
+        payload = await verify_clerk_token(token)
+        user_id = extract_user_id(payload)
+    except HTTPException as e:
+        await websocket.close(code=4001, reason=e.detail)
+        return
+
+    if region not in ('bac', 'nam', 'trung'):
+        await websocket.close(code=4002)
+        return
+
+    await websocket.accept()
+
+    try:
+        cfg    = InferenceConfig(region=region)
+        engine = VSLInferenceEngine(cfg)
+        engine.load()
+    except Exception as e:
+        await websocket.send_json({'type': 'error', 'message': str(e)})
+        await websocket.close()
+        return
+
+    await websocket.send_json({
+        'type'  : 'status',
+        'status': 'ready',
+        'region': region,
+        'mode'  : 'landmarks',  
+    })
+
+    try:
+        while True:
+            data = await asyncio.wait_for(
+                websocket.receive_text(),
+                timeout=30.0
+            )
+            msg = json.loads(data)
+
+            if msg.get('type') != 'landmarks':
+                continue
+
+            landmark_array = msg.get('landmarks')
+            if not landmark_array or len(landmark_array) != 201:
+                continue
+
+            landmark = np.array(landmark_array, dtype=np.float32)
+
+            result = engine.push_landmark(landmark)
+
+            if result:
+                await websocket.send_json({
+                    'type'      : 'word',
+                    'word'      : result.word,
+                    'confidence': round(result.confidence, 3),
+                    'region'    : result.region,
+                    'timestamp' : result.timestamp,
+                })
+
+    except asyncio.TimeoutError:
+        await websocket.close(code=4008)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        engine.reset()
