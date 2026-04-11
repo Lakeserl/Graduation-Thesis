@@ -1,9 +1,10 @@
 'use client';
 
 import {
+	FaceLandmarker,
 	FilesetResolver,
 	HolisticLandmarker,
-	HolisticLandmarkerResult,
+	NormalizedLandmark,
 } from '@mediapipe/tasks-vision';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -11,27 +12,51 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type HolisticStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-/** Key face regions extracted from the 478-point mesh — eyes, eyebrows, mouth. */
+/**
+ * Unified result from a single HolisticLandmarker inference pass.
+ * One model replaces the previous dual-model (HandLandmarker + PoseLandmarker)
+ * approach, cutting per-frame GPU/WASM workload roughly in half.
+ */
+export interface LightLandmarkerResult {
+	/** 21 left-hand landmarks, null if not detected */
+	leftHand: NormalizedLandmark[] | null;
+	/** 21 right-hand landmarks, null if not detected */
+	rightHand: NormalizedLandmark[] | null;
+	/** 33 pose body landmarks, null if not detected */
+	pose: NormalizedLandmark[] | null;
+	/** 478 face-mesh landmarks, null if not detected */
+	face: NormalizedLandmark[] | null;
+}
+
+/**
+ * Extracted face-region data from the 478-point face mesh.
+ * Each region contains [x, y, z] coordinate tuples.
+ */
 export interface SerializedFace {
-	leftEye: [number, number, number][];
-	rightEye: [number, number, number][];
-	leftEyebrow: [number, number, number][];
-	rightEyebrow: [number, number, number][];
-	mouth: [number, number, number][];
+	/** Left eye contour — 16 points */
+	lE: [number, number, number][];
+	/** Right eye contour — 16 points */
+	rE: [number, number, number][];
+	/** Left eyebrow — 10 points */
+	lEb: [number, number, number][];
+	/** Right eyebrow — 10 points */
+	rEb: [number, number, number][];
+	/** Mouth / lips contour — 40 points */
+	m: [number, number, number][];
 }
 
 /** Compact landmark payload — safe to JSON.stringify and send over WS. */
 export interface SerializedLandmarks {
-	/** Key face regions: eyes, eyebrows, mouth — not all 478 mesh points */
-	face: SerializedFace | null;
+	/** Extracted face regions (eyes, eyebrows, mouth) from 478-pt mesh */
+	f: SerializedFace | null;
 	/** 33 pose body points [x, y, z, visibility] */
-	pose: [number, number, number, number][] | null;
+	p: [number, number, number, number][] | null;
 	/** 21 left-hand points [x, y, z] */
-	leftHand: [number, number, number][] | null;
+	l: [number, number, number][] | null;
 	/** 21 right-hand points [x, y, z] */
-	rightHand: [number, number, number][] | null;
+	r: [number, number, number][] | null;
 	/** Timestamp passed to detect() */
-	timestampMs: number;
+	t: number;
 }
 
 export interface UseHolisticCameraReturn {
@@ -40,28 +65,23 @@ export interface UseHolisticCameraReturn {
 	/** Error message if status === 'error' */
 	error: string | null;
 	/**
-	 * Process a single video frame and return the landmark result.
-	 * Returns null if the landmarker is not ready yet.
-	 * Pass the current video element and its timestamp in milliseconds.
+	 * Process a single video frame. Returns null if not ready.
 	 */
 	detect: (
 		video: HTMLVideoElement,
 		timestampMs: number
-	) => HolisticLandmarkerResult | null;
-	/**
-	 * Draw the landmark result onto a canvas element using the built-in
-	 * MediaPipe drawing utilities.
-	 */
+	) => LightLandmarkerResult | null;
+	/** Draw the landmark result onto a canvas element. */
 	drawOnCanvas: (
-		result: HolisticLandmarkerResult,
+		result: LightLandmarkerResult,
 		canvas: HTMLCanvasElement
 	) => void;
 	/**
-	 * Extract landmark arrays from a detect() result into a compact,
-	 * JSON-serializable object ready to send over WebSocket.
+	 * Extract landmark arrays into a compact JSON-serializable object
+	 * ready to send over WebSocket.
 	 */
 	serializeLandmarks: (
-		result: HolisticLandmarkerResult,
+		result: LightLandmarkerResult,
 		timestampMs: number
 	) => SerializedLandmarks;
 	/** Manually destroy the landmarker and free GPU/WASM resources. */
@@ -73,61 +93,116 @@ export interface UseHolisticCameraReturn {
 const VISION_WASM_URL =
 	'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm';
 
-const MODEL_ASSET_URL =
+/** Single model — face mesh (478), pose (33), left hand (21), right hand (21) in one pass. */
+const HOLISTIC_MODEL_URL =
 	'https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task';
 
-/**
- * Indices into MediaPipe's 468-point face mesh for sign-language-relevant
- * facial grammar markers (eyes, eyebrows, mouth).
- * Reference: https://github.com/google/mediapipe/blob/master/mediapipe/python/solutions/face_mesh_connections.py
- */
-const FACE_KEY_INDICES = {
-	leftEye: [
-		33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246,
-	] as const,
-	rightEye: [
-		362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384,
-		398,
-	] as const,
-	leftEyebrow: [46, 53, 52, 65, 55, 70, 63, 105, 66, 107] as const,
-	rightEyebrow: [276, 283, 282, 295, 285, 300, 293, 334, 296, 336] as const,
-	// outer lip + inner lip
-	mouth: [
-		61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84,
-		181, 91, 146, 78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318,
-		402, 317, 14, 87, 178, 88, 95,
-	] as const,
-};
+// ── Module-scope drawing constants (avoids per-frame re-allocation) ───────────
 
-const pickLandmarks = (
-	landmarks: { x: number; y: number; z: number }[],
-	indices: readonly number[]
-): [number, number, number][] =>
-	indices.map((i) => {
-		const lm = landmarks[i];
-		return lm ? [lm.x, lm.y, lm.z] : [0, 0, 0];
-	});
+const HAND_CONNECTIONS: [number, number][] = [
+	[0, 1],
+	[1, 2],
+	[2, 3],
+	[3, 4],
+	[0, 5],
+	[5, 6],
+	[6, 7],
+	[7, 8],
+	[0, 9],
+	[9, 10],
+	[10, 11],
+	[11, 12],
+	[0, 13],
+	[13, 14],
+	[14, 15],
+	[15, 16],
+	[0, 17],
+	[17, 18],
+	[18, 19],
+	[19, 20],
+	[5, 9],
+	[9, 13],
+	[13, 17],
+];
+
+const POSE_CONNECTIONS: [number, number][] = [
+	[11, 13],
+	[13, 15],
+	[12, 14],
+	[14, 16],
+	[11, 12],
+	[23, 24],
+	[11, 23],
+	[12, 24],
+	[23, 25],
+	[25, 27],
+	[24, 26],
+	[26, 28],
+];
+
+// ── Pre-computed face region indices (extracted once from FaceLandmarker contour constants) ──
+
+function _uniqueIndices(conns: { start: number; end: number }[]): number[] {
+	const s = new Set<number>();
+	for (const c of conns) {
+		s.add(c.start);
+		s.add(c.end);
+	}
+	return [...s].sort((a, b) => a - b);
+}
+
+function _toEdges(conns: { start: number; end: number }[]): [number, number][] {
+	return conns.map((c) => [c.start, c.end]);
+}
+
+// Vertex indices for serialization (leftEye: 16, rightEye: 16, leftEyebrow: 10, rightEyebrow: 10, mouth: 40)
+const FACE_LEFT_EYE_IDX = _uniqueIndices(
+	FaceLandmarker.FACE_LANDMARKS_LEFT_EYE
+);
+const FACE_RIGHT_EYE_IDX = _uniqueIndices(
+	FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE
+);
+const FACE_LEFT_EYEBROW_IDX = _uniqueIndices(
+	FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW
+);
+const FACE_RIGHT_EYEBROW_IDX = _uniqueIndices(
+	FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW
+);
+const FACE_MOUTH_IDX = _uniqueIndices(FaceLandmarker.FACE_LANDMARKS_LIPS);
+
+// Connection edges for drawing
+const FACE_LEFT_EYE_EDGES = _toEdges(FaceLandmarker.FACE_LANDMARKS_LEFT_EYE);
+const FACE_RIGHT_EYE_EDGES = _toEdges(FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE);
+const FACE_LEFT_EYEBROW_EDGES = _toEdges(
+	FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW
+);
+const FACE_RIGHT_EYEBROW_EDGES = _toEdges(
+	FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW
+);
+const FACE_MOUTH_EDGES = _toEdges(FaceLandmarker.FACE_LANDMARKS_LIPS);
 
 /**
  * Returns true when at least one hand is present in the detection result.
  * Use this to skip frames where no signing is happening.
  */
-export function hasHands(result: HolisticLandmarkerResult): boolean {
-	return (
-		(result.leftHandLandmarks?.length ?? 0) > 0 ||
-		(result.rightHandLandmarks?.length ?? 0) > 0
-	);
+export function hasHands(result: LightLandmarkerResult): boolean {
+	return result.leftHand !== null || result.rightHand !== null;
+}
+
+export function hasFace(result: LightLandmarkerResult): boolean {
+	return result.face !== null;
+}
+
+export function hasPose(result: LightLandmarkerResult): boolean {
+	return result.pose !== null;
 }
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
 /**
- * Initialises a MediaPipe HolisticLandmarker in VIDEO running mode and exposes
- * a `detect` function for per-frame inference and a `drawOnCanvas` helper for
- * rendering landmarks.
- *
- * The landmarker is created once on mount and destroyed on unmount (or when
- * `destroy` is called manually). Re-mounting the hook creates a fresh instance.
+ * Initialises a single MediaPipe HolisticLandmarker in VIDEO running mode.
+ * One model provides face mesh (478), pose (33), and both hands (21 each)
+ * in a single inference pass — much lighter than running separate models.
  *
  * @example
  * ```tsx
@@ -141,11 +216,10 @@ export function hasHands(result: HolisticLandmarkerResult): boolean {
 export function useHolisticCamera(options?: {
 	enabled?: boolean;
 }): UseHolisticCameraReturn {
-	const landmarkerRef = useRef<HolisticLandmarker | null>(null);
+	const holisticRef = useRef<HolisticLandmarker | null>(null);
 	const [innerStatus, setStatus] = useState<HolisticStatus>('idle');
 	const [innerError, setError] = useState<string | null>(null);
 
-	// Derive status/error so we never call setState synchronously in an effect
 	const disabled = options?.enabled === false;
 	const status: HolisticStatus = disabled ? 'idle' : innerStatus;
 	const error: string | null = disabled ? null : innerError;
@@ -156,9 +230,8 @@ export function useHolisticCamera(options?: {
 		let cancelled = false;
 
 		if (options?.enabled === false) {
-			landmarkerRef.current?.close();
-			landmarkerRef.current = null;
-			// No setState here — status/error are derived above
+			holisticRef.current?.close();
+			holisticRef.current = null;
 			return;
 		}
 
@@ -168,26 +241,35 @@ export function useHolisticCamera(options?: {
 			try {
 				const vision = await FilesetResolver.forVisionTasks(VISION_WASM_URL);
 
-				// Try GPU (WebGL) delegate first for higher FPS; fall back to CPU.
-				let holistic: HolisticLandmarker;
-				try {
-					holistic = await HolisticLandmarker.createFromOptions(vision, {
+				const opts: Parameters<typeof HolisticLandmarker.createFromOptions>[1] =
+					{
 						baseOptions: {
-							modelAssetPath: MODEL_ASSET_URL,
+							modelAssetPath: HOLISTIC_MODEL_URL,
 							delegate: 'GPU',
 						},
 						runningMode: 'VIDEO',
-					});
+						minFaceDetectionConfidence: 0.5,
+						minFacePresenceConfidence: 0.5,
+						minPoseDetectionConfidence: 0.5,
+						minPosePresenceConfidence: 0.5,
+						minHandLandmarksConfidence: 0.5,
+						outputFaceBlendshapes: false,
+						outputPoseSegmentationMasks: false,
+					};
+
+				let holistic: HolisticLandmarker;
+				try {
+					holistic = await HolisticLandmarker.createFromOptions(vision, opts);
 				} catch {
 					console.warn(
-						'[useHolisticCamera] GPU delegate unavailable, falling back to CPU'
+						'[useHolisticCamera] GPU unavailable, falling back to CPU'
 					);
 					holistic = await HolisticLandmarker.createFromOptions(vision, {
+						...opts,
 						baseOptions: {
-							modelAssetPath: MODEL_ASSET_URL,
+							modelAssetPath: HOLISTIC_MODEL_URL,
 							delegate: 'CPU',
 						},
-						runningMode: 'VIDEO',
 					});
 				}
 
@@ -196,7 +278,7 @@ export function useHolisticCamera(options?: {
 					return;
 				}
 
-				landmarkerRef.current = holistic;
+				holisticRef.current = holistic;
 				setStatus('ready');
 			} catch (err) {
 				if (!cancelled) {
@@ -215,21 +297,27 @@ export function useHolisticCamera(options?: {
 
 		return () => {
 			cancelled = true;
-			landmarkerRef.current?.close();
-			landmarkerRef.current = null;
+			holisticRef.current?.close();
+			holisticRef.current = null;
 		};
 	}, [options?.enabled]);
 
-	// ── Detect ─────────────────────────────────────────────────────────────────
+	// ── Detect (single inference pass) ────────────────────────────────────────
 
 	const detect = useCallback(
 		(
 			video: HTMLVideoElement,
 			timestampMs: number
-		): HolisticLandmarkerResult | null => {
-			if (!landmarkerRef.current) return null;
+		): LightLandmarkerResult | null => {
+			if (!holisticRef.current) return null;
 			try {
-				return landmarkerRef.current.detectForVideo(video, timestampMs);
+				const r = holisticRef.current.detectForVideo(video, timestampMs);
+				return {
+					leftHand: r.leftHandLandmarks?.[0] ?? null,
+					rightHand: r.rightHandLandmarks?.[0] ?? null,
+					pose: r.poseLandmarks?.[0] ?? null,
+					face: r.faceLandmarks?.[0] ?? null,
+				};
 			} catch (err) {
 				console.error('[useHolisticCamera] detect error:', err);
 				return null;
@@ -241,14 +329,16 @@ export function useHolisticCamera(options?: {
 	// ── Draw ───────────────────────────────────────────────────────────────────
 
 	const drawOnCanvas = useCallback(
-		(result: HolisticLandmarkerResult, canvas: HTMLCanvasElement) => {
+		(result: LightLandmarkerResult, canvas: HTMLCanvasElement) => {
 			const ctx = canvas.getContext('2d');
 			if (!ctx) return;
 
-			ctx.clearRect(0, 0, canvas.width, canvas.height);
+			const w = canvas.width;
+			const h = canvas.height;
+			ctx.clearRect(0, 0, w, h);
 
 			const drawConnectors = (
-				landmarks: { x: number; y: number; z: number }[],
+				landmarks: NormalizedLandmark[],
 				connections: [number, number][],
 				color: string,
 				lineWidth: number
@@ -260,127 +350,50 @@ export function useHolisticCamera(options?: {
 					const to = landmarks[b];
 					if (!from || !to) continue;
 					ctx.beginPath();
-					ctx.moveTo(from.x * canvas.width, from.y * canvas.height);
-					ctx.lineTo(to.x * canvas.width, to.y * canvas.height);
+					ctx.moveTo(from.x * w, from.y * h);
+					ctx.lineTo(to.x * w, to.y * h);
 					ctx.stroke();
 				}
 			};
 
 			const drawLandmarks = (
-				landmarks: { x: number; y: number; z: number }[],
+				landmarks: NormalizedLandmark[],
 				color: string,
 				radius: number
 			) => {
 				ctx.fillStyle = color;
 				for (const lm of landmarks) {
 					ctx.beginPath();
-					ctx.arc(
-						lm.x * canvas.width,
-						lm.y * canvas.height,
-						radius,
-						0,
-						Math.PI * 2
-					);
+					ctx.arc(lm.x * w, lm.y * h, radius, 0, Math.PI * 2);
 					ctx.fill();
 				}
 			};
 
-			// Face
-			if (result.faceLandmarks?.length) {
-				// Draw individual face landmark points
-				drawLandmarks(result.faceLandmarks[0], 'rgba(200,200,200,0.6)', 1);
+			// Face contour regions
+			if (result.face) {
+				drawConnectors(result.face, FACE_LEFT_EYE_EDGES, '#00FFAA', 1);
+				drawConnectors(result.face, FACE_RIGHT_EYE_EDGES, '#00FFAA', 1);
+				drawConnectors(result.face, FACE_LEFT_EYEBROW_EDGES, '#AAFFAA', 1);
+				drawConnectors(result.face, FACE_RIGHT_EYEBROW_EDGES, '#AAFFAA', 1);
+				drawConnectors(result.face, FACE_MOUTH_EDGES, '#FF8888', 1);
 			}
 
-			// Pose
-			if (result.poseLandmarks?.length) {
-				const POSE_CONNECTIONS: [number, number][] = [
-					[11, 13],
-					[13, 15],
-					[12, 14],
-					[14, 16],
-					[11, 12],
-					[23, 24],
-					[11, 23],
-					[12, 24],
-					[23, 25],
-					[25, 27],
-					[24, 26],
-					[26, 28],
-				];
-				drawConnectors(result.poseLandmarks[0], POSE_CONNECTIONS, '#00FF00', 2);
-				drawLandmarks(result.poseLandmarks[0], '#FF0000', 3);
+			// Pose body skeleton
+			if (result.pose) {
+				drawConnectors(result.pose, POSE_CONNECTIONS, '#00FF00', 2);
+				drawLandmarks(result.pose.slice(11), '#FF4444', 3);
 			}
 
 			// Left hand
-			if (result.leftHandLandmarks?.length) {
-				const HAND_CONNECTIONS: [number, number][] = [
-					[0, 1],
-					[1, 2],
-					[2, 3],
-					[3, 4],
-					[0, 5],
-					[5, 6],
-					[6, 7],
-					[7, 8],
-					[0, 9],
-					[9, 10],
-					[10, 11],
-					[11, 12],
-					[0, 13],
-					[13, 14],
-					[14, 15],
-					[15, 16],
-					[0, 17],
-					[17, 18],
-					[18, 19],
-					[19, 20],
-					[5, 9],
-					[9, 13],
-					[13, 17],
-				];
-				drawConnectors(
-					result.leftHandLandmarks[0],
-					HAND_CONNECTIONS,
-					'#FF00FF',
-					2
-				);
-				drawLandmarks(result.leftHandLandmarks[0], '#FFFFFF', 3);
+			if (result.leftHand) {
+				drawConnectors(result.leftHand, HAND_CONNECTIONS, '#FF00FF', 2);
+				drawLandmarks(result.leftHand, '#FFFFFF', 3);
 			}
 
 			// Right hand
-			if (result.rightHandLandmarks?.length) {
-				const HAND_CONNECTIONS: [number, number][] = [
-					[0, 1],
-					[1, 2],
-					[2, 3],
-					[3, 4],
-					[0, 5],
-					[5, 6],
-					[6, 7],
-					[7, 8],
-					[0, 9],
-					[9, 10],
-					[10, 11],
-					[11, 12],
-					[0, 13],
-					[13, 14],
-					[14, 15],
-					[15, 16],
-					[0, 17],
-					[17, 18],
-					[18, 19],
-					[19, 20],
-					[5, 9],
-					[9, 13],
-					[13, 17],
-				];
-				drawConnectors(
-					result.rightHandLandmarks[0],
-					HAND_CONNECTIONS,
-					'#00FFFF',
-					2
-				);
-				drawLandmarks(result.rightHandLandmarks[0], '#FFFF00', 3);
+			if (result.rightHand) {
+				drawConnectors(result.rightHand, HAND_CONNECTIONS, '#00FFFF', 2);
+				drawLandmarks(result.rightHand, '#FFFF00', 3);
 			}
 		},
 		[]
@@ -390,57 +403,46 @@ export function useHolisticCamera(options?: {
 
 	const serializeLandmarks = useCallback(
 		(
-			result: HolisticLandmarkerResult,
+			result: LightLandmarkerResult,
 			timestampMs: number
-		): SerializedLandmarks => ({
-			face: result.faceLandmarks?.[0]
-				? {
-						leftEye: pickLandmarks(
-							result.faceLandmarks[0],
-							FACE_KEY_INDICES.leftEye
-						),
-						rightEye: pickLandmarks(
-							result.faceLandmarks[0],
-							FACE_KEY_INDICES.rightEye
-						),
-						leftEyebrow: pickLandmarks(
-							result.faceLandmarks[0],
-							FACE_KEY_INDICES.leftEyebrow
-						),
-						rightEyebrow: pickLandmarks(
-							result.faceLandmarks[0],
-							FACE_KEY_INDICES.rightEyebrow
-						),
-						mouth: pickLandmarks(
-							result.faceLandmarks[0],
-							FACE_KEY_INDICES.mouth
-						),
-					}
-				: null,
-			pose: result.poseLandmarks?.[0]
-				? result.poseLandmarks[0].map((lm) => [
-						lm.x,
-						lm.y,
-						lm.z,
-						lm.visibility ?? 1,
-					])
-				: null,
-			leftHand: result.leftHandLandmarks?.[0]
-				? result.leftHandLandmarks[0].map((lm) => [lm.x, lm.y, lm.z])
-				: null,
-			rightHand: result.rightHandLandmarks?.[0]
-				? result.rightHandLandmarks[0].map((lm) => [lm.x, lm.y, lm.z])
-				: null,
-			timestampMs,
-		}),
+		): SerializedLandmarks => {
+			const f = result.face;
+			const extractRegion = (
+				face: NormalizedLandmark[],
+				indices: number[]
+			): [number, number, number][] =>
+				indices.map((i) => [face[i].x, face[i].y, face[i].z]);
+
+			return {
+				f: f
+					? {
+							lE: extractRegion(f, FACE_LEFT_EYE_IDX),
+							rE: extractRegion(f, FACE_RIGHT_EYE_IDX),
+							lEb: extractRegion(f, FACE_LEFT_EYEBROW_IDX),
+							rEb: extractRegion(f, FACE_RIGHT_EYEBROW_IDX),
+							m: extractRegion(f, FACE_MOUTH_IDX),
+						}
+					: null,
+				p: result.pose
+					? result.pose.map((lm) => [lm.x, lm.y, lm.z, lm.visibility ?? 1])
+					: null,
+				l: result.leftHand
+					? result.leftHand.map((lm) => [lm.x, lm.y, lm.z])
+					: null,
+				r: result.rightHand
+					? result.rightHand.map((lm) => [lm.x, lm.y, lm.z])
+					: null,
+				t: timestampMs,
+			};
+		},
 		[]
 	);
 
 	// ── Manual destroy ─────────────────────────────────────────────────────────
 
 	const destroy = useCallback(() => {
-		landmarkerRef.current?.close();
-		landmarkerRef.current = null;
+		holisticRef.current?.close();
+		holisticRef.current = null;
 		setStatus('idle');
 		setError(null);
 	}, []);
@@ -500,14 +502,11 @@ export function useSignBuffer({
 	/** Add one frame to the buffer. Only stored when hands are detected. */
 	const push = useCallback(
 		(
-			result: HolisticLandmarkerResult,
-			serialize: (
-				r: HolisticLandmarkerResult,
-				ts: number
-			) => SerializedLandmarks,
+			result: LightLandmarkerResult,
+			serialize: (r: LightLandmarkerResult, ts: number) => SerializedLandmarks,
 			timestampMs: number
 		) => {
-			if (!hasHands(result)) return;
+			if (!hasHands(result) || !hasFace(result)) return;
 			bufferRef.current.push(serialize(result, timestampMs));
 		},
 		[]

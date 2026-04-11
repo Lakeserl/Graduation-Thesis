@@ -184,7 +184,7 @@ export function VideoCalling({
 	// Stores the last detection result so we can draw every RAF tick
 	// even when we skip inference on intermediate frames.
 	const lastResultRef = useRef<
-		import('@mediapipe/tasks-vision').HolisticLandmarkerResult | null
+		import('@/hooks/useHolisticCamera').LightLandmarkerResult | null
 	>(null);
 	const inferFrameCountRef = useRef(0);
 	// Run detect() every INFER_EVERY frames (draw every frame for smoothness)
