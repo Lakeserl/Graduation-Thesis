@@ -1,8 +1,11 @@
 'use client';
 
 import { BackSVG } from '@/components/svg/BackSVG';
+import { DotsVerticalSVG } from '@/components/svg/DotsVerticalSVG';
+import { EyeSVG } from '@/components/svg/EyeSVG';
 import { MicrophoneOffSVG } from '@/components/svg/MicrophoneOffSVG';
 import { RejectCallSVG } from '@/components/svg/RejectCallSVG';
+import { ResizeHandleSVG } from '@/components/svg/ResizeHandleSVG';
 import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -569,18 +572,10 @@ export function VideoCalling({
 							onPointerMove={handleResizePointerMove}
 							onPointerUp={handleResizePointerUp}
 						>
-							<svg viewBox="0 0 20 20" className="w-full h-full text-white/40">
-								<path
-									d={
-										onRight
-											? 'M6 6l8 8M3 6l11 11M0 6l14 14'
-											: 'M14 6l-8 8M17 6l-11 11M20 6l-14 14'
-									}
-									stroke="currentColor"
-									strokeWidth="1.5"
-									fill="none"
-								/>
-							</svg>
+							<ResizeHandleSVG
+								direction={onRight ? 'left' : 'right'}
+								className="w-full h-full text-white/40"
+							/>
 						</div>
 					);
 				})()}
@@ -701,21 +696,10 @@ export function VideoCalling({
 									onPointerMove={handleLocalResizePointerMove}
 									onPointerUp={handleLocalResizePointerUp}
 								>
-									<svg
-										viewBox="0 0 20 20"
+									<ResizeHandleSVG
+										direction={onRight ? 'left' : 'right'}
 										className="w-full h-full text-white/40"
-									>
-										<path
-											d={
-												onRight
-													? 'M6 6l8 8M3 6l11 11M0 6l14 14'
-													: 'M14 6l-8 8M17 6l-11 11M20 6l-14 14'
-											}
-											stroke="currentColor"
-											strokeWidth="1.5"
-											fill="none"
-										/>
-									</svg>
+									/>
 								</div>
 							);
 						})()}
@@ -754,37 +738,7 @@ export function VideoCalling({
 						ariaLabel={isPreviewVisible ? 'Hide preview' : 'Show preview'}
 						onClick={() => setIsPreviewVisible((p) => !p)}
 						icon={
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								className="w-6 h-6 text-white"
-								fill="none"
-								viewBox="0 0 24 24"
-								stroke="currentColor"
-							>
-								{isPreviewVisible ? (
-									<>
-										<path
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											strokeWidth={2}
-											d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-										/>
-										<path
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											strokeWidth={2}
-											d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-										/>
-									</>
-								) : (
-									<path
-										strokeLinecap="round"
-										strokeLinejoin="round"
-										strokeWidth={2}
-										d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L6.59 6.59m7.532 7.532l3.29 3.29M3 3l18 18"
-									/>
-								)}
-							</svg>
+							<EyeSVG open={isPreviewVisible} className="w-6 h-6 text-white" />
 						}
 					/>
 
@@ -794,18 +748,7 @@ export function VideoCalling({
 						label="More"
 						ariaLabel="More options"
 						onClick={() => {}}
-						icon={
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								className="w-6 h-6 text-white"
-								fill="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<circle cx="12" cy="5" r="2" />
-								<circle cx="12" cy="12" r="2" />
-								<circle cx="12" cy="19" r="2" />
-							</svg>
-						}
+						icon={<DotsVerticalSVG className="w-6 h-6 text-white" />}
 					/>
 				</div>
 			</div>
