@@ -8,6 +8,8 @@ import { RejectCallSVG } from '@/components/svg/RejectCallSVG';
 import { ResizeHandleSVG } from '@/components/svg/ResizeHandleSVG';
 import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
+import { useHolisticCamera, useSignBuffer } from '@/hooks/useHolisticCamera';
+import { useCallingConfig } from '@/lib/callingConfig';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AvatarFrame } from '../../display/AvatarFrame';
@@ -128,6 +130,23 @@ export function VideoCalling({
 	remoteMediaState,
 }: VideoCallingProps) {
 	const { isMobile } = useBreakpoint();
+	const { config } = useCallingConfig();
+	const {
+		status: holisticStatus,
+		detect,
+		drawOnCanvas,
+		serializeLandmarks,
+	} = useHolisticCamera({
+		// Only load WASM + model when the call is actually open AND the user has
+		// enabled detection — prevents heavy startup cost on page load.
+		enabled: isOpen && config.landmarkDetectionEnabled,
+	});
+	const { push } = useSignBuffer({
+		intervalMs: 300,
+		send: (frames) => {
+			console.log(frames);
+		},
+	});
 	const defaultLocalW = isMobile ? LOCAL_W_MOBILE : LOCAL_W_DESKTOP;
 	const defaultLocalH = isMobile ? LOCAL_H_MOBILE : LOCAL_H_DESKTOP;
 	const localMaxW = isMobile ? LOCAL_MAX_W_MOBILE : LOCAL_MAX_W_DESKTOP;
@@ -159,6 +178,17 @@ export function VideoCalling({
 	// ── Refs ───────────────────────────────────────────────────────────────
 	const localVideoRef = useRef<HTMLVideoElement>(null);
 	const remoteVideoRef = useRef<HTMLVideoElement>(null);
+	const landmarkPreviewCanvasRef = useRef<HTMLCanvasElement>(null);
+	const rafRef = useRef<number | null>(null);
+	const fpsRef = useRef({ lastTime: 0, frames: 0, fps: 0 });
+	// Stores the last detection result so we can draw every RAF tick
+	// even when we skip inference on intermediate frames.
+	const lastResultRef = useRef<
+		import('@mediapipe/tasks-vision').HolisticLandmarkerResult | null
+	>(null);
+	const inferFrameCountRef = useRef(0);
+	// Run detect() every INFER_EVERY frames (draw every frame for smoothness)
+	const INFER_EVERY = 2;
 
 	// Drag state for local preview
 	const isDraggingLocal = useRef(false);
@@ -226,6 +256,96 @@ export function VideoCalling({
 			remoteVideoRef.current.srcObject = remoteStream;
 		}
 	}, [remoteStream, isPiP]);
+
+	// ── Holistic landmark detection loop ──────────────────────────────────
+	useEffect(() => {
+		if (rafRef.current !== null) {
+			cancelAnimationFrame(rafRef.current);
+			rafRef.current = null;
+		}
+
+		const shouldRun =
+			config.landmarkDetectionEnabled &&
+			holisticStatus === 'ready' &&
+			isOpen &&
+			!isPiP &&
+			isPreviewVisible;
+
+		if (!shouldRun) return;
+
+		const loop = () => {
+			const video = localVideoRef.current;
+			if (video && video.readyState >= 2) {
+				const ts = performance.now();
+
+				// ── Inference throttle ───────────────────────────────
+				inferFrameCountRef.current++;
+				if (inferFrameCountRef.current >= INFER_EVERY) {
+					inferFrameCountRef.current = 0;
+					const result = detect(video, ts);
+					if (result) {
+						lastResultRef.current = result;
+						push(result, serializeLandmarks, ts);
+					}
+				}
+				// ─────────────────────────────────────────────────────
+
+				if (config.landmarkPreviewEnabled) {
+					const preview = landmarkPreviewCanvasRef.current;
+					const cachedResult = lastResultRef.current;
+					if (preview && cachedResult) {
+						const w = video.videoWidth || preview.offsetWidth;
+						const h = video.videoHeight || preview.offsetHeight;
+						if (preview.width !== w) preview.width = w;
+						if (preview.height !== h) preview.height = h;
+						drawOnCanvas(cachedResult, preview);
+
+						// ── FPS counter ──────────────────────────────
+						const fpsState = fpsRef.current;
+						fpsState.frames++;
+						const elapsed = ts - fpsState.lastTime;
+						if (elapsed >= 500) {
+							fpsState.fps = Math.round((fpsState.frames * 1000) / elapsed);
+							fpsState.frames = 0;
+							fpsState.lastTime = ts;
+						}
+						const ctx = preview.getContext('2d');
+						if (ctx) {
+							const label = `${fpsState.fps} FPS`;
+							ctx.font = 'bold 50px monospace';
+							const textW = ctx.measureText(label).width;
+							ctx.fillStyle = 'rgba(0,0,0,0.45)';
+							ctx.fillRect(6, 6, textW + 10, 42);
+							ctx.fillStyle = '#00FF88';
+							ctx.fillText(label, 20, 42);
+						}
+						// ─────────────────────────────────────────────
+					}
+				}
+			}
+			rafRef.current = requestAnimationFrame(loop);
+		};
+
+		rafRef.current = requestAnimationFrame(loop);
+
+		return () => {
+			if (rafRef.current !== null) {
+				cancelAnimationFrame(rafRef.current);
+				rafRef.current = null;
+			}
+		};
+	}, [
+		config.landmarkDetectionEnabled,
+		config.landmarkPreviewEnabled,
+		holisticStatus,
+		isOpen,
+		isPiP,
+		isPreviewVisible,
+		detect,
+		drawOnCanvas,
+		serializeLandmarks,
+		push,
+	]);
 
 	// ── Track toggles (driven by MediaControls callbacks) ────────────────
 	const handleMicEnabledChange = useCallback(
@@ -690,7 +810,7 @@ export function VideoCalling({
 									muted
 									className="w-full h-full object-cover"
 									style={{ transform: 'scaleX(-1)' }}
-								/>
+								/>{' '}
 								{/* Resize handle — opposite side from screen edge */}
 								{(() => {
 									const onRight =
@@ -711,6 +831,33 @@ export function VideoCalling({
 								})()}
 							</div>
 						)}
+
+						{/* Landmark skeleton preview — follows local preview, hidden when preview is hidden */}
+						{isPreviewVisible &&
+							localStream &&
+							config.landmarkDetectionEnabled &&
+							config.landmarkPreviewEnabled && (
+								<div
+									style={{
+										position: 'absolute',
+										left: localVideoPos.x,
+										top: localVideoPos.y + localH + 8,
+										width: localW,
+										height: Math.round(localH * 0.75),
+										transition: isSnapping
+											? 'left 0.3s ease, top 0.3s ease'
+											: 'none',
+										zIndex: 10,
+									}}
+									className="rounded-xl overflow-hidden shadow-lg border-2 border-indigo-500/30 bg-black/80"
+								>
+									<canvas
+										ref={landmarkPreviewCanvasRef}
+										className="w-full h-full"
+										style={{ transform: 'scaleX(-1)' }}
+									/>
+								</div>
+							)}
 					</div>
 
 					{/* ── Bottom controls ── */}
