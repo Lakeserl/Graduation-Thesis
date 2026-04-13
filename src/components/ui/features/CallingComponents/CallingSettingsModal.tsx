@@ -182,6 +182,14 @@ export function CallingSettingsModal({
 							indent
 						/>
 					)}
+
+					{/* Speech-to-text for hearing users */}
+					<ToggleRow
+						label="Chuyển giọng nói thành văn bản (gửi cho đối phương)"
+						description="Nhận dạng giọng nói tiếng Việt của bạn và gửi phụ đề thời gian thực đến người dùng điếc ở đầu kia cuộc gọi."
+						checked={config.speechToTextEnabled}
+						onChange={(v) => setConfig('speechToTextEnabled', v)}
+					/>
 				</SettingsSection>
 
 				{/* ── Subtitles ── */}
@@ -192,14 +200,6 @@ export function CallingSettingsModal({
 						description="Hiển thị văn bản được AI nhận dạng từ cử chỉ ký hiệu của bạn ngay trên màn hình để bạn có thể xác nhận."
 						checked={config.signLanguageSubtitleEnabled}
 						onChange={(v) => setConfig('signLanguageSubtitleEnabled', v)}
-					/>
-
-					{/* Speech-to-text for hearing users */}
-					<ToggleRow
-						label="Chuyển giọng nói thành văn bản (gửi cho đối phương)"
-						description="Nhận dạng giọng nói tiếng Việt của bạn và gửi phụ đề thời gian thực đến người dùng điếc ở đầu kia cuộc gọi."
-						checked={config.speechToTextEnabled}
-						onChange={(v) => setConfig('speechToTextEnabled', v)}
 					/>
 				</SettingsSection>
 			</div>
