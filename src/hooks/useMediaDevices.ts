@@ -80,7 +80,7 @@ function readLS(key: string): string | null {
 
 function readBoolLS(key: string): boolean | null {
 	const v = readLS(key);
-	if (v === 'true') return true;
+	if (v === null || v === 'true') return true;
 	if (v === 'false') return false;
 	return null;
 }
