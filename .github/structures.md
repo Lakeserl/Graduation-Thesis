@@ -95,6 +95,7 @@ src/
 │   │   └── AuthConditionalButton.tsx  # Auth-aware button (shows login/action)
 │   │
 │   ├── context/
+│   │   ├── MediaDevicesContext.tsx     # Shared mic/camera device state (selection, permissions, preferences)
 │   │   └── SocketContext.tsx           # Socket.IO provider + WebRTC peer management (video calling logic)
 │   │
 │   ├── layouts/

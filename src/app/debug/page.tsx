@@ -1,12 +1,12 @@
 'use client';
 
+import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
 import { Button } from '@/components/ui/atoms/Button';
 import { toast } from '@/components/ui/display/Toast';
 import { CallingNotification } from '@/components/ui/features/CallingComponents/CallingNotification';
 import { StartCalling } from '@/components/ui/features/CallingComponents/StartCalling';
 import { VideoCalling } from '@/components/ui/features/CallingComponents/VideoCalling';
 import { useClerkUser } from '@/context/ClerkUserContext';
-import { useMediaDevices } from '@/hooks/useMediaDevices';
 import {
 	audioMediaConfig,
 	fullNameParser,
@@ -23,7 +23,7 @@ export default function DebugPage() {
 		camEnabledPref,
 		selectMic,
 		selectCam,
-	} = useMediaDevices();
+	} = useMediaDevicesContext();
 	const [count, setCount] = useState(0);
 	const [handler, setHandler] = useState<string[]>([]);
 	const [debugLocalStream, setDebugLocalStream] = useState<MediaStream | null>(
@@ -39,6 +39,7 @@ export default function DebugPage() {
 				video:
 					camEnabledPref === true ? videoMediaConfig(selectedCamId) : undefined,
 			});
+
 			debugStreamRef.current = stream;
 			setDebugLocalStream(stream);
 			return stream;

@@ -1,3 +1,4 @@
+import { MediaDevicesProvider } from '@/components/context/MediaDevicesContext';
 import { SocketProvider } from '@/components/context/SocketContext';
 import { ToastContainer } from '@/components/ui/display/Toast';
 import { GatewayListener } from '@/components/ui/features/GatewayListener';
@@ -34,23 +35,25 @@ export default function RootLayout({
 		<ClerkProvider>
 			<ClerkUserProvider>
 				<StoreProvider>
-					<SocketProvider>
-						<GatewayListener />
-						<html lang="en" suppressHydrationWarning>
-							<head>
-								<Script
-									src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"
-									crossOrigin="anonymous"
-								></Script>
-							</head>
-							<body
-								className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-							>
-								{children}
-								<ToastContainer />
-							</body>
-						</html>
-					</SocketProvider>
+					<MediaDevicesProvider>
+						<SocketProvider>
+							<GatewayListener />
+							<html lang="en" suppressHydrationWarning>
+								<head>
+									<Script
+										src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"
+										crossOrigin="anonymous"
+									></Script>
+								</head>
+								<body
+									className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+								>
+									{children}
+									<ToastContainer />
+								</body>
+							</html>
+						</SocketProvider>
+					</MediaDevicesProvider>
 				</StoreProvider>
 			</ClerkUserProvider>
 		</ClerkProvider>

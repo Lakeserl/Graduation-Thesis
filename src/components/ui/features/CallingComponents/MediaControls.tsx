@@ -1,17 +1,17 @@
 'use client';
 
+import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
 import { ChevronDownSVG } from '@/components/svg/ChevronDownSVG';
 import { MicrophoneOffSVG } from '@/components/svg/MicrophoneOffSVG';
 import { MicrophoneSVG } from '@/components/svg/MicrophoneSVG';
 import { SpinnerSVG } from '@/components/svg/SpinnerSVG';
 import { VideoCallSVG } from '@/components/svg/VideoCallSVG';
 import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
-import { useEffect, useRef, useState } from 'react';
 import {
-	MediaDeviceEntry,
-	PermissionState,
-	useMediaDevices,
-} from '../../../../hooks/useMediaDevices';
+	type MediaDeviceEntry,
+	type PermissionState,
+} from '@/hooks/useMediaDevices';
+import { useEffect, useRef, useState } from 'react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -275,7 +275,7 @@ export function MediaControls({
 		isEnumerating,
 		permissionState,
 		requestPermissions,
-	} = useMediaDevices();
+	} = useMediaDevicesContext();
 
 	// Both devices default to OFF — only enabled after permission is granted.
 	const [micEnabled, setMicEnabled] = useState(false);

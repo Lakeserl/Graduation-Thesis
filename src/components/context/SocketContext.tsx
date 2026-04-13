@@ -1,7 +1,7 @@
 'use client';
 
+import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
 import { type DeepgramTranscript } from '@/hooks/useDeepgramSTT';
-import { useMediaDevices } from '@/hooks/useMediaDevices';
 import { acceptVideoCall, cancelVideoCall, declineVideoCall } from '@/lib/api';
 import {
 	audioMediaConfig,
@@ -70,14 +70,8 @@ const SocketContext = createContext<SocketContextValue | null>(null);
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const { getToken, isSignedIn } = useAuth();
-	const {
-		selectedMicId,
-		selectedCamId,
-		micEnabledPref,
-		camEnabledPref,
-		selectMic,
-		selectCam,
-	} = useMediaDevices();
+	const { selectedMicId, selectedCamId, micEnabledPref, camEnabledPref } =
+		useMediaDevicesContext();
 	const [socket, setSocket] = useState<Socket | null>(null);
 	const activeRef = useRef(true);
 	const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -501,94 +495,86 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	// ── Device switching (replaces the track in-flight) ───────────────────────
 
 	/** Switches the microphone device while a call is active. */
-	const handleMicDeviceChange = useCallback(
-		async (deviceId: string) => {
-			const stream = localStreamRef.current;
-			if (!stream) return;
-			try {
-				const tempStream = await navigator.mediaDevices.getUserMedia({
-					audio: audioMediaConfig(deviceId),
-				});
-				console.log(
-					`[SocketContext] changing microphone device id to ${deviceId}...`
-				);
-				const [newTrack] = tempStream.getAudioTracks();
-				if (!newTrack) return;
+	const handleMicDeviceChange = useCallback(async (deviceId: string) => {
+		const stream = localStreamRef.current;
+		if (!stream) return;
+		try {
+			const tempStream = await navigator.mediaDevices.getUserMedia({
+				audio: audioMediaConfig(deviceId),
+			});
+			console.log(
+				`[SocketContext] changing microphone device id to ${deviceId}...`
+			);
+			const [newTrack] = tempStream.getAudioTracks();
+			if (!newTrack) return;
 
-				// Preserve the current enabled state
-				const [oldTrack] = stream.getAudioTracks();
-				newTrack.enabled = oldTrack?.enabled ?? true;
+			// Preserve the current enabled state
+			const [oldTrack] = stream.getAudioTracks();
+			newTrack.enabled = oldTrack?.enabled ?? true;
 
-				// Replace in the peer sender (live track swap, no renegotiation)
-				if (peerRef.current) {
-					/* eslint-disable @typescript-eslint/no-explicit-any */
-					const pc = (peerRef.current as any)._pc as RTCPeerConnection;
-					const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
-					if (sender) await sender.replaceTrack(newTrack);
-				}
-
-				// Build a new MediaStream so React detects the reference change
-				// and re-assigns srcObject on the local video element.
-				const newStream = new MediaStream();
-				newStream.addTrack(newTrack);
-				stream.getVideoTracks().forEach((t) => newStream.addTrack(t));
-
-				if (oldTrack) oldTrack.stop();
-
-				selectMic(deviceId);
-				localStreamRef.current = newStream;
-				setLocalStream(newStream);
-				console.log('[SocketContext] microphone device switched successfully');
-			} catch (err) {
-				console.error('[SocketContext] Failed to switch mic device:', err);
-				toast.error('Failed to switch microphone device.');
+			// Replace in the peer sender (live track swap, no renegotiation)
+			if (peerRef.current) {
+				/* eslint-disable @typescript-eslint/no-explicit-any */
+				const pc = (peerRef.current as any)._pc as RTCPeerConnection;
+				const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+				if (sender) await sender.replaceTrack(newTrack);
 			}
-		},
-		[selectMic]
-	);
+
+			// Build a new MediaStream so React detects the reference change
+			// and re-assigns srcObject on the local video element.
+			const newStream = new MediaStream();
+			newStream.addTrack(newTrack);
+			stream.getVideoTracks().forEach((t) => newStream.addTrack(t));
+
+			if (oldTrack) oldTrack.stop();
+
+			localStreamRef.current = newStream;
+			setLocalStream(newStream);
+			console.log('[SocketContext] microphone device switched successfully');
+		} catch (err) {
+			console.error('[SocketContext] Failed to switch mic device:', err);
+			toast.error('Failed to switch microphone device.');
+		}
+	}, []);
 
 	/** Switches the camera device while a call is active. */
-	const handleCamDeviceChange = useCallback(
-		async (deviceId: string) => {
-			const stream = localStreamRef.current;
-			if (!stream) return;
-			try {
-				console.log(
-					`[SocketContext] changing camera device id to ${deviceId}...`
-				);
-				const tempStream = await navigator.mediaDevices.getUserMedia({
-					video: videoMediaConfig(deviceId),
-				});
-				const [newTrack] = tempStream.getVideoTracks();
-				if (!newTrack) return;
+	const handleCamDeviceChange = useCallback(async (deviceId: string) => {
+		const stream = localStreamRef.current;
+		if (!stream) return;
+		try {
+			console.log(
+				`[SocketContext] changing camera device id to ${deviceId}...`
+			);
+			const tempStream = await navigator.mediaDevices.getUserMedia({
+				video: videoMediaConfig(deviceId),
+			});
+			const [newTrack] = tempStream.getVideoTracks();
+			if (!newTrack) return;
 
-				const [oldTrack] = stream.getVideoTracks();
-				newTrack.enabled = oldTrack?.enabled ?? true;
+			const [oldTrack] = stream.getVideoTracks();
+			newTrack.enabled = oldTrack?.enabled ?? true;
 
-				if (peerRef.current) {
-					/* eslint-disable @typescript-eslint/no-explicit-any */
-					const pc = (peerRef.current as any)._pc as RTCPeerConnection;
-					const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
-					if (sender) await sender.replaceTrack(newTrack);
-				}
-
-				const newStream = new MediaStream();
-				stream.getAudioTracks().forEach((t) => newStream.addTrack(t));
-				newStream.addTrack(newTrack);
-
-				if (oldTrack) oldTrack.stop();
-
-				selectCam(deviceId);
-				localStreamRef.current = newStream;
-				setLocalStream(newStream);
-				console.log('[SocketContext] camera device switched successfully');
-			} catch (err) {
-				console.error('[SocketContext] Failed to switch cam device:', err);
-				toast.error('Failed to switch camera device.');
+			if (peerRef.current) {
+				/* eslint-disable @typescript-eslint/no-explicit-any */
+				const pc = (peerRef.current as any)._pc as RTCPeerConnection;
+				const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+				if (sender) await sender.replaceTrack(newTrack);
 			}
-		},
-		[selectCam]
-	);
+
+			const newStream = new MediaStream();
+			stream.getAudioTracks().forEach((t) => newStream.addTrack(t));
+			newStream.addTrack(newTrack);
+
+			if (oldTrack) oldTrack.stop();
+
+			localStreamRef.current = newStream;
+			setLocalStream(newStream);
+			console.log('[SocketContext] camera device switched successfully');
+		} catch (err) {
+			console.error('[SocketContext] Failed to switch cam device:', err);
+			toast.error('Failed to switch camera device.');
+		}
+	}, []);
 
 	// ── Deepgram speech-to-text (sends transcript over P2P data channel) ──────
 
