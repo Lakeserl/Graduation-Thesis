@@ -1,0 +1,12 @@
+# Exclude virtual environments
+venv/
+.venv/
+
+# Exclude Git files
+.git/
+.gitignore
+
+# Exclude Python cache files
+__pycache__/
+*.pyc
+*.pyo
