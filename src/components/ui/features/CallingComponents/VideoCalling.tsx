@@ -8,6 +8,10 @@ import { RejectCallSVG } from '@/components/svg/RejectCallSVG';
 import { ResizeHandleSVG } from '@/components/svg/ResizeHandleSVG';
 import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
+import {
+	useDeepgramSTT,
+	type TranscriptCallback,
+} from '@/hooks/useDeepgramSTT';
 import { useHolisticCamera, useSignBuffer } from '@/hooks/useHolisticCamera';
 import { useCallingConfig } from '@/lib/callingConfig';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -58,6 +62,8 @@ export interface VideoCallingProps {
 	onCamEnabledChange?: (enabled: boolean) => void;
 	/** Remote peer's mic/cam enabled state (received via data channel) */
 	remoteMediaState?: { micEnabled: boolean; camEnabled: boolean };
+	/** Called when a new speech-to-text transcript arrives from Deepgram. */
+	onSpeechTranscript?: TranscriptCallback;
 }
 
 type Corner = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
@@ -128,9 +134,19 @@ export function VideoCalling({
 	onMicEnabledChange,
 	onCamEnabledChange,
 	remoteMediaState,
+	onSpeechTranscript,
 }: VideoCallingProps) {
 	const { isMobile } = useBreakpoint();
 	const { config } = useCallingConfig();
+
+	// ── Speech-to-Text (Deepgram) ─────────────────────────────────────────
+	useDeepgramSTT({
+		stream: localStream,
+		enabled: isOpen && config.speechToTextEnabled,
+		onTranscript: onSpeechTranscript,
+		language: 'vi',
+		model: 'nova-3',
+	});
 	const {
 		status: holisticStatus,
 		detect,

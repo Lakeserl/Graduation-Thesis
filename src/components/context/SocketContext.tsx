@@ -1,5 +1,6 @@
 'use client';
 
+import { type DeepgramTranscript } from '@/hooks/useDeepgramSTT';
 import { useMediaDevices } from '@/hooks/useMediaDevices';
 import { acceptVideoCall, cancelVideoCall, declineVideoCall } from '@/lib/api';
 import {
@@ -318,6 +319,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		[socket, handleHangUp, micEnabledPref, camEnabledPref]
 	);
 
+	// ── Remote speech-to-text transcript (received via data channel) ─────────
+	const [remoteTranscript, setRemoteTranscript] = useState<string | null>(null);
+
 	const onNewPeerData = useCallback((raw: Buffer) => {
 		try {
 			const msg = JSON.parse(Buffer.from(raw).toString());
@@ -331,6 +335,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 					...prev,
 					camEnabled: msg.enabled,
 				}));
+			} else if (msg.type === 'SPEECH_TEXT') {
+				// todo: display remote transcript as subtitle on the UI
+				setRemoteTranscript(msg.text ?? null);
 			}
 		} catch {
 			console.log(
@@ -583,6 +590,32 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		[selectCam]
 	);
 
+	// ── Deepgram speech-to-text (sends transcript over P2P data channel) ──────
+
+	/**
+	 * Fired every time Deepgram produces an interim or final transcript.
+	 * We forward the text to the remote peer over the WebRTC data channel
+	 * so they can display it as a subtitle.
+	 */
+	const handleSpeechTranscript = useCallback(
+		(transcript: DeepgramTranscript) => {
+			if (!peerRef.current || !peerConnected.current) return;
+			try {
+				peerRef.current.send(
+					JSON.stringify({
+						type: 'SPEECH_TEXT',
+						text: transcript.text,
+						isFinal: transcript.isFinal,
+						speechFinal: transcript.speechFinal,
+					})
+				);
+			} catch (err) {
+				console.error('[WebRTC] Failed to send SPEECH_TEXT:', err);
+			}
+		},
+		[]
+	);
+
 	useEffect(() => {
 		activeRef.current = true;
 
@@ -732,6 +765,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				onCamDeviceChange={handleCamDeviceChange}
 				onMicEnabledChange={handleMicEnabledNotify}
 				onCamEnabledChange={handleCamEnabledNotify}
+				onSpeechTranscript={handleSpeechTranscript}
 				remoteMediaState={remoteMediaState}
 			/>
 			{children}

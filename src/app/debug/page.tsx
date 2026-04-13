@@ -268,6 +268,9 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 				}}
 				onMicDeviceChange={handleMicDeviceChange}
 				onCamDeviceChange={handleCamDeviceChange}
+				onSpeechTranscript={(transcript) => {
+					console.log('Received transcript:', transcript);
+				}}
 			/>
 		</>
 	);

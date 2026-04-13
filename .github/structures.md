@@ -56,6 +56,9 @@ src/
 │   │   └── page.tsx                   # Debug page (/debug)
 │   │
 │   └── api/                           # ──── Next.js API Routes ────
+│       ├── deepgram/
+│       │   └── token/route.ts         # GET    /api/deepgram/token     → Deepgram auth token for STT
+│       │
 │       ├── friends/
 │       │   ├── route.ts               # GET    /api/friends           → list accepted friends
 │       │   ├── request/route.ts       # POST   /api/friends/request   → send friend request
@@ -152,6 +155,7 @@ src/
 │   ├── useBreakpoint.tsx              # Responsive breakpoint detection
 │   ├── useCallSound.ts               # Ringtone audio management
 │   ├── useConversations.tsx           # Fetch & manage conversations (Redux)
+│   ├── useDeepgramSTT.ts             # Deepgram live speech-to-text hook (WebSocket → P2P)
 │   ├── useFetchUser.tsx               # Single user data loader
 │   ├── useFriends.tsx                 # Friend list + requests (Redux)
 │   ├── useGateway.ts                  # Listen to Socket.IO gateway events
