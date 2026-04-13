@@ -109,6 +109,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		micEnabled: true,
 		camEnabled: true,
 	});
+	// Subtitle text received from the remote peer via WebRTC data channel.
+	const [remoteSubtitle, setRemoteSubtitle] = useState<string>('');
+	const remoteSubtitleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+		null
+	);
 
 	// User camera
 	const getMediaStream = useCallback(async () => {
@@ -177,6 +182,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		// setIsActingCall(false);
 		// setIsCallAccepted(false);
 		setRemoteMediaState({ micEnabled: true, camEnabled: true });
+		setRemoteSubtitle('');
+		if (remoteSubtitleTimerRef.current) {
+			clearTimeout(remoteSubtitleTimerRef.current);
+			remoteSubtitleTimerRef.current = null;
+		}
 	}, [incomingCall, outgoingCall]);
 
 	// Handle accepting an incoming call. This will be passed down to the CallingNotification
@@ -331,6 +341,15 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 					...prev,
 					camEnabled: msg.enabled,
 				}));
+			} else if (msg.type === 'SUBTITLE_TEXT' && typeof msg.text === 'string') {
+				setRemoteSubtitle(msg.text);
+				// Auto-clear after 6 s so stale text doesn't linger on screen.
+				if (remoteSubtitleTimerRef.current) {
+					clearTimeout(remoteSubtitleTimerRef.current);
+				}
+				remoteSubtitleTimerRef.current = setTimeout(() => {
+					setRemoteSubtitle('');
+				}, 6000);
 			}
 		} catch {
 			console.log(
@@ -488,6 +507,20 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			peerRef.current.send(JSON.stringify({ type: 'CAM_STATE', enabled }));
 		} catch (err) {
 			console.error('[WebRTC] Failed to send CAM_STATE:', err);
+		}
+	}, []);
+
+	/**
+	 * Send a subtitle text string to the remote peer over the WebRTC data
+	 * channel. Used for both sign-language predictions and speech-to-text
+	 * transcripts so the other party can read them as subtitles.
+	 */
+	const sendSubtitleToRemote = useCallback((text: string) => {
+		if (!peerRef.current || !peerConnected.current) return;
+		try {
+			peerRef.current.send(JSON.stringify({ type: 'SUBTITLE_TEXT', text }));
+		} catch (err) {
+			console.error('[WebRTC] Failed to send SUBTITLE_TEXT:', err);
 		}
 	}, []);
 
@@ -733,6 +766,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				onMicEnabledChange={handleMicEnabledNotify}
 				onCamEnabledChange={handleCamEnabledNotify}
 				remoteMediaState={remoteMediaState}
+				remoteSubtitle={remoteSubtitle}
+				onSendSubtitle={sendSubtitleToRemote}
 			/>
 			{children}
 		</SocketContext.Provider>

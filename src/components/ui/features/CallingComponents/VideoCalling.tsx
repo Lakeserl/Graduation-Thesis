@@ -9,12 +9,14 @@ import { ResizeHandleSVG } from '@/components/svg/ResizeHandleSVG';
 import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useHolisticCamera, useSignBuffer } from '@/hooks/useHolisticCamera';
+import { useSpeechToText } from '@/hooks/useSpeechToText';
 import { useCallingConfig } from '@/lib/callingConfig';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AvatarFrame } from '../../display/AvatarFrame';
 import { CallingSettingsModal } from './CallingSettingsModal';
 import { MediaControls } from './MediaControls';
+import { SubtitleOverlay } from './SubtitleOverlay';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -58,6 +60,16 @@ export interface VideoCallingProps {
 	onCamEnabledChange?: (enabled: boolean) => void;
 	/** Remote peer's mic/cam enabled state (received via data channel) */
 	remoteMediaState?: { micEnabled: boolean; camEnabled: boolean };
+	/**
+	 * Latest subtitle text sent by the remote peer over the data channel.
+	 * Either their speech-to-text transcript or sign-language prediction.
+	 */
+	remoteSubtitle?: string;
+	/**
+	 * Called when the local user wants to send subtitle text to the remote peer
+	 * (sign-language AI prediction or speech-to-text segment).
+	 */
+	onSendSubtitle?: (text: string) => void;
 }
 
 type Corner = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
@@ -128,6 +140,8 @@ export function VideoCalling({
 	onMicEnabledChange,
 	onCamEnabledChange,
 	remoteMediaState,
+	remoteSubtitle,
+	onSendSubtitle,
 }: VideoCallingProps) {
 	const { isMobile } = useBreakpoint();
 	const { config } = useCallingConfig();
@@ -145,6 +159,59 @@ export function VideoCalling({
 		intervalMs: 300,
 		send: (frames) => {
 			console.log(frames);
+			// TODO: send `frames` to the AI backend WebSocket and await prediction.
+			// When the response arrives, call:
+			//   setLocalSignPrediction(predictedText);
+			//   if (config.signLanguageSubtitleEnabled && onSendSubtitle) {
+			//     onSendSubtitle(predictedText);
+			//   }
+		},
+	});
+
+	// ── Subtitle state — sign language prediction ────────────────────────
+	// Set this state whenever the AI backend returns a prediction.
+	const [localSignPrediction, setLocalSignPrediction] = useState<string>('');
+	const localSignTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+	/**
+	 * Call this function with the text returned by the AI backend to surface
+	 * it as a self-subtitle and optionally forward it to the remote peer.
+	 */
+	const handleSignPrediction = useCallback(
+		(text: string) => {
+			if (!text) return;
+			setLocalSignPrediction(text);
+			// Auto-clear after 6 s.
+			if (localSignTimerRef.current) clearTimeout(localSignTimerRef.current);
+			localSignTimerRef.current = setTimeout(
+				() => setLocalSignPrediction(''),
+				6000
+			);
+			if (config.signLanguageSubtitleEnabled && onSendSubtitle) {
+				onSendSubtitle(text);
+			}
+		},
+		[config.signLanguageSubtitleEnabled, onSendSubtitle]
+	);
+	// Expose handleSignPrediction on the window in dev so it can be triggered
+	// manually while the AI backend integration is being built.
+	useEffect(() => {
+		if (process.env.NODE_ENV !== 'development') return;
+		(window as Window & { __signPrediction?: (t: string) => void })[
+			'__signPrediction'
+		] = handleSignPrediction;
+		return () => {
+			delete (window as Window & { __signPrediction?: (t: string) => void })[
+				'__signPrediction'
+			];
+		};
+	}, [handleSignPrediction]);
+
+	// ── Speech-to-text ───────────────────────────────────────────────────
+	const { interimText: speechInterim } = useSpeechToText({
+		enabled: isOpen && config.speechToTextEnabled,
+		onFinalResult: (text) => {
+			onSendSubtitle?.(text);
 		},
 	});
 	const defaultLocalW = isMobile ? LOCAL_W_MOBILE : LOCAL_W_DESKTOP;
@@ -858,6 +925,18 @@ export function VideoCalling({
 									/>
 								</div>
 							)}
+
+						{/* ── Subtitle overlay ── */}
+						<SubtitleOverlay
+							remoteText={remoteSubtitle}
+							remoteName={remoteName}
+							localSignText={
+								config.signLanguageSubtitleEnabled ? localSignPrediction : null
+							}
+							localSpeechInterim={
+								config.speechToTextEnabled ? speechInterim : null
+							}
+						/>
 					</div>
 
 					{/* ── Bottom controls ── */}
