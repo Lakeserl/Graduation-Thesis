@@ -1,102 +1,102 @@
 {
-  "region": "bac",
-  "attempts_per_word": 3,
-  "capture_seconds": 3.0,
-  "confidence_threshold": 0.75,
-  "window_size": 60,
-  "cooldown_s": 1.5,
-  "total_attempts": 9,
-  "correct_attempts": 0,
-  "accuracy": 0.0,
-  "per_word": {
-    "chào": {
-      "correct": 0,
-      "total": 3,
-      "accuracy": 0.0
-    },
-    "xinlỗi": {
-      "correct": 0,
-      "total": 3,
-      "accuracy": 0.0
-    },
-    "chàomừng": {
-      "correct": 0,
-      "total": 3,
-      "accuracy": 0.0
-    }
-  },
-  "results": [
-    {
-      "expected_word": "chào",
-      "attempt": 1,
-      "predicted_word": "__no_prediction__",
-      "is_correct": false,
-      "emitted_count": 0,
-      "top_candidates": []
-    },
-    {
-      "expected_word": "chào",
-      "attempt": 2,
-      "predicted_word": "__no_prediction__",
-      "is_correct": false,
-      "emitted_count": 0,
-      "top_candidates": []
-    },
-    {
-      "expected_word": "chào",
-      "attempt": 3,
-      "predicted_word": "__no_prediction__",
-      "is_correct": false,
-      "emitted_count": 0,
-      "top_candidates": []
-    },
-    {
-      "expected_word": "xinlỗi",
-      "attempt": 1,
-      "predicted_word": "__no_prediction__",
-      "is_correct": false,
-      "emitted_count": 0,
-      "top_candidates": []
-    },
-    {
-      "expected_word": "xinlỗi",
-      "attempt": 2,
-      "predicted_word": "__no_prediction__",
-      "is_correct": false,
-      "emitted_count": 0,
-      "top_candidates": []
-    },
-    {
-      "expected_word": "xinlỗi",
-      "attempt": 3,
-      "predicted_word": "__no_prediction__",
-      "is_correct": false,
-      "emitted_count": 0,
-      "top_candidates": []
-    },
-    {
-      "expected_word": "chàomừng",
-      "attempt": 1,
-      "predicted_word": "__no_prediction__",
-      "is_correct": false,
-      "emitted_count": 0,
-      "top_candidates": []
-    },
-    {
-      "expected_word": "chàomừng",
-      "attempt": 2,
-      "predicted_word": "__no_prediction__",
-      "is_correct": false,
-      "emitted_count": 0,
-      "top_candidates": []
-    },
-    {
-      "expected_word": "chàomừng",
-      "attempt": 3,
-      "predicted_word": "__no_prediction__",
-      "is_correct": false,
-      "emitted_count": 0,
-      "top_candidates": []
-    }
-  ]
+	"region": "bac",
+	"attempts_per_word": 3,
+	"capture_seconds": 3.0,
+	"confidence_threshold": 0.75,
+	"window_size": 60,
+	"cooldown_s": 1.5,
+	"total_attempts": 9,
+	"correct_attempts": 0,
+	"accuracy": 0.0,
+	"per_word": {
+		"chào": {
+			"correct": 0,
+			"total": 3,
+			"accuracy": 0.0
+		},
+		"xinlỗi": {
+			"correct": 0,
+			"total": 3,
+			"accuracy": 0.0
+		},
+		"chàomừng": {
+			"correct": 0,
+			"total": 3,
+			"accuracy": 0.0
+		}
+	},
+	"results": [
+		{
+			"expected_word": "chào",
+			"attempt": 1,
+			"predicted_word": "__no_prediction__",
+			"is_correct": false,
+			"emitted_count": 0,
+			"top_candidates": []
+		},
+		{
+			"expected_word": "chào",
+			"attempt": 2,
+			"predicted_word": "__no_prediction__",
+			"is_correct": false,
+			"emitted_count": 0,
+			"top_candidates": []
+		},
+		{
+			"expected_word": "chào",
+			"attempt": 3,
+			"predicted_word": "__no_prediction__",
+			"is_correct": false,
+			"emitted_count": 0,
+			"top_candidates": []
+		},
+		{
+			"expected_word": "xinlỗi",
+			"attempt": 1,
+			"predicted_word": "__no_prediction__",
+			"is_correct": false,
+			"emitted_count": 0,
+			"top_candidates": []
+		},
+		{
+			"expected_word": "xinlỗi",
+			"attempt": 2,
+			"predicted_word": "__no_prediction__",
+			"is_correct": false,
+			"emitted_count": 0,
+			"top_candidates": []
+		},
+		{
+			"expected_word": "xinlỗi",
+			"attempt": 3,
+			"predicted_word": "__no_prediction__",
+			"is_correct": false,
+			"emitted_count": 0,
+			"top_candidates": []
+		},
+		{
+			"expected_word": "chàomừng",
+			"attempt": 1,
+			"predicted_word": "__no_prediction__",
+			"is_correct": false,
+			"emitted_count": 0,
+			"top_candidates": []
+		},
+		{
+			"expected_word": "chàomừng",
+			"attempt": 2,
+			"predicted_word": "__no_prediction__",
+			"is_correct": false,
+			"emitted_count": 0,
+			"top_candidates": []
+		},
+		{
+			"expected_word": "chàomừng",
+			"attempt": 3,
+			"predicted_word": "__no_prediction__",
+			"is_correct": false,
+			"emitted_count": 0,
+			"top_candidates": []
+		}
+	]
 }
