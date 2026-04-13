@@ -679,6 +679,20 @@ export function VideoCalling({
 					</div>
 				)}
 
+				{/* Volume meter — bottom-left, full width = half of PiP */}
+				{localStream && (
+					<VolumeMeter
+						stream={localStream}
+						className="absolute left-2 pointer-events-none rounded"
+						style={{
+							bottom: 30,
+							width: Math.floor(pipSize.w / 2),
+							height: 6,
+							zIndex: 2,
+						}}
+					/>
+				)}
+
 				{/* Name badge */}
 				<div className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/50 text-white text-[10px] pointer-events-none">
 					{remoteName}
@@ -874,6 +888,15 @@ export function VideoCalling({
 									/>
 								</div>
 							)}
+
+						{/* ── Volume meter ── bottom-left corner */}
+						{localStream && (
+							<VolumeMeter
+								stream={localStream}
+								className="absolute bottom-4 left-4 pointer-events-none rounded"
+								style={{ width: 120, height: 12, zIndex: 10 }}
+							/>
+						)}
 					</div>
 
 					{/* ── Bottom controls ── */}
@@ -938,7 +961,99 @@ export function VideoCalling({
 	);
 }
 
-// ─── Sub-component ────────────────────────────────────────────────────────────
+// ─── VolumeMeter sub-component ───────────────────────────────────────────────
+
+/**
+ * Renders an audio-level bar chart directly onto a canvas with no React
+ * re-renders per tick. Uses Web Audio API: AudioContext → AnalyserNode → RAF.
+ */
+function VolumeMeter({
+	stream,
+	barCount = 10,
+	className,
+	style,
+}: {
+	stream: MediaStream | null;
+	barCount?: number;
+	className?: string;
+	style?: React.CSSProperties;
+}) {
+	const canvasRef = useRef<HTMLCanvasElement>(null);
+
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!stream || !canvas) return;
+		if (stream.getAudioTracks().length === 0) return;
+
+		let audioCtx: AudioContext;
+		try {
+			audioCtx = new AudioContext();
+		} catch {
+			return;
+		}
+
+		const analyser = audioCtx.createAnalyser();
+		analyser.fftSize = 256;
+		const data = new Uint8Array(analyser.frequencyBinCount);
+
+		let source: MediaStreamAudioSourceNode;
+		try {
+			source = audioCtx.createMediaStreamSource(stream);
+		} catch {
+			void audioCtx.close();
+			return;
+		}
+		source.connect(analyser);
+
+		const drawCtx = canvas.getContext('2d');
+		let raf: number;
+
+		const draw = () => {
+			if (!drawCtx) return;
+			analyser.getByteFrequencyData(data);
+			const avg = data.reduce((acc, v) => acc + v, 0) / data.length / 255;
+			const lit = Math.round(avg * barCount);
+
+			const W = canvas.width;
+			const H = canvas.height;
+			const gap = 2;
+			const barW = Math.max(1, (W - gap * (barCount - 1)) / barCount);
+
+			drawCtx.clearRect(0, 0, W, H);
+			for (let i = 0; i < barCount; i++) {
+				const ratio = i / barCount;
+				const activeColor =
+					ratio < 0.6 ? '#22c55e' : ratio < 0.8 ? '#eab308' : '#ef4444';
+				drawCtx.fillStyle = i < lit ? activeColor : 'rgba(255,255,255,0.15)';
+				drawCtx.fillRect(Math.round(i * (barW + gap)), 0, Math.round(barW), H);
+			}
+
+			raf = requestAnimationFrame(draw);
+		};
+
+		raf = requestAnimationFrame(draw);
+
+		return () => {
+			cancelAnimationFrame(raf);
+			source.disconnect();
+			void audioCtx.close();
+		};
+	}, [stream, barCount]);
+
+	if (!stream || stream.getAudioTracks().length === 0) return null;
+
+	return (
+		<canvas
+			ref={canvasRef}
+			width={200}
+			height={20}
+			className={className}
+			style={style}
+		/>
+	);
+}
+
+// ─── ControlButton sub-component ─────────────────────────────────────────────
 
 function ControlButton({
 	active,

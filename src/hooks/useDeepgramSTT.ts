@@ -120,6 +120,8 @@ export function useDeepgramSTT({
 			}
 			connectionRef.current = null;
 		}
+
+		console.log('[DeepgramSTT] Connection closed');
 	}, []);
 
 	// ── Main effect — connect / disconnect ─────────────────────────────────────
@@ -127,6 +129,12 @@ export function useDeepgramSTT({
 	useEffect(() => {
 		// Guard: nothing to do when disabled or no audio track available.
 		const audioTrack = stream?.getAudioTracks()[0];
+		console.log(
+			'[DeepgramSTT] Effect triggered — enabled:',
+			enabled,
+			'audio track:',
+			audioTrack
+		);
 		if (!enabled || !stream || !audioTrack || !audioTrack.enabled) {
 			// Tear down any existing connection when the guard fails.
 			// teardown() only mutates refs — no setState calls.
