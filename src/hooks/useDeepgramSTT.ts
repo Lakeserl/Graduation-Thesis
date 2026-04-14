@@ -1,6 +1,7 @@
 'use client';
 
 import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
+import { getDeepgramAPIKey } from '@/lib/api';
 import {
 	createClient,
 	LiveClient,
@@ -43,17 +44,24 @@ const BASE_LIVE_OPTIONS: LiveSchema = {
 	language: 'vi',
 	smart_format: true,
 	interim_results: true,
-	utterance_end_ms: 1500,
+	// 1000 ms of silence before finalising an utterance — suits Vietnamese
+	// which has natural short pauses between tonal syllables.
+	utterance_end_ms: 1000,
 	vad_events: true,
+	// 300 ms endpointing balances responsiveness with tonal accuracy.
+	endpointing: 300,
+	// Raw uncompressed PCM — no codec artifacts, explicit sample rate,
+	// and what Deepgram recommends for browser live streaming.
 	encoding: 'linear16',
-	sample_rate: 48000,
+	sample_rate: 16000,
 	channels: 1,
+	punctuate: true,
 };
 
 // ─── Token fetcher ────────────────────────────────────────────────────────────
 
 async function fetchDeepgramToken(): Promise<string> {
-	const res = await fetch('/api/deepgram/token', { cache: 'no-store' });
+	const res = await getDeepgramAPIKey();
 	if (!res.ok) {
 		throw new Error(`Failed to fetch Deepgram token: ${res.status}`);
 	}
@@ -86,17 +94,26 @@ export function useDeepgramSTT({
 	model,
 	language,
 }: UseDeepgramSTTOptions): void {
-	// Refs to avoid stale closures inside MediaRecorder / Deepgram callbacks.
+	// Refs to avoid stale closures inside AudioContext / Deepgram callbacks.
 	const connectionRef = useRef<LiveClient | null>(null);
-	const recorderRef = useRef<MediaRecorder | null>(null);
+	const audioCtxRef = useRef<AudioContext | null>(null);
+	const processorRef = useRef<AudioWorkletNode | null>(null);
+	const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
 	const keepAliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const onTranscriptRef = useRef(onTranscript);
+	// Ref mirror of micEnabled — readable inside onaudioprocess without
+	// causing stale-closure issues or re-creating the AudioContext on toggle.
+	const micEnabledRef = useRef<boolean | null>(null);
 
 	const { micEnabled } = useMediaDevicesContext();
 
 	useEffect(() => {
 		onTranscriptRef.current = onTranscript;
 	}, [onTranscript]);
+
+	useEffect(() => {
+		micEnabledRef.current = micEnabled;
+	}, [micEnabled]);
 
 	// ── Teardown helper (only touches refs — no setState) ──────────────────────
 
@@ -106,13 +123,32 @@ export function useDeepgramSTT({
 			keepAliveRef.current = null;
 		}
 
-		if (recorderRef.current) {
+		if (processorRef.current) {
 			try {
-				recorderRef.current.stop();
+				processorRef.current.port.onmessage = null;
+				processorRef.current.disconnect();
 			} catch {
-				// Already stopped
+				// Already disconnected
 			}
-			recorderRef.current = null;
+			processorRef.current = null;
+		}
+
+		if (sourceRef.current) {
+			try {
+				sourceRef.current.disconnect();
+			} catch {
+				// Already disconnected
+			}
+			sourceRef.current = null;
+		}
+
+		if (audioCtxRef.current) {
+			try {
+				void audioCtxRef.current.close();
+			} catch {
+				// Already closed
+			}
+			audioCtxRef.current = null;
 		}
 
 		if (connectionRef.current) {
@@ -152,6 +188,25 @@ export function useDeepgramSTT({
 				const token = await fetchDeepgramToken();
 				if (cancelled) return;
 
+				// Pre-load the AudioWorklet module before opening the Deepgram
+				// WebSocket so the processor node is ready the moment Open fires.
+				// AudioWorkletNode replaces the deprecated ScriptProcessorNode and
+				// runs audio processing off the main thread.
+				const audioCtx = new AudioContext({ sampleRate: 16000 });
+				try {
+					await audioCtx.audioWorklet.addModule('/pcm-processor.js');
+				} catch (err) {
+					void audioCtx.close();
+					throw new Error(`Failed to load PCM AudioWorklet: ${String(err)}`);
+				}
+				if (cancelled) {
+					void audioCtx.close();
+					return;
+				}
+				audioCtxRef.current = audioCtx;
+
+				const audioOnlyStream = new MediaStream([audioTrack]);
+
 				const deepgram = createClient(token);
 
 				const liveOptions: LiveSchema = {
@@ -179,34 +234,32 @@ export function useDeepgramSTT({
 						}
 					}, 10_000);
 
-					// ── Pipe audio from the stream into Deepgram ───────────────
-					// Create a new stream containing only the audio track so the
-					// MediaRecorder doesn't try to encode video.
-					const audioOnlyStream = new MediaStream([audioTrack]);
+					// ── Stream raw PCM via AudioWorkletNode ────────────────────────
+					// AudioContext at 16 kHz — the browser automatically resamples
+					// from the device's native rate (usually 48 kHz). The worklet
+					// runs Float32→Int16 conversion off the main thread and posts
+					// the Int16 buffer back here for forwarding to Deepgram.
+					const source = audioCtx.createMediaStreamSource(audioOnlyStream);
+					sourceRef.current = source;
 
-					const recorder = new MediaRecorder(audioOnlyStream, {
-						mimeType: 'audio/webm;codecs=opus',
-					});
+					const workletNode = new AudioWorkletNode(audioCtx, 'pcm-processor');
+					processorRef.current = workletNode;
 
-					console.log('[DeepgramSTT] Connected and streaming audio');
-
-					recorder.ondataavailable = (e: BlobEvent) => {
-						if (e.data.size > 0 && connectionRef.current) {
-							console.log('[DeepgramSTT] Sending audio chunk, size:', e.data);
-							connectionRef.current.send(e.data);
-						}
+					workletNode.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+						if (!connectionRef.current) return;
+						// Respect mic-mute inline — avoids needing to pause/resume
+						// the AudioContext and keeps the ref always in sync.
+						if (micEnabledRef.current === false) return;
+						connectionRef.current.send(event.data);
 					};
 
-					recorder.start(250); // Send audio chunks every 250 ms
-					recorderRef.current = recorder;
+					source.connect(workletNode);
+					// Must connect to destination to keep the node graph alive.
+					workletNode.connect(audioCtx.destination);
 
-					// If the track is initially muted, start in paused state to avoid sending silence.
-					if (!audioTrack.enabled || micEnabled === false) {
-						recorder.pause();
-						console.log(
-							'[DeepgramSTT] Audio track is initially muted — starting in paused state'
-						);
-					}
+					console.log(
+						'[DeepgramSTT] Connected — streaming PCM linear16 at 16 kHz via AudioWorklet'
+					);
 				});
 
 				conn.addListener(
@@ -253,34 +306,6 @@ export function useDeepgramSTT({
 			teardown();
 		};
 	}, [enabled, stream, model, language, teardown]);
-
-	// ── Respond to audio track becoming enabled/disabled mid-call ───────────────
-
-	useEffect(() => {
-		if (!enabled || !stream) return;
-		const audioTrack = stream.getAudioTracks()[0];
-		if (!audioTrack) return;
-
-		// When the track is muted (user toggled mic off), pause sending.
-		// When un-muted, resume.
-		const handleMute = () => {
-			if (recorderRef.current && recorderRef.current.state === 'recording') {
-				recorderRef.current.pause();
-				console.log('[DeepgramSTT] Audio track muted — pausing transcription');
-			}
-		};
-		const handleUnmute = () => {
-			if (recorderRef.current && recorderRef.current.state === 'paused') {
-				recorderRef.current.resume();
-				console.log(
-					'[DeepgramSTT] Audio track unmuted — resuming transcription'
-				);
-			}
-		};
-		if (audioTrack.enabled && micEnabled) {
-			handleUnmute();
-		} else {
-			handleMute();
-		}
-	}, [micEnabled, enabled, stream]);
+	// Mute/unmute is handled inline inside onaudioprocess via micEnabledRef.
+	// No separate effect needed — toggling micEnabled only updates the ref.
 }
