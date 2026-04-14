@@ -6,10 +6,12 @@ import { EyeSVG } from '@/components/svg/EyeSVG';
 import { MicrophoneOffSVG } from '@/components/svg/MicrophoneOffSVG';
 import { RejectCallSVG } from '@/components/svg/RejectCallSVG';
 import { ResizeHandleSVG } from '@/components/svg/ResizeHandleSVG';
+import { SpeechToTextSVG } from '@/components/svg/SpeechToTextSVG';
 import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import {
 	useDeepgramSTT,
+	type STTStatus,
 	type TranscriptCallback,
 } from '@/hooks/useDeepgramSTT';
 import { useHolisticCamera, useSignBuffer } from '@/hooks/useHolisticCamera';
@@ -140,7 +142,7 @@ export function VideoCalling({
 	const { config } = useCallingConfig();
 
 	// ── Speech-to-Text (Deepgram) ─────────────────────────────────────────
-	useDeepgramSTT({
+	const { status: sttStatus } = useDeepgramSTT({
 		stream: localStream,
 		enabled: isOpen && config.speechToTextEnabled,
 		onTranscript: onSpeechTranscript,
@@ -681,16 +683,31 @@ export function VideoCalling({
 
 				{/* Volume meter — bottom-left, full width = half of PiP */}
 				{localStream && (
-					<VolumeMeter
-						stream={localStream}
-						className="absolute left-2 pointer-events-none rounded"
-						style={{
-							bottom: 30,
-							width: Math.floor(pipSize.w / 2),
-							height: 6,
-							zIndex: 2,
-						}}
-					/>
+					<div
+						className="absolute left-2 flex flex-col items-start gap-1 pointer-events-none"
+						style={{ bottom: 30, zIndex: 2 }}
+					>
+						{/* STT status dot (compact for PiP) */}
+						{config.speechToTextEnabled && (
+							<div className="flex items-center gap-1">
+								<SpeechToTextSVG
+									className={`w-3 h-3 ${
+										sttStatus === 'connected'
+											? 'text-green-400'
+											: 'text-yellow-400'
+									}`}
+								/>
+							</div>
+						)}
+						<VolumeMeter
+							stream={localStream}
+							className="rounded"
+							style={{
+								width: Math.floor(pipSize.w / 2),
+								height: 6,
+							}}
+						/>
+					</div>
 				)}
 
 				{/* Name badge */}
@@ -889,13 +906,20 @@ export function VideoCalling({
 								</div>
 							)}
 
-						{/* ── Volume meter ── bottom-left corner */}
+						{/* ── Volume meter + STT badge ── bottom-left corner */}
 						{localStream && (
-							<VolumeMeter
-								stream={localStream}
-								className="absolute bottom-4 left-4 pointer-events-none rounded"
-								style={{ width: 120, height: 12, zIndex: 10 }}
-							/>
+							<div
+								className="absolute bottom-4 left-4 flex flex-col items-start gap-1.5 pointer-events-none"
+								style={{ zIndex: 10 }}
+							>
+								{/* STT status badge */}
+								{config.speechToTextEnabled && <STTBadge status={sttStatus} />}
+								<VolumeMeter
+									stream={localStream}
+									className="rounded"
+									style={{ width: 120, height: 12 }}
+								/>
+							</div>
 						)}
 					</div>
 
@@ -958,6 +982,34 @@ export function VideoCalling({
 				onClose={() => setIsSettingsOpen(false)}
 			/>
 		</>
+	);
+}
+
+// ─── STTBadge sub-component ──────────────────────────────────────────────────
+
+/**
+ * Small floating badge displayed above the VolumeMeter.
+ * Yellow while Deepgram is connecting, green once the WebSocket is open.
+ */
+function STTBadge({ status }: { status: STTStatus }) {
+	const isConnected = status === 'connected';
+	return (
+		<div
+			className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full backdrop-blur-sm bg-black/50 transition-colors duration-300 ${
+				isConnected ? 'text-green-400' : 'text-yellow-400'
+			}`}
+		>
+			<SpeechToTextSVG className="w-3.5 h-3.5 shrink-0" />
+			<span className="text-[10px] font-medium leading-none whitespace-nowrap">
+				Giọng nói thành văn bản
+			</span>
+			{/* Pulse dot — yellow = connecting, green = live */}
+			<span
+				className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+					isConnected ? 'bg-green-400' : 'bg-yellow-400 animate-pulse'
+				}`}
+			/>
+		</div>
 	);
 }
 

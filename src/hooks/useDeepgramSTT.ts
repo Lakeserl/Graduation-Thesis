@@ -9,7 +9,7 @@ import {
 	type LiveSchema,
 	type LiveTranscriptionEvent,
 } from '@deepgram/sdk';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -23,6 +23,9 @@ export interface DeepgramTranscript {
 }
 
 export type TranscriptCallback = (transcript: DeepgramTranscript) => void;
+
+/** Connection status of the Deepgram live transcription WebSocket. */
+export type STTStatus = 'idle' | 'connecting' | 'connected';
 
 export interface UseDeepgramSTTOptions {
 	/** The local MediaStream that contains the user's audio track. */
@@ -93,7 +96,9 @@ export function useDeepgramSTT({
 	onTranscript,
 	model,
 	language,
-}: UseDeepgramSTTOptions): void {
+}: UseDeepgramSTTOptions): { status: STTStatus } {
+	const [status, setStatus] = useState<STTStatus>('idle');
+
 	// Refs to avoid stale closures inside AudioContext / Deepgram callbacks.
 	const connectionRef = useRef<LiveClient | null>(null);
 	const audioCtxRef = useRef<AudioContext | null>(null);
@@ -178,9 +183,11 @@ export function useDeepgramSTT({
 			// Tear down any existing connection when the guard fails.
 			// teardown() only mutates refs — no setState calls.
 			teardown();
+			setStatus('idle');
 			return;
 		}
 
+		setStatus('connecting');
 		let cancelled = false;
 
 		const connect = async () => {
@@ -224,6 +231,7 @@ export function useDeepgramSTT({
 					}
 
 					connectionRef.current = conn;
+					setStatus('connected');
 
 					// ── Keep-alive pings (prevents 30 s idle timeout) ──────────
 					keepAliveRef.current = setInterval(() => {
@@ -282,6 +290,7 @@ export function useDeepgramSTT({
 				conn.addListener(LiveTranscriptionEvents.Close, () => {
 					if (!cancelled) {
 						teardown();
+						setStatus('idle');
 					}
 				});
 
@@ -289,12 +298,14 @@ export function useDeepgramSTT({
 					console.error('[DeepgramSTT] WebSocket error:', err);
 					if (!cancelled) {
 						teardown();
+						setStatus('idle');
 					}
 				});
 			} catch (err) {
 				console.error('[DeepgramSTT] Failed to connect:', err);
 				if (!cancelled) {
 					teardown();
+					setStatus('idle');
 				}
 			}
 		};
@@ -304,8 +315,11 @@ export function useDeepgramSTT({
 		return () => {
 			cancelled = true;
 			teardown();
+			setStatus('idle');
 		};
 	}, [enabled, stream, model, language, teardown]);
 	// Mute/unmute is handled inline inside onaudioprocess via micEnabledRef.
 	// No separate effect needed — toggling micEnabled only updates the ref.
+
+	return { status };
 }
