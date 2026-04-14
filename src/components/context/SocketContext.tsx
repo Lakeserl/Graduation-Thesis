@@ -311,7 +311,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	);
 
 	// ── Remote speech-to-text transcript (received via data channel) ─────────
-	const [remoteTranscript, setRemoteTranscript] = useState<string | null>(null);
+	const [remoteTranscript, setRemoteTranscript] =
+		useState<DeepgramTranscript | null>(null);
 
 	const onNewPeerData = useCallback((raw: Buffer) => {
 		try {
@@ -327,8 +328,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 					camEnabled: msg.enabled,
 				}));
 			} else if (msg.type === 'SPEECH_TEXT') {
-				// todo: display remote transcript as subtitle on the UI
-				setRemoteTranscript(msg.text ?? null);
+				setRemoteTranscript({
+					text: msg.text ?? '',
+					isFinal: !!msg.isFinal,
+					speechFinal: !!msg.speechFinal,
+				});
 			}
 		} catch {
 			console.log(
@@ -749,6 +753,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				onMicEnabledChange={handleMicEnabledNotify}
 				onCamEnabledChange={handleCamEnabledNotify}
 				onSpeechTranscript={handleSpeechTranscript}
+				remoteTranscript={remoteTranscript}
 				remoteMediaState={remoteMediaState}
 			/>
 			{children}

@@ -142,6 +142,7 @@ src/
 │       │       ├── CallingSettingsModal.tsx # Mic/cam settings before call
 │       │       ├── MediaControls.tsx        # Mute/camera toggle during call
 │       │       ├── StartCalling.tsx         # Outgoing call UI
+│       │       ├── SubtitleOverlay.tsx      # Transcript subtitle overlay on video call
 │       │       └── VideoCalling.tsx         # Active video call view
 │       │
 │       ├── feedback/
@@ -183,7 +184,8 @@ src/
 │       ├── APIResponseHandler.ts      # Standardized API response builder
 │       ├── BackendUtils.tsx           # Server-side utility functions
 │       ├── FrontendUtils.ts           # Client-side utility functions (fullNameParser, optimizeOpusSdp, etc.)
-│       └── socketClient.ts           # Socket.IO client singleton: initSocket(token), disconnectSocket(), sendGateway()
+│       ├── socketClient.ts           # Socket.IO client singleton: initSocket(token), disconnectSocket(), sendGateway()
+│       └── transcriptHandler.ts      # Transcript handler: converts DeepgramTranscript events into SubtitleEntry list
 │
 ├── prisma/
 │   └── schema.prisma                  # ──── Database Schema ────

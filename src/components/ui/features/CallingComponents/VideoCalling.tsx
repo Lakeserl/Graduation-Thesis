@@ -11,16 +11,22 @@ import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import {
 	useDeepgramSTT,
+	type DeepgramTranscript,
 	type STTStatus,
 	type TranscriptCallback,
 } from '@/hooks/useDeepgramSTT';
 import { useHolisticCamera, useSignBuffer } from '@/hooks/useHolisticCamera';
 import { useCallingConfig } from '@/lib/callingConfig';
+import {
+	createTranscriptHandler,
+	type SubtitleEntry,
+} from '@/lib/utilities/transcriptHandler';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AvatarFrame } from '../../display/AvatarFrame';
 import { CallingSettingsModal } from './CallingSettingsModal';
 import { MediaControls } from './MediaControls';
+import { SubtitleOverlay } from './SubtitleOverlay';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -66,6 +72,8 @@ export interface VideoCallingProps {
 	remoteMediaState?: { micEnabled: boolean; camEnabled: boolean };
 	/** Called when a new speech-to-text transcript arrives from Deepgram. */
 	onSpeechTranscript?: TranscriptCallback;
+	/** Full remote transcript received via the WebRTC data channel. */
+	remoteTranscript?: DeepgramTranscript | null;
 }
 
 type Corner = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
@@ -137,18 +145,50 @@ export function VideoCalling({
 	onCamEnabledChange,
 	remoteMediaState,
 	onSpeechTranscript,
+	remoteTranscript,
 }: VideoCallingProps) {
 	const { isMobile } = useBreakpoint();
 	const { config } = useCallingConfig();
+
+	// ── Subtitle transcript handler ───────────────────────────────────────
+	const [subtitleEntries, setSubtitleEntries] = useState<SubtitleEntry[]>([]);
+	const handlerRef = useRef(
+		createTranscriptHandler({ maxLines: 4 }, setSubtitleEntries)
+	);
+
+	// Intercept local STT — push to subtitle handler AND forward to parent
+	const handleLocalTranscript = useCallback(
+		(transcript: DeepgramTranscript) => {
+			if (config.previewSubtitleEnabled) {
+				handlerRef.current.pushSTT(transcript, 'local');
+			}
+			onSpeechTranscript?.(transcript);
+		},
+		[config.previewSubtitleEnabled, onSpeechTranscript]
+	);
 
 	// ── Speech-to-Text (Deepgram) ─────────────────────────────────────────
 	const { status: sttStatus } = useDeepgramSTT({
 		stream: localStream,
 		enabled: isOpen && config.speechToTextEnabled,
-		onTranscript: onSpeechTranscript,
+		onTranscript: handleLocalTranscript,
 		language: 'vi',
 		model: 'nova-3',
 	});
+
+	// ── Remote transcript (received via data channel) ─────────────────────
+	useEffect(() => {
+		if (remoteTranscript) {
+			handlerRef.current.pushSTT(remoteTranscript, 'remote');
+		}
+	}, [remoteTranscript]);
+
+	// Clear subtitles when the call closes
+	useEffect(() => {
+		if (!isOpen) {
+			handlerRef.current.clear();
+		}
+	}, [isOpen]);
 	const {
 		status: holisticStatus,
 		detect,
@@ -921,6 +961,13 @@ export function VideoCalling({
 								/>
 							</div>
 						)}
+
+						{/* ── Subtitle overlay ── */}
+						<SubtitleOverlay
+							entries={subtitleEntries}
+							maxLines={4}
+							showLocalPrefix={config.previewSubtitleEnabled}
+						/>
 					</div>
 
 					{/* ── Bottom controls ── */}
