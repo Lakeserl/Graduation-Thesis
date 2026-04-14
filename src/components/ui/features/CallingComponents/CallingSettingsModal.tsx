@@ -198,8 +198,8 @@ export function CallingSettingsModal({
 					<ToggleRow
 						label="Hiển thị phụ đề ngôn ngữ ký hiệu hoặc giọng nói thành văn bản (của bạn)"
 						description="Hiển thị văn bản được AI nhận dạng từ cử chỉ ký hiệu của bạn hoặc giọng nói thành văn bản ngay trên màn hình để bạn có thể xác nhận."
-						checked={config.signLanguageSubtitleEnabled}
-						onChange={(v) => setConfig('signLanguageSubtitleEnabled', v)}
+						checked={config.previewSubtitleEnabled}
+						onChange={(v) => setConfig('previewSubtitleEnabled', v)}
 					/>
 				</SettingsSection>
 			</div>

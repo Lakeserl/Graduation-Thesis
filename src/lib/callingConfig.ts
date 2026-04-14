@@ -14,15 +14,12 @@ export const CALLING_CFG_KEYS = {
 	/** Show a second preview window dedicated to the landmark-annotated feed. */
 	LANDMARK_PREVIEW_ENABLED: `${PREFIX}landmark_preview_enabled`,
 	/**
-	 * Show the sign-language AI prediction as a subtitle on the local user's
-	 * screen so they can confirm what they signed.
-	 */
-	SIGN_LANGUAGE_SUBTITLE_ENABLED: `${PREFIX}sign_language_subtitle_enabled`,
-	/**
 	 * Enable the microphone speech-to-text engine and send the transcript to
 	 * the remote peer so the deaf user can read what was said.
 	 */
 	SPEECH_TO_TEXT_ENABLED: `${PREFIX}speech_to_text_enabled`,
+	/** Show sign-language AI prediction as subtitle on own screen. */
+	PREVIEW_SUBTITLE_ENABLED: `${PREFIX}preview_subtitle_enabled`,
 } as const;
 
 // ─── Shape ────────────────────────────────────────────────────────────────────
@@ -31,7 +28,7 @@ export interface CallingConfig {
 	landmarkDetectionEnabled: boolean;
 	landmarkPreviewEnabled: boolean;
 	/** Show sign-language AI prediction as subtitle on own screen. */
-	signLanguageSubtitleEnabled: boolean;
+	previewSubtitleEnabled: boolean;
 	/**
 	 * Use the microphone for speech-to-text and send the transcript to the
 	 * remote peer in real time.
@@ -45,7 +42,7 @@ export interface CallingConfig {
 export const CALLING_CONFIG_DEFAULTS: CallingConfig = {
 	landmarkDetectionEnabled: false,
 	landmarkPreviewEnabled: false,
-	signLanguageSubtitleEnabled: true,
+	previewSubtitleEnabled: true,
 	speechToTextEnabled: false,
 };
 
@@ -87,13 +84,13 @@ export function readCallingConfig(): CallingConfig {
 			CALLING_CFG_KEYS.LANDMARK_PREVIEW_ENABLED,
 			CALLING_CONFIG_DEFAULTS.landmarkPreviewEnabled
 		),
-		signLanguageSubtitleEnabled: readBool(
-			CALLING_CFG_KEYS.SIGN_LANGUAGE_SUBTITLE_ENABLED,
-			CALLING_CONFIG_DEFAULTS.signLanguageSubtitleEnabled
-		),
 		speechToTextEnabled: readBool(
 			CALLING_CFG_KEYS.SPEECH_TO_TEXT_ENABLED,
 			CALLING_CONFIG_DEFAULTS.speechToTextEnabled
+		),
+		previewSubtitleEnabled: readBool(
+			CALLING_CFG_KEYS.PREVIEW_SUBTITLE_ENABLED,
+			CALLING_CONFIG_DEFAULTS.previewSubtitleEnabled
 		),
 	};
 }
@@ -163,8 +160,8 @@ export function useCallingConfig() {
 const CAMEL_TO_LS: Record<keyof CallingConfig, string> = {
 	landmarkDetectionEnabled: CALLING_CFG_KEYS.LANDMARK_DETECTION_ENABLED,
 	landmarkPreviewEnabled: CALLING_CFG_KEYS.LANDMARK_PREVIEW_ENABLED,
-	signLanguageSubtitleEnabled: CALLING_CFG_KEYS.SIGN_LANGUAGE_SUBTITLE_ENABLED,
 	speechToTextEnabled: CALLING_CFG_KEYS.SPEECH_TO_TEXT_ENABLED,
+	previewSubtitleEnabled: CALLING_CFG_KEYS.PREVIEW_SUBTITLE_ENABLED,
 };
 
 function camelToLsKey(key: keyof CallingConfig): string {
