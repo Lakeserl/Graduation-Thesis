@@ -2,7 +2,7 @@ import { MediaDevicesProvider } from '@/components/context/MediaDevicesContext';
 import { SocketProvider } from '@/components/context/SocketContext';
 import { ToastContainer } from '@/components/ui/display/Toast';
 import { GatewayListener } from '@/components/ui/features/GatewayListener';
-import { ClerkUserProvider } from '@/context/ClerkUserContext';
+import { ClerkUserProvider } from '@/components/context/ClerkUserContext';
 import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';

@@ -1,7 +1,7 @@
 'use client';
 
 import { MessageBoxBackground } from '@/components/ui/features/MessageBoxBackground';
-import { useClerkUser } from '@/context/ClerkUserContext';
+import { useClerkUser } from '@/components/context/ClerkUserContext';
 
 export default function MessagesPage() {
 	const { user } = useClerkUser();

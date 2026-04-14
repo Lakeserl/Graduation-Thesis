@@ -2,7 +2,7 @@
 
 import { useUser } from '@clerk/nextjs';
 import { createContext, useContext, useMemo } from 'react';
-import { UserArea } from '../../.prisma/generated';
+import { UserArea } from '../../../.prisma/generated';
 
 type AppUserContextValue = {
 	user:

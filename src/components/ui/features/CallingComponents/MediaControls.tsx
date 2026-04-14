@@ -1,16 +1,17 @@
 'use client';
 
-import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
+import {
+	useMediaDevicesContext,
+	type MediaDeviceEntry,
+	type PermissionState,
+} from '@/components/context/MediaDevicesContext';
 import { ChevronDownSVG } from '@/components/svg/ChevronDownSVG';
 import { MicrophoneOffSVG } from '@/components/svg/MicrophoneOffSVG';
 import { MicrophoneSVG } from '@/components/svg/MicrophoneSVG';
 import { SpinnerSVG } from '@/components/svg/SpinnerSVG';
 import { VideoCallSVG } from '@/components/svg/VideoCallSVG';
 import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
-import {
-	type MediaDeviceEntry,
-	type PermissionState,
-} from '@/hooks/useMediaDevices';
+import { toast } from '@/components/ui/display/Toast';
 import { useEffect, useRef, useState } from 'react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -268,18 +269,18 @@ export function MediaControls({
 		selectedCamId,
 		selectMic,
 		selectCam,
-		micEnabledPref,
-		camEnabledPref,
-		setMicEnabledPref,
-		setCamEnabledPref,
+		micEnabled: micEnabledPersisted,
+		camEnabled: camEnabledPersisted,
+		setMicEnabled,
+		setCamEnabled,
 		isEnumerating,
 		permissionState,
 		requestPermissions,
 	} = useMediaDevicesContext();
 
 	// Both devices default to OFF — only enabled after permission is granted.
-	const [micEnabled, setMicEnabled] = useState(false);
-	const [camEnabled, setCamEnabled] = useState(false);
+	const [micActive, setMicActive] = useState(false);
+	const [camActive, setCamActive] = useState(false);
 
 	// Track whether we've already fired the permission request for this open session
 	// to avoid double-firing in React StrictMode or on fast re-renders.
@@ -289,8 +290,8 @@ export function MediaControls({
 		if (!isOpen) {
 			// Modal closed — disable tracks but keep preference refs
 			hasRequestedRef.current = false;
-			setMicEnabled(false);
-			setCamEnabled(false);
+			setMicActive(false);
+			setCamActive(false);
 			onMicEnabledChange?.(false);
 			onCamEnabledChange?.(false);
 			return;
@@ -300,17 +301,17 @@ export function MediaControls({
 		hasRequestedRef.current = true;
 
 		// Immediately disable while awaiting the prompt
-		setMicEnabled(false);
-		setCamEnabled(false);
+		setMicActive(false);
+		setCamActive(false);
 
 		requestPermissions().then((result) => {
 			if (result !== 'granted') return;
 
 			// Restore from localStorage (first-ever open defaults to ON).
-			const mic = micEnabledPref ?? true;
-			const cam = camEnabledPref ?? true;
-			setMicEnabled(mic);
-			setCamEnabled(cam);
+			const mic = micEnabledPersisted ?? true;
+			const cam = camEnabledPersisted ?? true;
+			setMicActive(mic);
+			setCamActive(cam);
 			onMicEnabledChange?.(mic);
 			onCamEnabledChange?.(cam);
 		});
@@ -321,9 +322,9 @@ export function MediaControls({
 	// ── Permission-aware toggle handlers ───────────────────────────────────────
 
 	const handleToggleMic = async () => {
-		if (micEnabled) {
+		if (micActive) {
+			setMicActive(false);
 			setMicEnabled(false);
-			setMicEnabledPref(false);
 			onMicEnabledChange?.(false);
 			return;
 		}
@@ -331,45 +332,63 @@ export function MediaControls({
 		const result =
 			permissionState === 'granted' ? 'granted' : await requestPermissions();
 		if (result === 'granted') {
+			setMicActive(true);
 			setMicEnabled(true);
-			setMicEnabledPref(true);
 			onMicEnabledChange?.(true);
 		}
 	};
 
 	const handleToggleCam = async () => {
-		if (camEnabled) {
+		if (camActive) {
+			setCamActive(false);
 			setCamEnabled(false);
-			setCamEnabledPref(false);
 			onCamEnabledChange?.(false);
 			return;
 		}
 		const result =
 			permissionState === 'granted' ? 'granted' : await requestPermissions();
 		if (result === 'granted') {
+			setCamActive(true);
 			setCamEnabled(true);
-			setCamEnabledPref(true);
 			onCamEnabledChange?.(true);
 		}
 	};
 
 	// ── Device selection ───────────────────────────────────────────────────────
 
-	const handleMicSelect = (deviceId: string) => {
-		selectMic(deviceId);
-		onMicDeviceChange?.(deviceId);
+	const handleMicSelect = async (deviceId: string) => {
+		try {
+			const stream = await navigator.mediaDevices.getUserMedia({
+				audio: { deviceId: { exact: deviceId } },
+			});
+			stream.getTracks().forEach((t) => t.stop());
+			selectMic(deviceId);
+			onMicDeviceChange?.(deviceId);
+		} catch {
+			toast.error(
+				'Microphone unavailable. Please check the device and try again.'
+			);
+		}
 	};
 
-	const handleCamSelect = (deviceId: string) => {
-		selectCam(deviceId);
-		onCamDeviceChange?.(deviceId);
+	const handleCamSelect = async (deviceId: string) => {
+		try {
+			const stream = await navigator.mediaDevices.getUserMedia({
+				video: { deviceId: { exact: deviceId } },
+			});
+			stream.getTracks().forEach((t) => t.stop());
+			selectCam(deviceId);
+			onCamDeviceChange?.(deviceId);
+		} catch {
+			toast.error('Camera unavailable. Please check the device and try again.');
+		}
 	};
 
 	return (
 		<div className="flex items-center justify-center gap-3">
 			<ControlPill
 				kind="mic"
-				enabled={micEnabled}
+				enabled={micActive}
 				isPending={permissionState === 'pending'}
 				onToggle={handleToggleMic}
 				devices={microphones}
@@ -381,7 +400,7 @@ export function MediaControls({
 			/>
 			<ControlPill
 				kind="cam"
-				enabled={camEnabled}
+				enabled={camActive}
 				isPending={permissionState === 'pending'}
 				onToggle={handleToggleCam}
 				devices={cameras}

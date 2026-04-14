@@ -3,7 +3,7 @@
 import { LoadingAnimation } from '@/components/ui/feedback/LoadingAnimation';
 import { MessagesHeader } from '@/components/ui/features/MessagesHeader';
 import { AreaPreferencesModal } from '@/components/ui/informations/AreaPreferencesModal';
-import { useClerkUser } from '@/context/ClerkUserContext';
+import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { useUser } from '@clerk/nextjs';
 
 interface LayoutWrapperProps {

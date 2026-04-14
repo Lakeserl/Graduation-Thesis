@@ -6,7 +6,7 @@ import { toast } from '@/components/ui/display/Toast';
 import { CallingNotification } from '@/components/ui/features/CallingComponents/CallingNotification';
 import { StartCalling } from '@/components/ui/features/CallingComponents/StartCalling';
 import { VideoCalling } from '@/components/ui/features/CallingComponents/VideoCalling';
-import { useClerkUser } from '@/context/ClerkUserContext';
+import { useClerkUser } from '@/components/context/ClerkUserContext';
 import {
 	audioMediaConfig,
 	fullNameParser,
@@ -19,8 +19,8 @@ export default function DebugPage() {
 	const {
 		selectedMicId,
 		selectedCamId,
-		micEnabledPref,
-		camEnabledPref,
+		micEnabled,
+		camEnabled,
 		selectMic,
 		selectCam,
 	} = useMediaDevicesContext();
@@ -34,11 +34,14 @@ export default function DebugPage() {
 	const acquireLocalStream = useCallback(async () => {
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({
-				audio:
-					micEnabledPref === true ? audioMediaConfig(selectedMicId) : undefined,
-				video:
-					camEnabledPref === true ? videoMediaConfig(selectedCamId) : undefined,
+				audio: audioMediaConfig(selectedMicId),
+				video: videoMediaConfig(selectedCamId),
 			});
+
+			if (micEnabled === false)
+				stream.getAudioTracks().forEach((t) => (t.enabled = false));
+			if (camEnabled === false)
+				stream.getVideoTracks().forEach((t) => (t.enabled = false));
 
 			debugStreamRef.current = stream;
 			setDebugLocalStream(stream);
@@ -50,7 +53,7 @@ export default function DebugPage() {
 			);
 			return null;
 		}
-	}, [selectedMicId, selectedCamId, micEnabledPref, camEnabledPref]);
+	}, [selectedMicId, selectedCamId, micEnabled, camEnabled]);
 
 	const releaseLocalStream = useCallback(() => {
 		if (debugStreamRef.current) {

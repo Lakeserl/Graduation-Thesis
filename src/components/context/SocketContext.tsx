@@ -70,7 +70,7 @@ const SocketContext = createContext<SocketContextValue | null>(null);
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const { getToken, isSignedIn } = useAuth();
-	const { selectedMicId, selectedCamId, micEnabledPref, camEnabledPref } =
+	const { selectedMicId, selectedCamId, micEnabled, camEnabled } =
 		useMediaDevicesContext();
 	const [socket, setSocket] = useState<Socket | null>(null);
 	const activeRef = useRef(true);
@@ -109,11 +109,14 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const getMediaStream = useCallback(async () => {
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({
-				audio:
-					micEnabledPref === true ? audioMediaConfig(selectedMicId) : undefined,
-				video:
-					camEnabledPref === true ? videoMediaConfig(selectedCamId) : undefined,
+				audio: audioMediaConfig(selectedMicId),
+				video: videoMediaConfig(selectedCamId),
 			});
+
+			if (micEnabled === false)
+				stream.getAudioTracks().forEach((t) => (t.enabled = false));
+			if (camEnabled === false)
+				stream.getVideoTracks().forEach((t) => (t.enabled = false));
 
 			setLocalStream(stream);
 			localStreamRef.current = stream;
@@ -127,13 +130,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			localStreamRef.current = null;
 			return null;
 		}
-	}, [
-		setLocalStream,
-		selectedMicId,
-		selectedCamId,
-		micEnabledPref,
-		camEnabledPref,
-	]);
+	}, [setLocalStream, selectedMicId, selectedCamId, micEnabled, camEnabled]);
 
 	const handleHangUp = useCallback(() => {
 		if (peerRef.current) {
@@ -281,13 +278,13 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 					peer.send(
 						JSON.stringify({
 							type: 'MIC_STATE',
-							enabled: micEnabledPref ?? true,
+							enabled: micEnabled ?? true,
 						})
 					);
 					peer.send(
 						JSON.stringify({
 							type: 'CAM_STATE',
-							enabled: camEnabledPref ?? true,
+							enabled: camEnabled ?? true,
 						})
 					);
 				} catch {
@@ -310,7 +307,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
 			return peer;
 		},
-		[socket, handleHangUp, micEnabledPref, camEnabledPref]
+		[socket, handleHangUp, micEnabled, camEnabled]
 	);
 
 	// ── Remote speech-to-text transcript (received via data channel) ─────────

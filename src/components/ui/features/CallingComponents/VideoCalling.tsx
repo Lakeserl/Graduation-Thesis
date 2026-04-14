@@ -1011,7 +1011,7 @@ function VolumeMeter({
 		const draw = () => {
 			if (!drawCtx) return;
 			analyser.getByteFrequencyData(data);
-			const avg = data.reduce((acc, v) => acc + v, 0) / data.length / 255;
+			const avg = data.reduce((acc, v) => acc + v, 0) / data.length / 64;
 			const lit = Math.round(avg * barCount);
 
 			const W = canvas.width;

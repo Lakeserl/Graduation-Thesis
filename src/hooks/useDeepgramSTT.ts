@@ -1,5 +1,6 @@
 'use client';
 
+import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
 import {
 	createClient,
 	LiveClient,
@@ -38,14 +39,14 @@ export interface UseDeepgramSTTOptions {
 // ─── Deepgram live transcription options ──────────────────────────────────────
 
 const BASE_LIVE_OPTIONS: LiveSchema = {
-	model: 'nova-2',
+	model: 'nova-3',
 	language: 'vi',
 	smart_format: true,
 	interim_results: true,
 	utterance_end_ms: 1500,
 	vad_events: true,
 	encoding: 'linear16',
-	sample_rate: 16000,
+	sample_rate: 48000,
 	channels: 1,
 };
 
@@ -91,6 +92,8 @@ export function useDeepgramSTT({
 	const keepAliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const onTranscriptRef = useRef(onTranscript);
 
+	const { micEnabled } = useMediaDevicesContext();
+
 	useEffect(() => {
 		onTranscriptRef.current = onTranscript;
 	}, [onTranscript]);
@@ -135,7 +138,7 @@ export function useDeepgramSTT({
 			'audio track:',
 			audioTrack
 		);
-		if (!enabled || !stream || !audioTrack || !audioTrack.enabled) {
+		if (!enabled || !stream || !audioTrack) {
 			// Tear down any existing connection when the guard fails.
 			// teardown() only mutates refs — no setState calls.
 			teardown();
@@ -185,15 +188,25 @@ export function useDeepgramSTT({
 						mimeType: 'audio/webm;codecs=opus',
 					});
 
+					console.log('[DeepgramSTT] Connected and streaming audio');
+
 					recorder.ondataavailable = (e: BlobEvent) => {
 						if (e.data.size > 0 && connectionRef.current) {
+							console.log('[DeepgramSTT] Sending audio chunk, size:', e.data);
 							connectionRef.current.send(e.data);
 						}
 					};
 
 					recorder.start(250); // Send audio chunks every 250 ms
 					recorderRef.current = recorder;
-					console.log('[DeepgramSTT] Connected and streaming audio');
+
+					// If the track is initially muted, start in paused state to avoid sending silence.
+					if (!audioTrack.enabled || micEnabled === false) {
+						recorder.pause();
+						console.log(
+							'[DeepgramSTT] Audio track is initially muted — starting in paused state'
+						);
+					}
 				});
 
 				conn.addListener(
@@ -264,13 +277,10 @@ export function useDeepgramSTT({
 				);
 			}
 		};
-
-		audioTrack.addEventListener('mute', handleMute);
-		audioTrack.addEventListener('unmute', handleUnmute);
-
-		return () => {
-			audioTrack.removeEventListener('mute', handleMute);
-			audioTrack.removeEventListener('unmute', handleUnmute);
-		};
-	}, [enabled, stream]);
+		if (audioTrack.enabled && micEnabled) {
+			handleUnmute();
+		} else {
+			handleMute();
+		}
+	}, [micEnabled, enabled, stream]);
 }

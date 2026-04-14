@@ -2,7 +2,7 @@
 
 import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
 import { AreaPreferencesModal } from '@/components/ui/informations/AreaPreferencesModal';
-import { useClerkUser } from '@/context/ClerkUserContext';
+import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { syncUser } from '@/lib/api';
 import Constants from '@/lib/constants/Contants';
 import { useState } from 'react';

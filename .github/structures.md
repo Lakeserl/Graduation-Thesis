@@ -95,6 +95,7 @@ src/
 │   │   └── AuthConditionalButton.tsx  # Auth-aware button (shows login/action)
 │   │
 │   ├── context/
+│   │   ├── ClerkUserContext.tsx        # React context wrapping Clerk useUser() + custom bio/area metadata
 │   │   ├── MediaDevicesContext.tsx     # Shared mic/camera device state (selection, permissions, preferences)
 │   │   └── SocketContext.tsx           # Socket.IO provider + WebRTC peer management (video calling logic)
 │   │
@@ -149,9 +150,6 @@ src/
 │       └── informations/
 │           └── AreaPreferencesModal.tsx
 │
-├── context/
-│   └── ClerkUserContext.tsx            # React context wrapping Clerk useUser() + custom bio/area metadata
-│
 ├── hooks/                             # ──── Custom React Hooks ────
 │   ├── useBreakpoint.tsx              # Responsive breakpoint detection
 │   ├── useCallSound.ts               # Ringtone audio management
@@ -161,7 +159,6 @@ src/
 │   ├── useFriends.tsx                 # Friend list + requests (Redux)
 │   ├── useGateway.ts                  # Listen to Socket.IO gateway events
 │   ├── useHolisticCamera.ts           # MediaPipe holistic camera integration (for sign language)
-│   ├── useMediaDevices.ts             # Enumerate & select mic/camera
 │   ├── useMessages.tsx                # Per-conversation messages (Redux, cursor pagination)
 │   └── useSmartSearch.ts              # Debounced search with caching
 │
