@@ -22,7 +22,7 @@ N_TOTAL_LANDMARKS  = N_UPPER_BODY_POSE + N_HAND_LANDMARKS * 2   # 67
 LANDMARKS_DIM      = N_TOTAL_LANDMARKS * 3                       # 201
 
 TARGET_FRAMES           = 120
-NUM_AUGMENTATIONS       = 15
+NUM_AUGMENTATIONS       = 200
 MIN_VIDEOS_PER_CLASS    = 1      
 RANDOM_SEED             = 42
 
@@ -559,21 +559,40 @@ class VSLDataProcessorV3:
                 ))
                 total_samples += 1
 
-                # Augmentations
-                for aug_id in range(NUM_AUGMENTATIONS):
+                # Augmentations — v2: random combination approach (adapted from Vietnamese-SLR)
+                try:
+                    from app.pipelines.augment_v2 import generate_augmented_samples, AUGMENTATION_FUNCTIONS
+                    augmented_list = generate_augmented_samples(
+                        repaired,  # augment on raw-repaired data (before normalize)
+                        AUGMENTATION_FUNCTIONS,
+                        num_samples=NUM_AUGMENTATIONS,
+                        max_augs_per_sample=3,
+                    )
+                except ImportError:
+                    # Fallback to v1 augmentation if augment_v2 not available
+                    augmented_list = []
+                    for aug_id in range(min(NUM_AUGMENTATIONS, 15)):
+                        try:
+                            augmented_list.append(apply_augmentation_strategy(cleaned, aug_id))
+                        except Exception:
+                            pass
+
+                for aug_idx, aug_raw in enumerate(augmented_list):
                     try:
-                        augmented   = apply_augmentation_strategy(cleaned, aug_id)
-                        aug_120     = interpolate_to_target_frames(augmented, TARGET_FRAMES)
-                        aug_path    = save_dir / f'{video_stem}_aug_{aug_id}.npy'
+                        # Apply same preprocessing: normalize → clean → interpolate
+                        aug_norm = normalize_landmarks(aug_raw)
+                        aug_clean = clean_sequence(aug_norm)
+                        aug_120  = interpolate_to_target_frames(aug_clean, TARGET_FRAMES)
+                        aug_path = save_dir / f'{video_stem}_aug_{aug_idx}.npy'
                         np.save(aug_path, aug_120)
                         self.metadata.append(self._make_meta(
                             video_stem, video_name, label_text, word_clean,
                             region, combined_label, label_id, aug_path,
-                            aug_120.shape, True, aug_id, len(raw_sequence), metrics
+                            aug_120.shape, True, aug_idx, len(raw_sequence), metrics
                         ))
                         total_samples += 1
                     except Exception as e:
-                        logger.error(f"❌ Aug {aug_id} failed {video_name}: {e}")
+                        logger.error(f"❌ Aug {aug_idx} failed {video_name}: {e}")
 
         self.statistics['total_samples'] = total_samples
         self._save_outputs()

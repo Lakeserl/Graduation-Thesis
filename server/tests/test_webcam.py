@@ -44,14 +44,14 @@ def main():
                         help='Vùng miền: bac | nam | trung')
     parser.add_argument('--model', type=str, default=None,
                         help='Path tới .pth file (mặc định tìm theo region)')
-    parser.add_argument('--confidence', type=float, default=0.25,
-                        help='Confidence threshold (default: 0.25)')
-    parser.add_argument('--margin', type=float, default=0.02,
-                        help='Margin threshold (default: 0.02)')
+    parser.add_argument('--confidence', type=float, default=0.15,
+                        help='Confidence threshold (default: 0.15)')
+    parser.add_argument('--margin', type=float, default=0.01,
+                        help='Margin threshold (default: 0.01)')
     parser.add_argument('--window', type=int, default=120,
                         help='Window size (default: 120)')
-    parser.add_argument('--cooldown', type=float, default=1.5,
-                        help='Cooldown giữa 2 lần emit cùng từ (default: 1.5s)')
+    parser.add_argument('--cooldown', type=float, default=0.5,
+                        help='Cooldown giữa 2 lần emit cùng từ (default: 0.5s)')
     parser.add_argument('--camera', type=int, default=0,
                         help='Camera ID (default: 0)')
     parser.add_argument('--debug', action='store_true',

@@ -4,6 +4,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
  
 from app.routers.vsl_ws import router as vsl_router
+from app.routers.vsl_ws_skeleton import router as vsl_skeleton_router
+from app.routers.enrollment import router as enrollment_router
  
 logging.basicConfig(
     level   = logging.INFO,
@@ -27,7 +29,10 @@ app.add_middleware(
     allow_headers     = ['*'],
 )
 
+# Register all routers
 app.include_router(vsl_router)
+app.include_router(vsl_skeleton_router)
+app.include_router(enrollment_router)
 
 @app.get('/health')
 def health():
