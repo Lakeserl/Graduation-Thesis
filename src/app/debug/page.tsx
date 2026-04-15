@@ -1,12 +1,12 @@
 'use client';
 
+import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
 import { Button } from '@/components/ui/atoms/Button';
 import { toast } from '@/components/ui/display/Toast';
 import { CallingNotification } from '@/components/ui/features/CallingComponents/CallingNotification';
 import { StartCalling } from '@/components/ui/features/CallingComponents/StartCalling';
 import { VideoCalling } from '@/components/ui/features/CallingComponents/VideoCalling';
-import { useClerkUser } from '@/components/context/ClerkUserContext';
 import {
 	audioMediaConfig,
 	fullNameParser,
@@ -273,7 +273,10 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 				onMicDeviceChange={handleMicDeviceChange}
 				onCamDeviceChange={handleCamDeviceChange}
 				onSpeechTranscript={(transcript) => {
-					console.log('Received transcript:', transcript);
+					console.log('Received speech transcript:', transcript);
+				}}
+				onSignLanguageTranscript={(word) => {
+					console.log(`Received sign language word:`, word);
 				}}
 			/>
 		</>

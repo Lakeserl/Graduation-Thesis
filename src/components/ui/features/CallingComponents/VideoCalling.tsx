@@ -6,6 +6,7 @@ import { EyeSVG } from '@/components/svg/EyeSVG';
 import { MicrophoneOffSVG } from '@/components/svg/MicrophoneOffSVG';
 import { RejectCallSVG } from '@/components/svg/RejectCallSVG';
 import { ResizeHandleSVG } from '@/components/svg/ResizeHandleSVG';
+import { SignLanguageSVG } from '@/components/svg/SignLanguageSVG';
 import { SpeechToTextSVG } from '@/components/svg/SpeechToTextSVG';
 import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
@@ -16,7 +17,13 @@ import {
 	type TranscriptCallback,
 } from '@/hooks/useDeepgramSTT';
 import { useHolisticCamera, useSignBuffer } from '@/hooks/useHolisticCamera';
+import {
+	useVSLLandmarks,
+	VSLWord,
+	type VSLStatus,
+} from '@/hooks/useVSLLandmarks';
 import { useCallingConfig } from '@/lib/callingConfig';
+import Constants from '@/lib/constants/Contants';
 import {
 	createTranscriptHandler,
 	type SubtitleEntry,
@@ -72,8 +79,13 @@ export interface VideoCallingProps {
 	remoteMediaState?: { micEnabled: boolean; camEnabled: boolean };
 	/** Called when a new speech-to-text transcript arrives from Deepgram. */
 	onSpeechTranscript?: TranscriptCallback;
-	/** Full remote transcript received via the WebRTC data channel. */
-	remoteTranscript?: DeepgramTranscript | null;
+	/** Called when a new sign language transcript arrives from VSL. */
+	onSignLanguageTranscript?: (word: VSLWord) => void;
+	/** Latest speech or sign transcript from the remote peer (received via data channel). */
+	remoteTranscript?:
+		| { type: 'speech'; data: DeepgramTranscript }
+		| { type: 'sign'; data: VSLWord }
+		| null;
 }
 
 type Corner = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
@@ -145,6 +157,7 @@ export function VideoCalling({
 	onCamEnabledChange,
 	remoteMediaState,
 	onSpeechTranscript,
+	onSignLanguageTranscript,
 	remoteTranscript,
 }: VideoCallingProps) {
 	const { isMobile } = useBreakpoint();
@@ -178,8 +191,17 @@ export function VideoCalling({
 
 	// ── Remote transcript (received via data channel) ─────────────────────
 	useEffect(() => {
-		if (remoteTranscript) {
-			handlerRef.current.pushSTT(remoteTranscript, 'remote');
+		if (!remoteTranscript) return;
+
+		if (remoteTranscript.type === 'speech') {
+			handlerRef.current.pushSTT(remoteTranscript.data, 'remote');
+		} else if (remoteTranscript.type === 'sign') {
+			handlerRef.current.pushSignLanguage?.(
+				remoteTranscript.data.word,
+				'remote'
+			);
+		} else {
+			console.warn('Unknown remote transcript type:', remoteTranscript);
 		}
 	}, [remoteTranscript]);
 
@@ -189,6 +211,8 @@ export function VideoCalling({
 			handlerRef.current.clear();
 		}
 	}, [isOpen]);
+
+	// ── Holistic camera + landmark detection ─────────────────────────────
 	const {
 		status: holisticStatus,
 		detect,
@@ -199,11 +223,27 @@ export function VideoCalling({
 		// enabled detection — prevents heavy startup cost on page load.
 		enabled: isOpen && config.landmarkDetectionEnabled,
 	});
+	// Intercept local Sign Language — push to subtitle handler AND forward to parent
+	const handleLocalSignLanguage = useCallback(
+		(word: VSLWord) => {
+			if (config.previewSubtitleEnabled) {
+				handlerRef.current.pushSignLanguage?.(word.word, 'local');
+			}
+			onSignLanguageTranscript?.(word);
+		},
+		[config.previewSubtitleEnabled, onSignLanguageTranscript]
+	);
+	// ── VSL AI sign-language recognition ──────────────────────────────────
+	const { status: vslStatus, sendLandmarks } = useVSLLandmarks({
+		enabled: isOpen && config.landmarkDetectionEnabled,
+		onWord: handleLocalSignLanguage,
+		onError: (msg) => console.error('[VSL] Error:', msg),
+	});
+	// Buffer landmarks and only send every time as we set
 	const { push } = useSignBuffer({
 		intervalMs: 300,
 		send: (frames) => {
-			// todo: Send frames to AI server for sign recognition.
-			console.log(frames);
+			sendLandmarks(frames);
 		},
 	});
 	const defaultLocalW = isMobile ? LOCAL_W_MOBILE : LOCAL_W_DESKTOP;
@@ -740,6 +780,20 @@ export function VideoCalling({
 								/>
 							</div>
 						)}
+						{/* Sign language status dot (compact for PiP) */}
+						{config.landmarkDetectionEnabled && (
+							<div className="flex items-center gap-1">
+								<SignLanguageSVG
+									className={`w-3 h-3 ${
+										vslStatus === 'ready'
+											? 'text-green-400'
+											: vslStatus === 'connected' || vslStatus === 'connecting'
+												? 'text-yellow-400'
+												: 'text-red-400'
+									}`}
+								/>
+							</div>
+						)}
 						<VolumeMeter
 							stream={localStream}
 							className="rounded"
@@ -955,6 +1009,10 @@ export function VideoCalling({
 							>
 								{/* STT status badge */}
 								{config.speechToTextEnabled && <STTBadge status={sttStatus} />}
+								{/* Sign language status badge */}
+								{config.landmarkDetectionEnabled && (
+									<SignBadge status={vslStatus} />
+								)}
 								<VolumeMeter
 									stream={localStream}
 									className="rounded"
@@ -1055,6 +1113,41 @@ function STTBadge({ status }: { status: STTStatus }) {
 			<span
 				className={`w-1.5 h-1.5 rounded-full shrink-0 ${
 					isConnected ? 'bg-green-400' : 'bg-yellow-400 animate-pulse'
+				}`}
+			/>
+		</div>
+	);
+}
+
+// ─── VolumeMeter sub-component ───────────────────────────────────────────────
+
+// ─── SignBadge sub-component ─────────────────────────────────────────────────
+
+function SignBadge({ status }: { status: VSLStatus }) {
+	const isReady = status === 'ready';
+	const isActive = status === 'connected' || status === 'connecting';
+	return (
+		<div
+			className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full backdrop-blur-sm bg-black/50 transition-colors duration-300 ${
+				isReady
+					? 'text-green-400'
+					: isActive
+						? 'text-yellow-400'
+						: 'text-red-400'
+			}`}
+		>
+			<SignLanguageSVG className="w-3.5 h-3.5 shrink-0" />
+			<span className="text-[10px] font-medium leading-none whitespace-nowrap">
+				{Constants.VSL_STATUS_LABEL[status]}
+			</span>
+			{/* Pulse dot — green = ready, yellow = connecting/loading, red = idle */}
+			<span
+				className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+					isReady
+						? 'bg-green-400'
+						: isActive
+							? 'bg-yellow-400 animate-pulse'
+							: 'bg-red-400'
 				}`}
 			/>
 		</div>

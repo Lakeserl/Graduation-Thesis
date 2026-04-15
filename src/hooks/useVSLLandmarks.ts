@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useClerkUser } from '@/components/context/ClerkUserContext';
 import type { SerializedLandmarks } from '@/hooks/useHolisticCamera';
 import { useAuth } from '@clerk/nextjs';
 
@@ -27,12 +28,8 @@ export type WordCallback = (word: VSLWord) => void;
 export type VSLStatus = 'idle' | 'connecting' | 'connected' | 'ready';
 
 export interface UseVSLLandmarksOptions {
-	/** JWT token (Clerk) for authenticating with the AI server. */
-	token: string | null;
 	/** Master on/off toggle — mirrors `callingConfig.landmarkDetectionEnabled`. */
 	enabled: boolean;
-	/** Regional dialect model. Defaults to `"bac"`. */
-	region?: VSLRegion;
 	/** Called every time the AI server recognises a sign-language word. */
 	onWord?: WordCallback;
 	/** Called when the server sends an error message. */
@@ -69,11 +66,11 @@ const MAX_RECONNECT_ATTEMPTS = 5;
  */
 export function useVSLLandmarks({
 	enabled,
-	region = 'bac',
 	onWord,
 	onError,
 }: UseVSLLandmarksOptions) {
 	const { getToken } = useAuth();
+	const { user } = useClerkUser();
 	const [status, setStatus] = useState<VSLStatus>('idle');
 
 	// Refs to avoid stale closures inside WebSocket callbacks.
@@ -132,12 +129,15 @@ export function useVSLLandmarks({
 		const connect = async () => {
 			if (cancelled) return;
 
+			/** JWT token (Clerk) for authenticating with the AI server. */
 			const token = await getToken();
 			if (!token) {
 				onErrorRef.current?.('Authentication token is null');
 				setStatus('idle');
 				return;
 			}
+
+			const region = user?.area?.toLowerCase() || 'bac'; // Default to 'bac' if user or area is undefined
 
 			const url = `${AI_SERVER_WS}/ws/vsl/landmarks?token=${encodeURIComponent(token)}&region=${region}`;
 			const ws = new WebSocket(url);
@@ -253,14 +253,19 @@ export function useVSLLandmarks({
 			teardown();
 			setStatus('idle');
 		};
-	}, [enabled, region, teardown, getToken]);
+	}, [enabled, user, teardown, getToken]);
 
 	// ── Send landmarks — call this every frame (~10 fps) ───────────────────────
 
-	const sendLandmarks = useCallback((landmarks: SerializedLandmarks) => {
-		if (wsRef.current?.readyState !== WebSocket.OPEN) return;
-		wsRef.current.send(JSON.stringify(landmarks));
-	}, []);
+	const sendLandmarks = useCallback(
+		(landmarks: SerializedLandmarks[]) => {
+			if (wsRef.current?.readyState !== WebSocket.OPEN && status !== 'ready')
+				return;
+
+			wsRef.current?.send(JSON.stringify(landmarks));
+		},
+		[status]
+	);
 
 	return { status, sendLandmarks };
 }

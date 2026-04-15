@@ -1,3 +1,4 @@
+import { VSLStatus } from '@/hooks/useVSLLandmarks';
 import { UserArea } from '../../../.prisma/generated';
 
 class Constants extends null {
@@ -36,6 +37,13 @@ class Constants extends null {
 		Bac: 'Miền Bắc',
 		Trung: 'Miền Trung',
 		Nam: 'Miền Nam',
+	};
+
+	static readonly VSL_STATUS_LABEL: Record<VSLStatus, string> = {
+		idle: 'Ngôn ngữ ký hiệu',
+		connecting: 'Đang kết nối…',
+		connected: 'Đang tải model…',
+		ready: 'Ngôn ngữ ký hiệu',
 	};
 }
 

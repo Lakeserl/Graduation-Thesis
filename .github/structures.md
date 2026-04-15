@@ -104,12 +104,12 @@ src/
 │   │   ├── LinearPurpleBackground.tsx
 │   │   └── MessagesBackground.tsx
 │   │
-│   ├── svg/                           # SVG icon components (18 icons)
+│   ├── svg/                           # SVG icon components (19 icons)
 │   │   ├── AcceptCallSVG.tsx, BackSVG.tsx, ChevronDownSVG.tsx, CommunitySVG.tsx,
 │   │   ├── CrossSignSVG.tsx, DotsVerticalSVG.tsx, EndCallSVG.tsx, EyeSVG.tsx,
 │   │   ├── InfoSVG.tsx, MessageSVG.tsx, MicrophoneOffSVG.tsx, MicrophoneSVG.tsx,
-│   │   ├── RejectCallSVG.tsx, ResizeHandleSVG.tsx, SettingsSVG.tsx, SpinnerSVG.tsx,
-│   │   ├── VideoCallSVG.tsx, VideoOffSVG.tsx
+│   │   ├── RejectCallSVG.tsx, ResizeHandleSVG.tsx, SettingsSVG.tsx, SignLanguageSVG.tsx,
+│   │   ├── SpinnerSVG.tsx, VideoCallSVG.tsx, VideoOffSVG.tsx
 │   │
 │   └── ui/
 │       ├── atoms/                      # Primitive UI components
@@ -161,6 +161,7 @@ src/
 │   ├── useGateway.ts                  # Listen to Socket.IO gateway events
 │   ├── useHolisticCamera.ts           # MediaPipe holistic camera integration (for sign language)
 │   ├── useMessages.tsx                # Per-conversation messages (Redux, cursor pagination)
+│   ├── useVSLLandmarks.ts             # VSL AI server WebSocket hook (sign-language recognition)
 │   └── useSmartSearch.ts              # Debounced search with caching
 │
 ├── lib/                               # ──── Shared Libraries ────

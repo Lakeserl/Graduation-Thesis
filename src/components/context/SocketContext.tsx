@@ -2,6 +2,7 @@
 
 import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
 import { type DeepgramTranscript } from '@/hooks/useDeepgramSTT';
+import { VSLWord } from '@/hooks/useVSLLandmarks';
 import { acceptVideoCall, cancelVideoCall, declineVideoCall } from '@/lib/api';
 import {
 	audioMediaConfig,
@@ -311,8 +312,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	);
 
 	// ── Remote speech-to-text transcript (received via data channel) ─────────
-	const [remoteTranscript, setRemoteTranscript] =
-		useState<DeepgramTranscript | null>(null);
+	const [remoteTranscript, setRemoteTranscript] = useState<
+		| { type: 'speech'; data: DeepgramTranscript }
+		| { type: 'sign'; data: VSLWord }
+		| null
+	>(null);
 
 	const onNewPeerData = useCallback((raw: Buffer) => {
 		try {
@@ -329,9 +333,22 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				}));
 			} else if (msg.type === 'SPEECH_TEXT') {
 				setRemoteTranscript({
-					text: msg.text ?? '',
-					isFinal: !!msg.isFinal,
-					speechFinal: !!msg.speechFinal,
+					type: 'speech',
+					data: {
+						text: msg.text ?? '',
+						isFinal: !!msg.isFinal,
+						speechFinal: !!msg.speechFinal,
+					},
+				});
+			} else if (msg.type === 'SIGN_LANGUAGE') {
+				setRemoteTranscript({
+					type: 'sign',
+					data: {
+						word: msg.word ?? '',
+						confidence: msg.confidence ?? 0,
+						timestamp: msg.timestamp ?? Date.now(),
+						region: msg.region ?? 'unknown',
+					},
 				});
 			}
 		} catch {
@@ -603,6 +620,30 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		[]
 	);
 
+	// ── VSL landmarks (sends recognized sign over P2P data channel) ───────────────
+
+	/**
+	 * Fired every time the VSL model recognizes a sign. We forward the
+	 * recognized word to the remote peer over the WebRTC data channel
+	 * so they can display it as a subtitle.
+	 */
+	const handleSignLanguageTranscript = useCallback((word: VSLWord) => {
+		if (!peerRef.current || !peerConnected.current) return;
+		try {
+			peerRef.current.send(
+				JSON.stringify({
+					type: 'SIGN_LANGUAGE',
+					word: word.word,
+					confidence: word.confidence,
+					timestamp: word.timestamp,
+					region: word.region,
+				})
+			);
+		} catch (err) {
+			console.error('[WebRTC] Failed to send SIGN_LANGUAGE:', err);
+		}
+	}, []);
+
 	useEffect(() => {
 		activeRef.current = true;
 
@@ -753,8 +794,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				onMicEnabledChange={handleMicEnabledNotify}
 				onCamEnabledChange={handleCamEnabledNotify}
 				onSpeechTranscript={handleSpeechTranscript}
+				onSignLanguageTranscript={handleSignLanguageTranscript}
 				remoteTranscript={remoteTranscript}
-				remoteMediaState={remoteMediaState}
 			/>
 			{children}
 		</SocketContext.Provider>
