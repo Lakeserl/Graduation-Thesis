@@ -10,6 +10,7 @@ interface ButtonProps {
 	href?: string;
 	className?: string;
 	onClick?: () => void;
+	isLoading?: boolean;
 }
 
 export function Button({
@@ -19,6 +20,7 @@ export function Button({
 	href,
 	className = '',
 	onClick,
+	isLoading = false,
 }: ButtonProps) {
 	const baseStyles = 'rounded-full transition font-medium inline-block';
 
@@ -37,7 +39,7 @@ export function Button({
 	};
 
 	const classes =
-		`${baseStyles} ${variants[variant]} ${sizes[size]} ${className}`.trim();
+		`${baseStyles} ${variants[variant]} ${sizes[size]} ${isLoading ? 'opacity-50 cursor-not-allowed' : ''} ${className}`.trim();
 
 	if (href) {
 		return (
@@ -48,7 +50,7 @@ export function Button({
 	}
 
 	return (
-		<button onClick={onClick} className={classes}>
+		<button onClick={onClick} className={classes} disabled={isLoading}>
 			{children}
 		</button>
 	);

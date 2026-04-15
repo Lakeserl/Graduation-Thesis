@@ -12,9 +12,11 @@ import {
 	fullNameParser,
 	videoMediaConfig,
 } from '@/lib/utilities';
+import { useAuth } from '@clerk/nextjs';
 import { useCallback, useRef, useState } from 'react';
 
 export default function DebugPage() {
+	const { getToken } = useAuth();
 	const { user } = useClerkUser();
 	const {
 		selectedMicId,
@@ -203,7 +205,7 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 					</div>
 					<div>
 						<p>Calling</p>
-						<div className='<div className="flex flex-row gap-0.5 flex-wrap">'>
+						<div className="flex flex-row gap-0.5 flex-wrap">
 							<Button onClick={() => addHandler('startCalling')} size="sm">
 								Start Calling
 							</Button>
@@ -221,6 +223,25 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 								size="sm"
 							>
 								Video Calling
+							</Button>
+						</div>
+					</div>
+					<div>
+						<p>Utilize</p>
+						<div className="flex flex-row gap-0.5 flex-wrap">
+							<Button
+								onClick={async () => {
+									addHandler('getToken:loading');
+									await new Promise((resolve) => setTimeout(resolve, 500)); // Simulate loading delay
+									const token = await getToken();
+									toast.info(`Current user token: ${token}`);
+									console.info('Current user token:', token);
+									removeHandler('getToken:loading');
+								}}
+								size="sm"
+								isLoading={handler.includes('getToken:loading')}
+							>
+								Get current user token
 							</Button>
 						</div>
 					</div>
