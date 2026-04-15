@@ -202,6 +202,7 @@ export function VideoCalling({
 	const { push } = useSignBuffer({
 		intervalMs: 300,
 		send: (frames) => {
+			// todo: Send frames to AI server for sign recognition.
 			console.log(frames);
 		},
 	});
