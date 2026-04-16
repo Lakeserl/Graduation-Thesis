@@ -212,17 +212,7 @@ export function VideoCalling({
 		}
 	}, [isOpen]);
 
-	// ── Holistic camera + landmark detection ─────────────────────────────
-	const {
-		status: holisticStatus,
-		detect,
-		drawOnCanvas,
-		serializeLandmarks,
-	} = useHolisticCamera({
-		// Only load WASM + model when the call is actually open AND the user has
-		// enabled detection — prevents heavy startup cost on page load.
-		enabled: isOpen && config.landmarkDetectionEnabled,
-	});
+	// ── VSL AI sign-language recognition ──────────────────────────────────
 	// Intercept local Sign Language — push to subtitle handler AND forward to parent
 	const handleLocalSignLanguage = useCallback(
 		(word: VSLWord) => {
@@ -233,11 +223,21 @@ export function VideoCalling({
 		},
 		[config.previewSubtitleEnabled, onSignLanguageTranscript]
 	);
-	// ── VSL AI sign-language recognition ──────────────────────────────────
 	const { status: vslStatus, sendLandmarks } = useVSLLandmarks({
 		enabled: isOpen && config.landmarkDetectionEnabled,
 		onWord: handleLocalSignLanguage,
 		onError: (msg) => console.error('[VSL] Error:', msg),
+	});
+	// ── Holistic camera + landmark detection ─────────────────────────────
+	const {
+		status: holisticStatus,
+		detect,
+		drawOnCanvas,
+		serializeLandmarks,
+	} = useHolisticCamera({
+		// Only load WASM + model when the call is actually open AND the user has
+		// enabled detection — prevents heavy startup cost on page load.
+		enabled: isOpen && config.landmarkDetectionEnabled && vslStatus === 'ready',
 	});
 	// Buffer landmarks and only send every time as we set
 	const { push } = useSignBuffer({
@@ -366,6 +366,7 @@ export function VideoCalling({
 		const shouldRun =
 			config.landmarkDetectionEnabled &&
 			holisticStatus === 'ready' &&
+			vslStatus === 'ready' &&
 			isOpen &&
 			!isPiP &&
 			isPreviewVisible;
@@ -444,6 +445,7 @@ export function VideoCalling({
 		drawOnCanvas,
 		serializeLandmarks,
 		push,
+		vslStatus,
 	]);
 
 	// ── Track toggles (driven by MediaControls callbacks) ────────────────
