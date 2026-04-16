@@ -13,6 +13,10 @@ from app.models.user_session import UserSession
 from app.config.websocket import ServerProtocol
 from app.utils.send_message import send_message, send_error
 from app.config.security.jwtHandler import decode_token
+import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
+from app.services.ai_inference import AIInferenceService
 
 
 class SignConnectServer:
@@ -21,6 +25,7 @@ class SignConnectServer:
         self.sessions: Dict[str, UserSession] = {}
         self.rooms: Dict[str, RoomData] = {}
         self.rate_limits: Dict[str, List[datetime]] = {}
+        self.ai_engine = AIInferenceService()
 
     async def start(self):
         logger.info(f"Server starting on {self.config.HOST}:{self.config.PORT}")
@@ -139,6 +144,7 @@ class SignConnectServer:
                 del self.rooms[session.room_id]
 
         del self.sessions[user_id]
+        self.ai_engine.remove_session(user_id)
         logging.info(f"Disconnected: {user_id}")
 
     async def handle_message(self, user_id: str, raw_message: str):
@@ -174,6 +180,7 @@ class SignConnectServer:
 
         handlers = {
             OpCode.AUTH_REFRESH: self.handle_auth_refresh,
+            OpCode.AI_LANDMARKS_STREAM: self.handle_ai_stream,
             # OpCode.ROOM_CREATE: self.handle_room_create,
             # OpCode.ROOM_JOIN: self.handle_room_join,
         }
@@ -193,6 +200,21 @@ class SignConnectServer:
             "status": "ok",
             "message": "Feature pending implementation"
         })
+
+    async def handle_ai_stream(self, user_id: str, payload: dict):
+        session = self.sessions[user_id]
+        region = payload.get("region", "all")
+        result = self.ai_engine.process_stream(user_id, payload, region)
+        
+        if result:
+            if result.get("completed"):
+                await send_message(session.websocket, OpCode.AI_TEXT_RESULT, result)
+            elif result.get("status") == "signing_started":
+                await send_message(session.websocket, OpCode.AI_GESTURE_START, {})
+            elif result.get("status") == "calibrating":
+                pass
+            elif "error" in result:
+                await send_message(session.websocket, OpCode.AI_ERROR, result)
 
     async def handle_auth_refresh(self, user_id: str, payload: dict):
         session = self.sessions[user_id]

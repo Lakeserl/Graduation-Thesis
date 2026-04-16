@@ -491,26 +491,29 @@ async def vsl_landmarks_websocket(
             )
             msg = json.loads(data)
 
-            # Support frontend format
-            if 'p' in msg or 'l' in msg or 'r' in msg:
-                landmark = _parse_frontend_landmarks(msg)
-            elif 'landmarks' in msg and isinstance(msg['landmarks'], dict):
-                landmark = _parse_frontend_landmarks(msg['landmarks'])
-            elif msg.get('type') == 'landmarks' and 'landmarks' in msg and isinstance(msg['landmarks'], list) and len(msg['landmarks']) == 201:
-                landmark = np.array(msg['landmarks'], dtype=np.float32)
-            else:
-                continue
+            msg_list = msg if isinstance(msg, list) else [msg]
 
-            result = engine.push_landmark(landmark)
+            for m in msg_list:
+                # Support frontend format
+                if 'p' in m or 'l' in m or 'r' in m:
+                    landmark = _parse_frontend_landmarks(m)
+                elif 'landmarks' in m and isinstance(m['landmarks'], dict):
+                    landmark = _parse_frontend_landmarks(m['landmarks'])
+                elif m.get('type') == 'landmarks' and 'landmarks' in m and isinstance(m['landmarks'], list) and len(m['landmarks']) == 201:
+                    landmark = np.array(m['landmarks'], dtype=np.float32)
+                else:
+                    continue
 
-            if result:
-                await websocket.send_json({
-                    'type'      : 'word',
-                    'word'      : result.word,
-                    'confidence': round(result.confidence, 3),
-                    'region'    : result.region,
-                    'timestamp' : result.timestamp,
-                })
+                result = engine.push_landmark(landmark)
+
+                if result:
+                    await websocket.send_json({
+                        'type'      : 'word',
+                        'word'      : result.word,
+                        'confidence': round(result.confidence, 3),
+                        'region'    : result.region,
+                        'timestamp' : result.timestamp,
+                    })
 
     except asyncio.TimeoutError:
         await websocket.close(code=4008)

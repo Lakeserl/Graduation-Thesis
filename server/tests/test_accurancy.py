@@ -89,13 +89,11 @@ def load_model(region: str, device):
 
 def extract_sequence_from_video(video_path: str, holistic) -> np.ndarray:
     """
-    Extract landmark sequence từ video.
-    Trả về (N_frames, 201) numpy array.
+    Extract RAW landmark sequence từ video.
+    Returns (N_frames, 201) numpy array — RAW, NOT normalized.
     """
     N_UPPER = 25
     N_HAND  = 21
-    LS_IDX  = 11
-    RS_IDX  = 12
 
     cap = cv2.VideoCapture(video_path)
     raw = []
@@ -111,7 +109,7 @@ def extract_sequence_from_video(video_path: str, holistic) -> np.ndarray:
         if not results.pose_landmarks:
             continue
 
-        # Extract
+        # Extract RAW keypoints (NO normalization here — matches inference.py v5)
         pose  = np.zeros((N_UPPER, 3), dtype=np.float32)
         left  = np.zeros((N_HAND,  3), dtype=np.float32)
         right = np.zeros((N_HAND,  3), dtype=np.float32)
@@ -130,15 +128,6 @@ def extract_sequence_from_video(video_path: str, holistic) -> np.ndarray:
                              dtype=np.float32)
 
         frame_data = np.concatenate([pose, left, right], axis=0)  # (67, 3)
-
-        # Normalize
-        ls    = frame_data[LS_IDX, :3]
-        rs    = frame_data[RS_IDX, :3]
-        center= (ls + rs) / 2.0
-        sw    = np.linalg.norm(ls - rs)
-        if sw < 1e-6:
-            sw = 1.0
-        frame_data = (frame_data - center) / sw
         raw.append(frame_data.flatten())
 
     cap.release()
@@ -149,16 +138,22 @@ def extract_sequence_from_video(video_path: str, holistic) -> np.ndarray:
     return np.array(raw, dtype=np.float32)
 
 
-def interpolate_sequence(seq: np.ndarray, target=120) -> np.ndarray:
-    from scipy.interpolate import interp1d
-    if len(seq) == target:
-        return seq
-    if len(seq) < 2:
-        return np.zeros((target, seq.shape[1]), dtype=np.float32)
-    x_old = np.linspace(0, 1, len(seq))
-    x_new = np.linspace(0, 1, target)
-    f = interp1d(x_old, seq, axis=0, kind='linear')
-    return f(x_new).astype(np.float32)
+def preprocess_sequence(seq: np.ndarray, target=120) -> np.ndarray:
+    """
+    Full preprocessing pipeline matching inference.py v5 / data_processer.py:
+      repair → normalize → clean → interpolate
+    """
+    from app.pipelines.inference import (
+        repair_missing_hand_landmarks,
+        normalize_landmarks,
+        clean_sequence,
+        interpolate_to_target_frames,
+    )
+    repaired     = repair_missing_hand_landmarks(seq, max_gap=2)
+    normalized   = normalize_landmarks(repaired)
+    cleaned      = clean_sequence(normalized)
+    interpolated = interpolate_to_target_frames(cleaned, target)
+    return interpolated
 
 
 @torch.no_grad()
@@ -250,7 +245,7 @@ def test_videos(videos: list, model, label_map: dict, id_to_word: dict,
             print(f"  ⚠️  {item['filename']}: không extract được landmarks")
             continue
 
-        seq_120 = interpolate_sequence(seq, target=120)
+        seq_120 = preprocess_sequence(seq, target=120)
 
         # Predict
         pred_id, conf, top5 = predict_sequence(model, seq_120, device)

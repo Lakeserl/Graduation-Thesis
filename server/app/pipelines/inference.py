@@ -13,6 +13,27 @@ import torch.nn.functional as F
 
 logger = logging.getLogger(__name__)
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Training pipeline constants — MUST match data_processer.py
+# ══════════════════════════════════════════════════════════════════════════════
+
+N_UPPER_BODY_POSE     = 25
+N_HAND_LANDMARKS      = 21
+N_TOTAL_LANDMARKS     = N_UPPER_BODY_POSE + N_HAND_LANDMARKS * 2   # 67
+LANDMARKS_DIM         = N_TOTAL_LANDMARKS * 3                       # 201
+TARGET_FRAMES         = 60
+LEFT_SHOULDER_IDX     = 11
+RIGHT_SHOULDER_IDX    = 12
+OUTLIER_CLIP_THRESHOLD = 5.0
+SMOOTHING_WINDOW      = 3
+MAX_SHORT_GAP_FRAMES  = 2
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Model architecture — MUST match train_v3.py
+# ══════════════════════════════════════════════════════════════════════════════
+
 class AttentionLayer(nn.Module):
     def __init__(self, hidden_dim, attention_dim):
         super().__init__()
@@ -60,6 +81,121 @@ class VSLBiLSTM(nn.Module):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# Training-matched preprocessing functions
+# COPIED from data_processer.py to ensure EXACT match with training pipeline.
+# DO NOT modify these without also modifying data_processer.py!
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _fill_short_gaps_1d(values: np.ndarray, missing_mask: np.ndarray,
+                        max_gap: int) -> np.ndarray:
+    """Fill short gaps (≤max_gap frames) via linear interpolation."""
+    if max_gap < 1 or len(values) < 3:
+        return values
+    output = values.copy()
+    i, n = 0, len(output)
+    while i < n:
+        if not missing_mask[i]:
+            i += 1
+            continue
+        start = i
+        while i < n and missing_mask[i]:
+            i += 1
+        end     = i - 1
+        gap_len = end - start + 1
+        left, right = start - 1, end + 1
+        if (gap_len <= max_gap and left >= 0 and right < n
+                and not missing_mask[left] and not missing_mask[right]):
+            output[start:end + 1] = np.linspace(
+                output[left], output[right], gap_len + 2, dtype=np.float32
+            )[1:-1]
+    return output
+
+
+def repair_missing_hand_landmarks(sequence: np.ndarray,
+                                   max_gap: int = MAX_SHORT_GAP_FRAMES) -> np.ndarray:
+    """Repair short gaps in hand landmark detection via interpolation."""
+    if len(sequence) < 3:
+        return sequence
+    repaired = sequence.copy()
+    frames   = repaired.reshape(len(repaired), -1, 3)
+    left_start  = N_UPPER_BODY_POSE
+    left_end    = left_start + N_HAND_LANDMARKS
+    right_start = left_end
+    right_end   = right_start + N_HAND_LANDMARKS
+    left_hand   = frames[:, left_start:left_end,   :]
+    right_hand  = frames[:, right_start:right_end, :]
+    left_missing_mask  = (left_hand  == 0).all(axis=2)
+    right_missing_mask = (right_hand == 0).all(axis=2)
+    for lm_idx in range(N_HAND_LANDMARKS):
+        lm = left_missing_mask[:, lm_idx]
+        if lm.any() and not lm.all():
+            for d in range(3):
+                left_hand[:, lm_idx, d] = _fill_short_gaps_1d(
+                    left_hand[:, lm_idx, d], lm, max_gap)
+        rm = right_missing_mask[:, lm_idx]
+        if rm.any() and not rm.all():
+            for d in range(3):
+                right_hand[:, lm_idx, d] = _fill_short_gaps_1d(
+                    right_hand[:, lm_idx, d], rm, max_gap)
+    return frames.reshape(len(repaired), -1).astype(np.float32)
+
+
+def normalize_landmarks(sequence: np.ndarray) -> np.ndarray:
+    """
+    Per-frame shoulder-based normalization.
+    EXACTLY matches data_processer.py normalize_landmarks.
+    Uses RAW per-frame shoulder width — NO EMA, NO user profile.
+    """
+    normalized = []
+    for frame_flat in sequence:
+        frame = frame_flat.reshape(-1, 3)
+        ls    = frame[LEFT_SHOULDER_IDX,  :3]
+        rs    = frame[RIGHT_SHOULDER_IDX, :3]
+        center         = (ls + rs) / 2.0
+        shoulder_width = np.linalg.norm(ls - rs)
+        if shoulder_width < 1e-6:
+            shoulder_width = 1.0
+        normalized.append(((frame - center) / shoulder_width).flatten())
+    return np.array(normalized, dtype=np.float32)
+
+
+def temporal_smooth(sequence: np.ndarray,
+                    window_size: int = SMOOTHING_WINDOW) -> np.ndarray:
+    """Moving average temporal smoothing."""
+    if window_size <= 1 or len(sequence) < window_size:
+        return sequence
+    if window_size % 2 == 0:
+        window_size += 1
+    kernel = np.ones(window_size, dtype=np.float32) / float(window_size)
+    pad    = window_size // 2
+    padded = np.pad(sequence, ((pad, pad), (0, 0)), mode='edge')
+    smoothed = np.empty_like(sequence)
+    for i in range(sequence.shape[1]):
+        smoothed[:, i] = np.convolve(padded[:, i], kernel, mode='valid')
+    return smoothed.astype(np.float32)
+
+
+def clean_sequence(sequence: np.ndarray) -> np.ndarray:
+    """Clip outliers + temporal smooth. Matches data_processer.py."""
+    cleaned = np.clip(sequence, -OUTLIER_CLIP_THRESHOLD, OUTLIER_CLIP_THRESHOLD)
+    return temporal_smooth(cleaned, window_size=SMOOTHING_WINDOW).astype(np.float32)
+
+
+def interpolate_to_target_frames(sequence: np.ndarray,
+                                  target_len: int = TARGET_FRAMES) -> np.ndarray:
+    """Cubic interpolation to target frame count. Matches kaggle_train.py."""
+    from scipy.interpolate import interp1d
+    if len(sequence) < 2:
+        return np.zeros((target_len, sequence.shape[1]), dtype=np.float32)
+    if len(sequence) == target_len:
+        return sequence.astype(np.float32)
+    x_old = np.linspace(0, 1, len(sequence))
+    x_new = np.linspace(0, 1, target_len)
+    f = interp1d(x_old, sequence, axis=0, kind='cubic')
+    return f(x_new).astype(np.float32)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 # Config
 # ══════════════════════════════════════════════════════════════════════════════
 
@@ -73,26 +209,29 @@ class InferenceConfig:
 
     # Sliding window
     window_size     : int   = 120
-    stride          : int   = 10
+    stride          : int   = 6
 
     # Prediction filter
-    confidence_threshold : float = 0.25   # giảm từ 0.5 vì 3271 classes
-    margin_threshold     : float = 0.02   # giảm từ 0.08
-    background_class_id  : int   = None # lấy từ checkpoint
+    confidence_threshold : float = 0.15
+    margin_threshold     : float = 0.01
+    background_class_id  : int   = None
 
     # Voting / debounce
-    vote_window     : int   = 5
-    vote_threshold  : int   = 2      # giảm từ 3 → phản hồi nhanh hơn
-    cooldown_s      : float = 1.5    # giảm từ 2.0
+    vote_window     : int   = 3
+    vote_threshold  : int   = 1
+    cooldown_s      : float = 0.5
 
-    # MediaPipe — model_complexity=2 để match data_processor_v3
+    # Motion detection (v5)
+    motion_threshold    : float = 0.003
+    idle_timeout_s      : float = 0.6
+    max_sign_duration_s : float = 8.0
+
+    # MediaPipe — model_complexity=2 to match data_processer.py
     landmark_dim    : int   = 201
-    motion_bg_threshold: float = 0.015
 
     def get_model_path(self) -> str:
         if self.model_path:
             return self.model_path
-        # Tự tìm theo region
         candidates = [
             f'app/models/vsl_bilstm_{self.region}_best.pth',
             f'models/vsl_bilstm_{self.region}_best.pth',
@@ -106,27 +245,21 @@ class InferenceConfig:
             f"Đặt file tại: app/models/vsl_bilstm_{self.region}_best.pth"
         )
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+# LandmarkExtractor — v4 FIXED
+# ══════════════════════════════════════════════════════════════════════════════
+
 class LandmarkExtractor:
     """
-    Extract 201-dim landmark vector từ frame.
-    model_complexity=2 để match data_processor_v3.py
-    """
-    N_UPPER_BODY_POSE  = 25
-    N_HAND_LANDMARKS   = 21
-    LEFT_SHOULDER_IDX  = 11
-    RIGHT_SHOULDER_IDX = 12
+    Extract RAW 201-dim landmark vector from frame.
 
-    def __init__(self, user_profile: Dict = None):
-        """
-        user_profile: dict từ UserEnrollment (optional)
-            {
-              'shoulder_width_mean': float,
-              'region': str,
-            }
-        """
-        self.user_profile = user_profile
-        self._shoulder_width_ema = None  # EMA smoothing cho shoulder_width
-        self._ema_alpha = 0.3            # EMA factor (0=smooth, 1=raw)
+    v4 FIX: NO normalization here.
+    Normalization is applied at window level in SlidingWindowBuffer._prepare_window(),
+    matching the training pipeline EXACTLY (data_processer.py processes entire sequences).
+    """
+
+    def __init__(self):
         self._init_mediapipe()
 
     def _init_mediapipe(self):
@@ -135,10 +268,10 @@ class LandmarkExtractor:
             self.mp_holistic = mp.solutions.holistic
             self.holistic = self.mp_holistic.Holistic(
                 static_image_mode        = False,
-                model_complexity         = 2,       # ← match v3 processor
+                model_complexity         = 2,       # match data_processer.py
                 smooth_landmarks         = True,
-                min_detection_confidence = 0.5,     # ← PHẢI match data_processer.py
-                min_tracking_confidence  = 0.5,     # ← PHẢI match data_processer.py
+                min_detection_confidence = 0.5,     # match data_processer.py
+                min_tracking_confidence  = 0.5,     # match data_processer.py
             )
             self.available = True
             logger.info("✅ MediaPipe Holistic initialized (model_complexity=2)")
@@ -147,70 +280,52 @@ class LandmarkExtractor:
             self.available = False
 
     def extract(self, frame_bgr) -> Optional[np.ndarray]:
+        """
+        Extract RAW keypoints from BGR frame.
+        Returns: 201-dim flat array, or None if pose not detected.
+        """
         if not self.available:
             return None
         import cv2
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        frame_rgb.flags.writeable = False
         results   = self.holistic.process(frame_rgb)
+        frame_rgb.flags.writeable = True
         return self._pack_landmarks(results)
 
     def _pack_landmarks(self, results) -> Optional[np.ndarray]:
-        # Pose: 25 landmarks x 3 = 75 dims
-        pose = np.zeros((self.N_UPPER_BODY_POSE, 3), dtype=np.float32)
+        """
+        Extract RAW keypoints — matches data_processer.py extract_keypoints() EXACTLY.
+        Returns raw MediaPipe coordinates (0~1 range), NOT normalized.
+        """
+        pose_kps       = np.zeros((N_UPPER_BODY_POSE, 3), dtype=np.float32)
+        left_hand_kps  = np.zeros((N_HAND_LANDMARKS, 3),  dtype=np.float32)
+        right_hand_kps = np.zeros((N_HAND_LANDMARKS, 3),  dtype=np.float32)
+
         if results.pose_landmarks:
-            for i in range(self.N_UPPER_BODY_POSE):
+            for i in range(N_UPPER_BODY_POSE):
                 if i < len(results.pose_landmarks.landmark):
                     lm = results.pose_landmarks.landmark[i]
-                    pose[i] = [lm.x, lm.y, lm.z]
+                    pose_kps[i] = [lm.x, lm.y, lm.z]
 
-        # Left hand: 21 x 3 = 63 dims
-        left = np.zeros((self.N_HAND_LANDMARKS, 3), dtype=np.float32)
         if results.left_hand_landmarks:
-            left = np.array([[lm.x, lm.y, lm.z]
-                             for lm in results.left_hand_landmarks.landmark],
-                            dtype=np.float32)
+            left_hand_kps = np.array(
+                [[lm.x, lm.y, lm.z] for lm in results.left_hand_landmarks.landmark],
+                dtype=np.float32)
 
-        # Right hand: 21 x 3 = 63 dims
-        right = np.zeros((self.N_HAND_LANDMARKS, 3), dtype=np.float32)
         if results.right_hand_landmarks:
-            right = np.array([[lm.x, lm.y, lm.z]
-                              for lm in results.right_hand_landmarks.landmark],
-                             dtype=np.float32)
+            right_hand_kps = np.array(
+                [[lm.x, lm.y, lm.z] for lm in results.right_hand_landmarks.landmark],
+                dtype=np.float32)
 
-        # Nếu không detect được pose → return None (skip frame)
+        # Skip frame if pose is not detected at all
+        # (normalization needs shoulder landmarks)
         if not results.pose_landmarks:
             return None
 
-        frame = np.concatenate([pose, left, right], axis=0)  # (67, 3)
-
-        # Normalize theo user_profile nếu có, không thì normalize thường
-        ls    = frame[self.LEFT_SHOULDER_IDX,  :3]
-        rs    = frame[self.RIGHT_SHOULDER_IDX, :3]
-        center = (ls + rs) / 2.0
-
-        if self.user_profile and 'shoulder_width_mean' in self.user_profile:
-            # Dùng shoulder_width trung bình của user → stable hơn
-            shoulder_width = self.user_profile['shoulder_width_mean']
-        else:
-            raw_sw = np.linalg.norm(ls - rs)
-            if raw_sw < 1e-6:
-                raw_sw = 1.0
-            # EMA smoothing: tránh shoulder_width nhảy lung tung mỗi frame
-            # do camera angle, khoảng cách thay đổi liên tục
-            if self._shoulder_width_ema is None:
-                self._shoulder_width_ema = raw_sw
-            else:
-                self._shoulder_width_ema = (
-                    self._ema_alpha * raw_sw +
-                    (1 - self._ema_alpha) * self._shoulder_width_ema
-                )
-            shoulder_width = self._shoulder_width_ema
-
-        if shoulder_width < 1e-6:
-            shoulder_width = 1.0
-
-        frame = (frame - center) / shoulder_width
-        return frame.flatten().astype(np.float32)
+        return np.concatenate(
+            [pose_kps, left_hand_kps, right_hand_kps]
+        ).flatten().astype(np.float32)
 
     def close(self):
         if self.available:
@@ -218,111 +333,177 @@ class LandmarkExtractor:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Sliding Window Buffer — v3: Sign-triggered
+# Sliding Window Buffer — v5 (Motion-based sign detection)
 # ══════════════════════════════════════════════════════════════════════════════
 
 class SlidingWindowBuffer:
     """
-    v3: Sign-triggered window.
-    - Khi phát hiện sign (không phải background) → bắt đầu collect
-    - Khi background trở lại sau khi đã collect đủ frames → emit ngay
-    - Fallback: emit theo stride bình thường nếu sign kéo dài
+    v5: Motion-based sign boundary detection.
+
+    Instead of relying on "both hands zero" background check,
+    uses motion detection to automatically segment signs:
+      1. Detect sign start: hand/arm movement begins
+      2. Collect frames during sign
+      3. Detect sign end: motion stops for idle_timeout
+      4. Emit the complete sign segment → preprocessed to (TARGET_FRAMES, 201)
+
+    This dramatically improves accuracy because the model sees COMPLETE signs
+    instead of random window snippets from stride-based emission.
     """
 
-    def __init__(self, window_size: int = 60, stride: int = 5,
-                 landmark_dim: int = 201, min_sign_frames: int = 20):
-        self.window_size    = window_size
-        self.stride         = stride
-        self.landmark_dim   = landmark_dim
-        self.min_sign_frames= min_sign_frames  # tối thiểu frames để emit
+    def __init__(self, window_size: int = 120, stride: int = 6,
+                 landmark_dim: int = 201, min_sign_frames: int = 12,
+                 motion_threshold: float = 0.003, idle_timeout_s: float = 0.6,
+                 max_sign_duration_s: float = 8.0):
+        self.window_size         = window_size
+        self.stride              = stride
+        self.landmark_dim        = landmark_dim
+        self.min_sign_frames     = min_sign_frames
+        self.motion_threshold    = motion_threshold
+        self.idle_timeout_s      = idle_timeout_s
+        self.max_sign_duration_s = max_sign_duration_s
 
-        self.buffer      = collections.deque(maxlen=window_size)
-        self.frame_count = 0
-        self.signing     = False    # đang trong sign hay không
-        self.sign_frames = 0        # số frames đã collect khi signing
-
-    def push(self, landmark: np.ndarray,
-             is_background: bool = False) -> Optional[np.ndarray]:
-        """
-        Push 1 frame.
-        is_background: True nếu raw model predict = background class
-
-        Returns: window (60, 201) nếu nên emit, else None
-        """
-        # Đảm bảo đúng dim
-        if len(landmark) != self.landmark_dim:
-            landmark = landmark[:self.landmark_dim] if len(landmark) > self.landmark_dim \
-                else np.pad(landmark, (0, self.landmark_dim - len(landmark)))
-
-        landmark = landmark.astype(np.float32)
-
-        if not is_background:
-            self.signing = True
-
-        if self.signing:
-            self.buffer.append(landmark)
-            self.frame_count += 1
-            if not is_background:
-                self.sign_frames += 1
-
-        # Background sau khi đã ký đủ → emit ngay (sign kết thúc)
-        if is_background and self.signing and self.sign_frames >= self.min_sign_frames:
-            if len(self.buffer) >= self.min_sign_frames:
-                window = np.array(self.buffer, dtype=np.float32)
-                # Interpolate về window_size (MATCH training pipeline)
-                # Training dùng interpolation, KHÔNG dùng zero-padding
-                window = self._interpolate_window(window)
-
-                # Reset
-                self.signing     = False
-                self.sign_frames = 0
-                self.buffer.clear()
-                self.frame_count = 0
-                return window
-
-        # Fallback: emit theo stride khi buffer đầy (sign kéo dài)
-        if (len(self.buffer) == self.window_size and
-                self.frame_count % self.stride == 0):
-            return np.array(self.buffer, dtype=np.float32)
-
-        # Trường hợp clip/ngữ điệu ngắn: vẫn cho emit định kỳ khi đã đủ frame ký,
-        # dù chưa chạm window_size đầy đủ.
-        if (self.signing and self.sign_frames >= self.min_sign_frames and
-                self.frame_count % self.stride == 0 and len(self.buffer) >= self.min_sign_frames):
-            window = np.array(self.buffer, dtype=np.float32)
-            # Interpolate thay vì zero-pad (match training)
-            window = self._interpolate_window(window)
-            return window
-
-        return None
-
-    def reset(self):
-        self.buffer.clear()
+        self.buffer      = collections.deque(maxlen=window_size * 2)
         self.frame_count = 0
         self.signing     = False
         self.sign_frames = 0
 
-    def _interpolate_window(self, window: np.ndarray) -> np.ndarray:
+        # Motion detection state
+        self._prev_lm          = None
+        self._last_motion_time = 0.0
+        self._sign_start_time  = 0.0
+        self._last_emit_time   = 0.0
+
+    def push(self, landmark: np.ndarray,
+             is_background: bool = False) -> Optional[np.ndarray]:
         """
-        Interpolate window to target window_size frames.
-        MATCH training pipeline (data_processer.py interpolate_to_target_frames).
-        Training dùng linear interpolation, KHÔNG dùng zero-padding.
+        Push 1 frame of RAW landmarks.
+        Uses motion detection for sign boundary detection.
+        Returns: preprocessed window if sign segment ready, else None.
         """
-        n = len(window)
-        if n == self.window_size:
-            return window
-        if n < 2:
-            return np.zeros((self.window_size, self.landmark_dim), dtype=np.float32)
-        if n > self.window_size:
-            # Nếu dài hơn → crop lấy cuối
-            return window[-self.window_size:]
-        # Linear interpolation (match training)
-        x_old = np.linspace(0, 1, n)
-        x_new = np.linspace(0, 1, self.window_size)
-        result = np.zeros((self.window_size, self.landmark_dim), dtype=np.float32)
-        for d in range(self.landmark_dim):
-            result[:, d] = np.interp(x_new, x_old, window[:, d])
+        if len(landmark) != self.landmark_dim:
+            landmark = landmark[:self.landmark_dim] if len(landmark) > self.landmark_dim \
+                else np.pad(landmark, (0, self.landmark_dim - len(landmark)))
+        landmark = landmark.astype(np.float32)
+
+        now    = time.time()
+        motion = self._compute_motion(landmark)
+        self._prev_lm = landmark.copy()
+
+        has_motion = motion > self.motion_threshold
+
+        # Check hand presence
+        hand_data  = landmark[N_UPPER_BODY_POSE * 3:]
+        left_hand  = hand_data[:N_HAND_LANDMARKS * 3]
+        right_hand = hand_data[N_HAND_LANDMARKS * 3:]
+        has_hand   = (np.abs(left_hand).max() > 1e-4) or \
+                     (np.abs(right_hand).max() > 1e-4)
+
+        if has_motion:
+            self._last_motion_time = now
+
+        # --- Sign start detection ---
+        if not self.signing and has_motion and has_hand:
+            self.signing          = True
+            self._sign_start_time = now
+            self._last_motion_time = now
+            self.sign_frames      = 0
+            logger.debug("Sign started")
+
+        # --- Collect frames ---
+        if self.signing:
+            self.buffer.append(landmark)
+            self.frame_count += 1
+            if has_motion:
+                self.sign_frames += 1
+
+        # --- Sign end / emit logic ---
+        if self.signing:
+            time_idle    = now - self._last_motion_time
+            sign_dur     = now - self._sign_start_time
+
+            # Case 1: Motion stopped → sign ended
+            if time_idle > self.idle_timeout_s and \
+                    self.sign_frames >= self.min_sign_frames:
+                return self._emit_sign_segment()
+
+            # Case 2: Sign too long → force emit
+            if sign_dur > self.max_sign_duration_s and \
+                    self.sign_frames >= self.min_sign_frames:
+                return self._emit_sign_segment()
+
+            # Case 3: Periodic emit during very long continuous signing
+            if (self.sign_frames >= self.min_sign_frames * 3 and
+                    self.frame_count % self.stride == 0 and
+                    now - self._last_emit_time > 1.5):
+                self._last_emit_time = now
+                n = min(len(self.buffer), self.window_size)
+                window = np.array(list(self.buffer)[-n:], dtype=np.float32)
+                return self._prepare_window(window)
+
+            # Case 4: Too few motion frames & idle too long → discard
+            if time_idle > self.idle_timeout_s * 2 and \
+                    self.sign_frames < self.min_sign_frames:
+                self._reset_sign_state()
+
+        return None
+
+    # ── helpers ────────────────────────────────────────────────────────────
+
+    def _emit_sign_segment(self) -> np.ndarray:
+        """Trim idle tail, preprocess, emit."""
+        frames = list(self.buffer)
+        # Trim trailing idle frames (keep 2 for context)
+        if len(frames) > self.min_sign_frames + 5:
+            trim = 0
+            for i in range(len(frames) - 1, max(self.min_sign_frames, len(frames) - 20), -1):
+                if i > 0:
+                    diff = float(np.mean(np.abs(frames[i] - frames[i - 1])))
+                    if diff > self.motion_threshold * 0.5:
+                        break
+                    trim += 1
+            if trim > 3:
+                frames = frames[:-(trim - 2)]
+        window = np.array(frames, dtype=np.float32)
+        result = self._prepare_window(window)
+        self._last_emit_time = time.time()
+        self._reset_sign_state()
         return result
+
+    def _compute_motion(self, landmark: np.ndarray) -> float:
+        """Motion between consecutive frames, focused on arms+hands."""
+        if self._prev_lm is None:
+            return 0.0
+        arm_s  = 11 * 3            # shoulder landmarks start
+        arm_e  = 17 * 3            # through wrist landmarks
+        hand_s = N_UPPER_BODY_POSE * 3
+        curr = np.concatenate([landmark[arm_s:arm_e], landmark[hand_s:]])
+        prev = np.concatenate([self._prev_lm[arm_s:arm_e], self._prev_lm[hand_s:]])
+        valid = (np.abs(curr) > 1e-4) & (np.abs(prev) > 1e-4)
+        if valid.sum() < 6:
+            return 0.0
+        return float(np.mean(np.abs(curr[valid] - prev[valid])))
+
+    def _prepare_window(self, window: np.ndarray) -> np.ndarray:
+        """EXACT same preprocessing as training pipeline."""
+        repaired     = repair_missing_hand_landmarks(window, MAX_SHORT_GAP_FRAMES)
+        normalized   = normalize_landmarks(repaired)
+        cleaned      = clean_sequence(normalized)
+        interpolated = interpolate_to_target_frames(cleaned, TARGET_FRAMES)
+        return interpolated
+
+    def _reset_sign_state(self):
+        self.signing     = False
+        self.sign_frames = 0
+        self.buffer.clear()
+        self.frame_count = 0
+
+    def reset(self):
+        self._reset_sign_state()
+        self._prev_lm          = None
+        self._last_motion_time = 0.0
+        self._sign_start_time  = 0.0
+        self._last_emit_time   = 0.0
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -330,7 +511,10 @@ class SlidingWindowBuffer:
 # ══════════════════════════════════════════════════════════════════════════════
 
 class PredictionFilter:
-    def __init__(self, vote_window=5, vote_threshold=3, cooldown_s=2.0):
+    """
+    v5: Simplified — emit faster, adaptive cooldown for high-confidence predictions.
+    """
+    def __init__(self, vote_window=3, vote_threshold=1, cooldown_s=0.5):
         self.vote_window    = vote_window
         self.vote_threshold = vote_threshold
         self.cooldown_s     = cooldown_s
@@ -339,8 +523,6 @@ class PredictionFilter:
 
     def push(self, class_id: int, confidence: float) -> Optional[int]:
         self.queue.append(class_id)
-        if len(self.queue) < self.vote_window:
-            return None
 
         counter = collections.Counter(self.queue)
         top_class, top_count = counter.most_common(1)[0]
@@ -350,10 +532,13 @@ class PredictionFilter:
 
         now       = time.time()
         last_time = self.last_emit.get(top_class, 0)
-        if now - last_time < self.cooldown_s:
+        # Adaptive cooldown: high confidence → shorter cooldown
+        cd = self.cooldown_s * (0.5 if confidence > 0.7 else 1.0)
+        if now - last_time < cd:
             return None
 
         self.last_emit[top_class] = now
+        self.queue.clear()          # reset after emit
         return top_class
 
     def reset(self):
@@ -376,24 +561,22 @@ class PredictionResult:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Main Inference Engine v3
+# Main Inference Engine — v5
 # ══════════════════════════════════════════════════════════════════════════════
 
 class VSLInferenceEngine:
     """
-    Main engine — v3.
+    Main engine — v5.
+
+    v5: Motion-based sign boundary detection + simplified voting.
+    Preprocessing matches data_processer.py EXACTLY.
 
     Usage:
         engine = VSLInferenceEngine(InferenceConfig(region='bac'))
         engine.load()
-
-        # Per-connection (WebSocket):
         result = engine.push_frame(frame_bgr)
         if result:
             print(f"{result.word} ({result.confidence:.2f})")
-
-        # Với user đã enrollment:
-        engine.set_user_profile(user_profile)
     """
 
     def __init__(self, config: InferenceConfig = None):
@@ -405,9 +588,12 @@ class VSLInferenceEngine:
 
         self.extractor   = None
         self.buffer      = SlidingWindowBuffer(
-            window_size  = self.cfg.window_size,
-            stride       = self.cfg.stride,
-            landmark_dim = self.cfg.landmark_dim,
+            window_size         = self.cfg.window_size,
+            stride              = self.cfg.stride,
+            landmark_dim        = self.cfg.landmark_dim,
+            motion_threshold    = self.cfg.motion_threshold,
+            idle_timeout_s      = self.cfg.idle_timeout_s,
+            max_sign_duration_s = self.cfg.max_sign_duration_s,
         )
         self.pred_filter = PredictionFilter(
             vote_window   = self.cfg.vote_window,
@@ -426,7 +612,7 @@ class VSLInferenceEngine:
         self.extractor = LandmarkExtractor()
         self._loaded   = True
         logger.info(
-            f"✅ VSLInferenceEngine v3 ready | "
+            f"✅ VSLInferenceEngine v5 ready | "
             f"region={self.cfg.region} | "
             f"classes={len(self.id_to_word)} | "
             f"bg_id={self._bg_class_id} | "
@@ -474,89 +660,71 @@ class VSLInferenceEngine:
 
     def set_user_profile(self, user_profile: Dict):
         """
-        Set user profile từ UserEnrollment.
-        Cập nhật extractor để normalize theo body của user.
+        Store user profile for future use (fine-tuning, etc.).
+        NOTE: v4 does NOT use user_profile for normalization anymore.
+              Normalization is per-frame shoulder-based, matching training exactly.
         """
-        if self.extractor:
-            self.extractor.user_profile = user_profile
-            logger.info(f"✅ User profile applied: "
-                        f"shoulder_width={user_profile.get('shoulder_width_mean', 'N/A'):.4f}")
+        self._user_profile = user_profile
+        logger.info(f"📋 User profile stored: "
+                    f"shoulder_width={user_profile.get('shoulder_width_mean', 'N/A')}")
 
     # ── Push frame ─────────────────────────────────────────────────────────────
 
     def push_frame(self, frame_bgr) -> Optional[PredictionResult]:
         """
-        Push 1 frame BGR.
-        Returns PredictionResult nếu có từ mới, else None.
+        Push 1 BGR frame.
+        v5: Motion detection in SlidingWindowBuffer handles sign boundaries.
         """
         assert self._loaded, "Gọi engine.load() trước!"
 
-        # 1. Extract landmarks
+        # 1. Extract RAW landmarks
         landmark = self.extractor.extract(frame_bgr)
         if landmark is None:
-            return None  # v3: skip thay vì push zeros
+            return None
 
-        # 2. Quick predict để biết có phải background không
-        #    (dùng để trigger sign-detection trong buffer)
-        is_bg = self._quick_background_check(landmark)
-
-        # 3. Push vào sliding window (sign-triggered)
-        window = self.buffer.push(landmark, is_background=is_bg)
+        # 2. Push to buffer (motion detection handles sign start/end)
+        window = self.buffer.push(landmark)
         if window is None:
             return None
 
-        # 4. Full model inference
-        class_id, confidence, margin = self._predict(window)
-        word = self.id_to_word.get(class_id, f'class_{class_id}')
-        logger.debug(f"[RAW] {word} conf={confidence:.3f}")
-
-        # 5. Filter background
-        if class_id == self._bg_class_id:
-            return None
-
-        # 6. Filter low confidence
-        if confidence < self.cfg.confidence_threshold:
-            return None
-        if margin < self.cfg.margin_threshold:
-            return None
-
-        # 7. Voting + debounce
-        emitted = self.pred_filter.push(class_id, confidence)
-        if emitted is None:
-            return None
-
-        word = self.id_to_word.get(emitted, f'class_{emitted}')
-        return PredictionResult(
-            word       = word,
-            class_id   = emitted,
-            confidence = confidence,
-            margin     = margin,
-            region     = self.cfg.region,
-        )
+        # 3. Process window through model + filters
+        return self._process_window(window)
 
     def push_landmark(self, landmark: np.ndarray) -> Optional[PredictionResult]:
-        """Push landmark 201-dim đã extract sẵn (từ client-side MediaPipe)."""
+        """
+        Push RAW landmark 201-dim (e.g. from client-side MediaPipe).
+        """
         assert self._loaded
 
-        is_bg  = self._quick_background_check(landmark)
-        window = self.buffer.push(landmark, is_background=is_bg)
+        window = self.buffer.push(landmark)
         if window is None:
             return None
 
-        class_id, confidence, margin = self._predict(window)
+        return self._process_window(window)
 
+    def _process_window(self, window: np.ndarray) -> Optional[PredictionResult]:
+        """Run model inference + filtering on a preprocessed window."""
+        class_id, confidence, margin = self._predict(window)
+        word = self.id_to_word.get(class_id, f'class_{class_id}')
+        logger.debug(f"[PRED] {word} conf={confidence:.3f} margin={margin:.3f}")
+
+        # Filter background class
         if class_id == self._bg_class_id:
             return None
+
+        # Filter low confidence
         if confidence < self.cfg.confidence_threshold:
             return None
         if margin < self.cfg.margin_threshold:
             return None
 
+        # Voting + debounce
         emitted = self.pred_filter.push(class_id, confidence)
         if emitted is None:
             return None
 
         word = self.id_to_word.get(emitted, f'class_{emitted}')
+        logger.info(f"✅ '{word}' conf={confidence:.3f}")
         return PredictionResult(
             word       = word,
             class_id   = emitted,
@@ -564,27 +732,10 @@ class VSLInferenceEngine:
             margin     = margin,
             region     = self.cfg.region,
         )
-
-    def _quick_background_check(self, landmark: np.ndarray) -> bool:
-        """
-        Quick check: CHỈ background khi CẢ HAI tay đều zeros.
-        KHÔNG dùng motion check vì quá aggressive khi người ký chậm
-        hoặc giữ tay ở một vị trí (ký hiệu tĩnh).
-        """
-        hand_landmarks = landmark[75:]
-        left_hand  = hand_landmarks[:63]   # 21 landmarks * 3 coords
-        right_hand = hand_landmarks[63:]   # 21 landmarks * 3 coords
-
-        left_zero  = np.abs(left_hand).max() < 1e-4
-        right_zero = np.abs(right_hand).max() < 1e-4
-
-        self._prev_landmark = landmark
-
-        # Chỉ background khi CẢ HAI tay đều không được detect
-        return left_zero and right_zero
 
     @torch.no_grad()
     def _predict(self, window: np.ndarray) -> Tuple[int, float, float]:
+        """Run model inference on preprocessed window."""
         x      = torch.from_numpy(window).unsqueeze(0).to(self.device)
         logits, _ = self.model(x)
         probs  = F.softmax(logits, dim=-1)[0]
@@ -610,12 +761,15 @@ class VSLInferenceEngine:
         ]
 
     def reset(self):
+        """Reset all state for a new session."""
         self.buffer.reset()
         self.pred_filter.reset()
         self._prev_landmark = None
-        # Reset EMA shoulder smoothing cho session mới
-        if self.extractor:
-            self.extractor._shoulder_width_ema = None
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Test utilities
+# ══════════════════════════════════════════════════════════════════════════════
 
 def test_with_webcam(engine: VSLInferenceEngine):
     try:
@@ -637,7 +791,7 @@ def test_with_webcam(engine: VSLInferenceEngine):
         if result:
             print(f"  → '{result.word}' (conf={result.confidence:.3f})")
 
-        cv2.imshow(f'VSL Inference v3 [{engine.cfg.region}]', frame)
+        cv2.imshow(f'VSL Inference v4 [{engine.cfg.region}]', frame)
         key = cv2.waitKey(1) & 0xFF
         if key == ord('q'):
             break
@@ -688,21 +842,22 @@ def test_with_video(video_path: str, engine: VSLInferenceEngine):
     print(f"Tổng: {frame_idx} frames | {elapsed:.2f}s")
     print(f"Predicted {len(predictions)} words: {[r.word for r in predictions]}")
 
+
 if __name__ == '__main__':
     import argparse
     logging.basicConfig(level=logging.INFO)
 
-    parser = argparse.ArgumentParser(description='VSL Inference Engine v3')
+    parser = argparse.ArgumentParser(description='VSL Inference Engine v4')
     parser.add_argument('--region',     type=str, default='bac',
                         choices=['bac', 'nam', 'trung'])
     parser.add_argument('--model',      type=str, default=None,
                         help='Path tới .pth file (mặc định tự tìm theo region)')
     parser.add_argument('--webcam',     action='store_true')
     parser.add_argument('--video',      type=str, default=None)
-    parser.add_argument('--confidence', type=float, default=0.5)
-    parser.add_argument('--margin',     type=float, default=0.08)
+    parser.add_argument('--confidence', type=float, default=0.25)
+    parser.add_argument('--margin',     type=float, default=0.02)
     parser.add_argument('--window',     type=int,   default=120)
-    parser.add_argument('--cooldown',   type=float, default=2.0)
+    parser.add_argument('--cooldown',   type=float, default=1.5)
     args = parser.parse_args()
 
     cfg = InferenceConfig(
