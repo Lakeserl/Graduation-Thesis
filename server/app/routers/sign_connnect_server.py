@@ -13,6 +13,10 @@ from app.models.user_session import UserSession
 from app.config.websocket import ServerProtocol
 from app.utils.send_message import send_message, send_error
 from app.config.security.jwtHandler import decode_token
+import os
+import httpx
+from clerk_backend_api import Clerk
+from clerk_backend_api.models import AuthenticateRequestOptions
 import sys
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
@@ -67,23 +71,24 @@ class SignConnectServer:
                     await websocket.close(1008, "Missing Token")
                     return
 
-                payload = decode_token(access_token)
-                if not payload:
-                    await send_error(websocket, OpCode.AUTH_FAILED, "Invalid or expired token")
+                try:
+                    clerk = Clerk(bearer_auth=os.getenv("CLERK_SECRET_KEY"))
+                    req = httpx.Request("GET", "http://localhost", headers={"Authorization": f"Bearer {access_token}"})
+                    auth_state = await clerk.authenticate_request_async(
+                        request=req,
+                        options=AuthenticateRequestOptions()
+                    )
+                    
+                    if not auth_state.is_signed_in:
+                        await send_error(websocket, OpCode.AUTH_FAILED, "Invalid or expired clerk token")
+                        await websocket.close(1008, "Invalid Token")
+                        return
+
+                    user_id = auth_state.to_auth().user_id
+                    email = "unknown@clerk.dev" # Clerk Auth payload doesn't expose email directly in basic verify without API call
+                except Exception as e:
+                    await send_error(websocket, OpCode.AUTH_FAILED, f"Clerk verification failed: {e}")
                     await websocket.close(1008, "Invalid Token")
-                    return
-
-                if payload.get("type") != "access":
-                    await send_error(websocket, OpCode.AUTH_FAILED, "Wrong token type")
-                    await websocket.close(1008, "Wrong Token Type")
-                    return
-
-                user_id = payload.get("sub")
-                email = payload.get("email")
-
-                if not user_id:
-                    await send_error(websocket, OpCode.AUTH_FAILED, "Invalid token payload")
-                    await websocket.close(1008, "Invalid Payload")
                     return
 
                 session_id = secrets.token_urlsafe(16)

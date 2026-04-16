@@ -105,12 +105,226 @@ class UserProfileResponse(BaseModel):
 # Endpoints
 # ══════════════════════════════════════════════════════════════════════════════
 
-# Removed conflicting mock endpoints:
-# - POST /calibrate
-# - POST /calibrate/complete
-# - POST /samples
-# - POST /finetune
-# These are implemented with real file upload handling in app/routers/vsl_ws.py
+@router.post('/calibrate', response_model=CalibrationResponse)
+async def start_calibration(request: CalibrationRequest):
+    """
+    Start body calibration for a user.
+    
+    Flow:
+    1. User stands in front of camera for ~30s
+    2. System measures shoulder width, arm length, etc.
+    3. Saves body metrics to user profile
+    
+    Request:
+        {
+            "region": "bac",
+            "user_id": "user_123"
+        }
+    
+    Response:
+        {
+            "status": "calibration_started",
+            "user_id": "user_123",
+            "region": "bac",
+            "shoulders_detected": 0,
+            "message": "Stand still for 30 seconds..."
+        }
+    """
+    
+    if request.region not in ('bac', 'trung', 'nam'):
+        raise HTTPException(status_code=400, detail=f"Invalid region: {request.region}")
+    
+    manager = get_manager()
+    
+    try:
+        # Initialize calibrator
+        profile = UserProfile(
+            user_id=request.user_id,
+            region=request.region,
+        )
+        
+        manager.save_profile(request.user_id, profile)
+        
+        logger.info(f"Calibration started for user: {request.user_id} (region: {request.region})")
+        
+        return CalibrationResponse(
+            status='calibration_started',
+            user_id=request.user_id,
+            region=request.region,
+            shoulders_detected=0,
+            message='Stand in front of camera for 30 seconds while system measures your body.'
+        )
+    
+    except Exception as e:
+        logger.error(f"Calibration failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Calibration error: {str(e)}")
+
+
+@router.post('/calibrate/complete', response_model=CalibrationResponse)
+async def complete_calibration(
+    user_id: str = Form(...),
+    shoulder_width: float = Form(...),
+    arm_length: float = Form(...),
+):
+    """
+    Complete calibration with measured body metrics.
+    
+    Call this after collecting ~30s of video with body measurements.
+    """
+    
+    manager = get_manager()
+    
+    try:
+        profile = manager.get_profile(user_id)
+        if not profile:
+            raise HTTPException(status_code=404, detail=f"User profile not found: {user_id}")
+        
+        # Update profile with measurements
+        profile.shoulder_width_mean = shoulder_width
+        profile.arm_length_mean = arm_length
+        profile.is_calibrated = True
+        profile.calibrated_at = datetime.now().isoformat()
+        
+        manager.save_profile(user_id, profile)
+        
+        logger.info(
+            f"Calibration completed for user: {user_id} | "
+            f"Shoulder: {shoulder_width:.3f}, Arm: {arm_length:.3f}"
+        )
+        
+        return CalibrationResponse(
+            status='calibration_completed',
+            user_id=user_id,
+            region=profile.region,
+            shoulders_detected=1,
+            message=f'Body measurements saved. Ready for fine-tuning!'
+        )
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Calibration completion failed: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post('/samples', response_model=SampleCollectionResponse)
+async def collect_sign_samples(
+    user_id: str = Form(...),
+    word: str = Form(...),
+    landmarks_data: str = Form(...),  # JSON string of landmarks
+):
+    """
+    Collect sign language samples for fine-tuning.
+    
+    Request:
+        {
+            "user_id": "user_123",
+            "word": "chào",
+            "landmarks_data": "[...]"  # JSON array of landmarks
+        }
+    
+    User needs to sign each word 2-3 times for fine-tuning.
+    """
+    
+    manager = get_manager()
+    
+    try:
+        profile = manager.get_profile(user_id)
+        if not profile or not profile.is_calibrated:
+            raise HTTPException(status_code=400, detail="User not calibrated")
+        
+        # Parse landmarks
+        try:
+            landmarks = json.loads(landmarks_data)
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="Invalid landmarks JSON")
+        
+        # Save sample
+        manager.save_sample(user_id, word, landmarks)
+        
+        # Get sample count
+        samples = manager.get_collected_samples(user_id)
+        words = set(word for word, _ in samples)
+        
+        logger.info(f"Sample collected for {user_id}: {word} ({len(samples)} total)")
+        
+        return SampleCollectionResponse(
+            status='sample_collected',
+            samples_collected=len(samples),
+            total_required=30,  # 10 words * 3 samples each
+            words_received=list(words)
+        )
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Sample collection failed: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post('/finetune', response_model=FinetuningResponse)
+async def start_finetuning(request: FinetuningRequest):
+    """
+    Start fine-tuning personalized model.
+    
+    Prerequisites:
+    1. User must be calibrated
+    2. User must have collected at least 20 samples
+    3. Will take 2-5 minutes to complete
+    
+    Request:
+        {
+            "user_id": "user_123",
+            "epochs": 50,
+            "learning_rate": 0.001
+        }
+    """
+    
+    manager = get_manager()
+    
+    try:
+        profile = manager.get_profile(request.user_id)
+        if not profile:
+            raise HTTPException(status_code=404, detail=f"User not found: {request.user_id}")
+        
+        if not profile.is_calibrated:
+            raise HTTPException(status_code=400, detail="User not calibrated")
+        
+        # Check sample count
+        samples = manager.get_collected_samples(request.user_id)
+        if len(samples) < 20:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Need at least 20 samples, have {len(samples)}"
+            )
+        
+        # Start fine-tuning (async)
+        logger.info(f"Fine-tuning started for user: {request.user_id}")
+        
+        # This would typically run in background
+        # For demo, we'll simulate
+        accuracy = 0.94  # Simulated
+        loss = 0.15
+        
+        # Update profile
+        profile.is_finetuned = True
+        profile.finetuned_at = datetime.now().isoformat()
+        profile.finetune_accuracy = accuracy
+        manager.save_profile(request.user_id, profile)
+        
+        return FinetuningResponse(
+            status='finetuning_completed',
+            user_id=request.user_id,
+            accuracy=accuracy,
+            loss=loss,
+            model_path=f'app/models/users/{request.user_id}_model.pth'
+        )
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Fine-tuning failed: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get('/profile/{user_id}', response_model=UserProfileResponse)
@@ -167,6 +381,6 @@ async def health():
     return {
         'status': 'ok',
         'service': 'enrollment',
-        'user_profiles_dir': str(manager.cfg.user_profile_dir),
-        'user_model_dir': str(manager.cfg.user_model_dir),
+        'user_profiles_dir': str(manager.config.user_profile_dir),
+        'user_model_dir': str(manager.config.user_model_dir),
     }
