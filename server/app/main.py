@@ -1,8 +1,13 @@
 import os
 import logging
+from pathlib import Path
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
- 
+
+# Load .env from server/ directory regardless of where uvicorn is launched from
+load_dotenv(Path(__file__).parent.parent / '.env')
+
 from app.routers.vsl_ws import router as vsl_router
 from app.routers.vsl_ws_skeleton import router as vsl_skeleton_router
 from app.routers.enrollment import router as enrollment_router
