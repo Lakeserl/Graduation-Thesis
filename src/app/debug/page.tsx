@@ -1,16 +1,31 @@
 'use client';
 
+import { useClerkUser } from '@/components/context/ClerkUserContext';
+import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
 import { Button } from '@/components/ui/atoms/Button';
 import { toast } from '@/components/ui/display/Toast';
 import { CallingNotification } from '@/components/ui/features/CallingComponents/CallingNotification';
 import { StartCalling } from '@/components/ui/features/CallingComponents/StartCalling';
 import { VideoCalling } from '@/components/ui/features/CallingComponents/VideoCalling';
-import { useClerkUser } from '@/context/ClerkUserContext';
-import { fullNameParser } from '@/lib/utilities';
+import {
+	audioMediaConfig,
+	fullNameParser,
+	videoMediaConfig,
+} from '@/lib/utilities';
+import { useAuth } from '@clerk/nextjs';
 import { useCallback, useRef, useState } from 'react';
 
 export default function DebugPage() {
+	const { getToken } = useAuth();
 	const { user } = useClerkUser();
+	const {
+		selectedMicId,
+		selectedCamId,
+		micEnabled,
+		camEnabled,
+		selectMic,
+		selectCam,
+	} = useMediaDevicesContext();
 	const [count, setCount] = useState(0);
 	const [handler, setHandler] = useState<string[]>([]);
 	const [debugLocalStream, setDebugLocalStream] = useState<MediaStream | null>(
@@ -21,22 +36,26 @@ export default function DebugPage() {
 	const acquireLocalStream = useCallback(async () => {
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({
-				audio: true,
-				video: {
-					width: { ideal: 1280 },
-					height: { ideal: 720 },
-					facingMode: 'user',
-				},
+				audio: audioMediaConfig(selectedMicId),
+				video: videoMediaConfig(selectedCamId),
 			});
+
+			if (micEnabled === false)
+				stream.getAudioTracks().forEach((t) => (t.enabled = false));
+			if (camEnabled === false)
+				stream.getVideoTracks().forEach((t) => (t.enabled = false));
+
 			debugStreamRef.current = stream;
 			setDebugLocalStream(stream);
 			return stream;
 		} catch (err) {
 			console.error('Failed to get media stream:', err);
-			toast.error('Camera/mic permission denied');
+			toast.error(
+				'Failed to access camera and microphone. Please check permissions and try again.'
+			);
 			return null;
 		}
-	}, []);
+	}, [selectedMicId, selectedCamId, micEnabled, camEnabled]);
 
 	const releaseLocalStream = useCallback(() => {
 		if (debugStreamRef.current) {
@@ -45,6 +64,68 @@ export default function DebugPage() {
 		}
 		setDebugLocalStream(null);
 	}, []);
+
+	const handleMicDeviceChange = useCallback(
+		async (deviceId: string) => {
+			const stream = debugStreamRef.current;
+			if (!stream) return;
+			try {
+				const tempStream = await navigator.mediaDevices.getUserMedia({
+					audio: audioMediaConfig(deviceId),
+				});
+				const [newTrack] = tempStream.getAudioTracks();
+				if (!newTrack) return;
+
+				const [oldTrack] = stream.getAudioTracks();
+				newTrack.enabled = oldTrack?.enabled ?? true;
+
+				const newStream = new MediaStream();
+				newStream.addTrack(newTrack);
+				stream.getVideoTracks().forEach((t) => newStream.addTrack(t));
+
+				if (oldTrack) oldTrack.stop();
+
+				selectMic(deviceId);
+				debugStreamRef.current = newStream;
+				setDebugLocalStream(newStream);
+			} catch (err) {
+				console.error('[Debug] Failed to switch mic device:', err);
+				toast.error('Failed to switch microphone device.');
+			}
+		},
+		[selectMic]
+	);
+
+	const handleCamDeviceChange = useCallback(
+		async (deviceId: string) => {
+			const stream = debugStreamRef.current;
+			if (!stream) return;
+			try {
+				const tempStream = await navigator.mediaDevices.getUserMedia({
+					video: videoMediaConfig(deviceId),
+				});
+				const [newTrack] = tempStream.getVideoTracks();
+				if (!newTrack) return;
+
+				const [oldTrack] = stream.getVideoTracks();
+				newTrack.enabled = oldTrack?.enabled ?? true;
+
+				const newStream = new MediaStream();
+				stream.getAudioTracks().forEach((t) => newStream.addTrack(t));
+				newStream.addTrack(newTrack);
+
+				if (oldTrack) oldTrack.stop();
+
+				selectCam(deviceId);
+				debugStreamRef.current = newStream;
+				setDebugLocalStream(newStream);
+			} catch (err) {
+				console.error('[Debug] Failed to switch cam device:', err);
+				toast.error('Failed to switch camera device.');
+			}
+		},
+		[selectCam]
+	);
 
 	const addHandler = (key: string) => {
 		setHandler((prev) => (prev.includes(key) ? prev : [...prev, key]));
@@ -124,7 +205,7 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 					</div>
 					<div>
 						<p>Calling</p>
-						<div className='<div className="flex flex-row gap-0.5 flex-wrap">'>
+						<div className="flex flex-row gap-0.5 flex-wrap">
 							<Button onClick={() => addHandler('startCalling')} size="sm">
 								Start Calling
 							</Button>
@@ -142,6 +223,25 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 								size="sm"
 							>
 								Video Calling
+							</Button>
+						</div>
+					</div>
+					<div>
+						<p>Utilize</p>
+						<div className="flex flex-row gap-0.5 flex-wrap">
+							<Button
+								onClick={async () => {
+									addHandler('getToken:loading');
+									await new Promise((resolve) => setTimeout(resolve, 500)); // Simulate loading delay
+									const token = await getToken();
+									toast.info(`Current user token: ${token}`);
+									console.info('Current user token:', token);
+									removeHandler('getToken:loading');
+								}}
+								size="sm"
+								isLoading={handler.includes('getToken:loading')}
+							>
+								Get current user token
 							</Button>
 						</div>
 					</div>
@@ -190,6 +290,14 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 				onEndCall={() => {
 					removeHandler('videoCalling');
 					releaseLocalStream();
+				}}
+				onMicDeviceChange={handleMicDeviceChange}
+				onCamDeviceChange={handleCamDeviceChange}
+				onSpeechTranscript={(transcript) => {
+					console.log('Received speech transcript:', transcript);
+				}}
+				onSignLanguageTranscript={(word) => {
+					console.log(`Received sign language word:`, word);
 				}}
 			/>
 		</>

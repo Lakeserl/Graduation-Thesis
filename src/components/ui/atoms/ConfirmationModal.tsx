@@ -7,9 +7,9 @@ export interface ConfirmationModalProps {
 	onClose: () => void;
 	title: string;
 	description?: string;
-	/** Text for the confirm button. Default: "Confirm" */
+	/** Text for the confirm button. Default: "Xác nhận" */
 	confirmText?: string;
-	/** Text for the cancel button. Default: "Cancel" */
+	/** Text for the cancel button. Default: "Hủy" */
 	cancelText?: string;
 	onConfirm: () => void;
 	onCancel?: () => void;
@@ -24,8 +24,8 @@ export function ConfirmationModal({
 	onClose,
 	title,
 	description,
-	confirmText = 'Confirm',
-	cancelText = 'Cancel',
+	confirmText = 'Xác nhận',
+	cancelText = 'Hủy',
 	onConfirm,
 	onCancel,
 	variant = 'default',
@@ -66,7 +66,7 @@ export function ConfirmationModal({
 					disabled={isLoading}
 					className={`px-4 py-1.5 text-sm rounded-lg transition disabled:opacity-50 ${confirmClass}`}
 				>
-					{isLoading ? 'Loading…' : confirmText}
+					{isLoading ? 'Đang tải…' : confirmText}
 				</button>
 			</div>
 		</Modal>

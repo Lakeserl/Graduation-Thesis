@@ -171,16 +171,16 @@ export function FriendRequestsModal({
 		? {
 				title:
 					pendingAction.type === 'confirm'
-						? `Accept ${pendingAction.item.firstName}'s friend request?`
+						? `Chấp nhận lời mời kết bạn của ${pendingAction.item.firstName}?`
 						: pendingAction.type === 'decline'
-							? `Decline ${pendingAction.item.firstName}'s friend request?`
-							: `Cancel your request to ${pendingAction.item.firstName}?`,
+							? `Từ chối lời mời kết bạn của ${pendingAction.item.firstName}?`
+							: `Hủy lời mời kết bạn đến ${pendingAction.item.firstName}?`,
 				confirmText:
 					pendingAction.type === 'confirm'
-						? 'Accept'
+						? 'Chấp nhận'
 						: pendingAction.type === 'decline'
-							? 'Decline'
-							: 'Cancel Request',
+							? 'Từ chối'
+							: 'Hủy lời mời',
 				variant:
 					pendingAction.type === 'confirm'
 						? ('default' as const)
@@ -199,7 +199,7 @@ export function FriendRequestsModal({
 				className={`p-6 w-full max-w-md mx-4 flex flex-col ${isMobile ? 'h-[85vh]' : 'max-h-[85vh]'}`}
 			>
 				<h2 className="text-lg font-bold text-gray-900 mb-4 pr-6 shrink-0">
-					Friend Requests
+					Lời Mời Kết Bạn
 				</h2>
 
 				{/* Tabs */}
@@ -212,7 +212,7 @@ export function FriendRequestsModal({
 								: 'bg-white text-gray-600 hover:bg-gray-50'
 						}`}
 					>
-						Received
+						Đã nhận
 						{pendingReceivedCount > 0 && (
 							<span
 								className={`ml-1.5 px-1.5 py-0.5 text-xs rounded-full ${
@@ -233,7 +233,7 @@ export function FriendRequestsModal({
 								: 'bg-white text-gray-600 hover:bg-gray-50'
 						}`}
 					>
-						Sent
+						Đã gửi
 						{pendingSentCount > 0 && (
 							<span
 								className={`ml-1.5 px-1.5 py-0.5 text-xs rounded-full ${
@@ -252,7 +252,7 @@ export function FriendRequestsModal({
 				<SearchInput
 					value={searchQuery}
 					onChange={setSearchQuery}
-					placeholder="Search by name…"
+					placeholder="Tìm kiếm theo tên…"
 					className="mb-3 shrink-0"
 				/>
 
@@ -317,10 +317,10 @@ export function FriendRequestsModal({
 											}`}
 										>
 											{item.status === 'confirmed'
-												? 'Confirmed'
+												? 'Đã chấp nhận'
 												: item.status === 'declined'
-													? 'Declined'
-													: 'Cancelled'}
+													? 'Đã từ chối'
+													: 'Đã hủy'}
 										</span>
 									) : activeTab === 'received' ? (
 										/* Confirm / Decline buttons */
@@ -331,7 +331,7 @@ export function FriendRequestsModal({
 												}
 												className="px-3 py-1 text-xs font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition"
 											>
-												Confirm
+												Chấp nhận
 											</button>
 											<button
 												onClick={() =>
@@ -339,7 +339,7 @@ export function FriendRequestsModal({
 												}
 												className="px-3 py-1 text-xs font-medium bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition"
 											>
-												Decline
+												Từ chối
 											</button>
 										</div>
 									) : (
@@ -348,7 +348,7 @@ export function FriendRequestsModal({
 											onClick={() => setPendingAction({ item, type: 'cancel' })}
 											className="px-3 py-1 text-xs font-medium bg-red-100 text-red-600 rounded-lg hover:bg-red-200 transition shrink-0"
 										>
-											Cancel
+											Hủy
 										</button>
 									)}
 								</div>
@@ -380,7 +380,7 @@ export function FriendRequestsModal({
 					onClose={() => setPendingAction(null)}
 					title={confirmConfig.title}
 					confirmText={confirmConfig.confirmText}
-					cancelText="Go back"
+					cancelText="Quay lại"
 					variant={confirmConfig.variant}
 					onConfirm={handleConfirmAction}
 					isLoading={isActioning}

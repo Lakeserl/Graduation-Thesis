@@ -11,7 +11,10 @@ import {
 import { callLogService } from '@/services/callLog.service';
 import { friendshipService } from '@/services/friendship.service';
 import { userService } from '@/services/user.service';
-import { dispatchCallIncoming } from '@/websocket/gateway';
+import {
+	dispatchCallIncoming,
+	dispatchMessageCreate,
+} from '@/websocket/gateway';
 import { isSocketConnected } from '@/websocket/gateway/utils';
 import CallManager from '@/websocket/manager/CallManager';
 import { currentUser } from '@clerk/nextjs/server';
@@ -95,14 +98,14 @@ export async function POST(
 		};
 
 		// ── Create CallLog + CALL message ──────────────────────────────
-		const { callLog, message } = await callLogService.initiateCall(
+		const { callLog, message: newMessage } = await callLogService.initiateCall(
 			user.id,
 			receiverId
 		);
 
 		// ── Store active call session in memory for quick lookup when receiver accepts
 		const callManager = new CallManager({
-			messageId: message.id,
+			messageId: newMessage.id,
 			callId: callLog.id,
 			callerData: callerData,
 			callerSocketId: socketId,
@@ -117,7 +120,24 @@ export async function POST(
 			caller: callerData,
 		});
 
-		// todo: dispatch message update to show ringing state in message with metadata
+		const eventPayload = {
+			id: newMessage.id,
+			senderId: user.id,
+			receiverId,
+			content: '',
+			type: 'CALL',
+			createdAt: newMessage.createdAt.toISOString(),
+			metadata: JSON.stringify({
+				startedAt: callLog.startedAt.toISOString(),
+				endedAt: null,
+				status: 'MISSED',
+			}),
+		};
+		// Emit MESSAGE_CREATE to the receiver in real time
+		dispatchMessageCreate(receiverId, eventPayload);
+		// Also emit to the sender's other open clients (same user, different tab).
+		// The receiving client deduplicates by message id so there is no double-add.
+		dispatchMessageCreate(user.id, eventPayload);
 
 		return Response({
 			callLogId: callLog.id,

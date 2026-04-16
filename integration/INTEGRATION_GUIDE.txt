@@ -1,487 +1,630 @@
-================================================================================
-  HƯỚNG DẪN TÍCH HỢP VSL AI SERVER VỚI NEXT.JS VIDEO CALL
-================================================================================
+# Hướng Dẫn Tích Hợp VSL AI Server với Next.js
 
-Tác giả: Auto-generated
-Ngày: 2026-04-03
+> **Tác giả:** Auto-generated  
+> **Ngày cập nhật:** 2026-04-11  
+> **Mục đích:** Hướng dẫn FE/BE Next.js kết nối với AI Server để nhận dạng thủ ngữ (VSL) realtime qua WebSocket.
 
-Mục đích: Hướng dẫn bên Next.js app (project khác) kết nối với AI Server
-để thực hiện video call có nhận dạng thủ ngữ realtime + subtitle.
+---
 
-================================================================================
-  1. KIẾN TRÚC TỔNG QUAN
-================================================================================
+## 1. Kiến Trúc Tổng Quan
 
-  ┌─────────────────────────────────────────────────────────────┐
-  │  NEXT.JS APP (port 3000)                                   │
-  │                                                             │
-  │  ┌──────────┐    WebRTC P2P    ┌──────────┐                │
-  │  │ User A   │ ◄──────────────► │ User B   │                │
-  │  │ (ký thủ  │  Google STUN     │ (người   │                │
-  │  │  ngữ)    │  :19302          │  nghe)   │                │
-  │  └────┬─────┘                  └────┬─────┘                │
-  │       │                             │                       │
-  │       │ Canvas capture              │ Web Speech API        │
-  │       │ 10fps JPEG                  │ (speech-to-text)      │
-  │       ▼                             ▼                       │
-  │  ┌─────────────────────────────────────────┐               │
-  │  │          SUBTITLE DISPLAY               │               │
-  │  │  🤟 chào → xin lỗi → cảm ơn            │ ← từ AI      │
-  │  │  🎤 Xin chào bạn, tôi khỏe             │ ← từ Speech  │
-  │  └─────────────────────────────────────────┘               │
-  └───────────────┬─────────────────────────────────────────────┘
-                  │ WebSocket (JPEG binary frames)
-                  ▼
-  ┌─────────────────────────────────────────────────────────────┐
-  │  VSL AI SERVER - FastAPI (port 8000)                        │
-  │                                                             │
-  │  WS /ws/vsl  →  MediaPipe  →  BiLSTM  →  "chào" (0.85)    │
-  │                                                             │
-  │  REST APIs:                                                 │
-  │    POST /api/enrollment/calibrate                           │
-  │    POST /api/enrollment/finetune                            │
-  │    GET  /api/enrollment/status/{user_id}                    │
-  │    GET  /health                                             │
-  │    GET  /api/models/status                                  │
-  └─────────────────────────────────────────────────────────────┘
+```
+┌──────────────────────────────────────────────────────────────────┐
+│  NEXT.JS APP (port 3000)                                        │
+│                                                                  │
+│  ┌──────────┐    WebRTC P2P     ┌──────────┐                   │
+│  │ User A   │ ◄───────────────► │ User B   │                   │
+│  │ (ký thủ  │  Google STUN     │ (người   │                    │
+│  │  ngữ)    │  :19302          │  nghe)   │                    │
+│  └────┬─────┘                  └────┬─────┘                    │
+│       │                             │                           │
+│       │ MediaPipe (client-side)     │ Web Speech API            │
+│       │ → SerializedLandmarks       │ (speech-to-text)          │
+│       ▼                             ▼                           │
+│  ┌──────────────────────────────────────────┐                  │
+│  │          SUBTITLE DISPLAY                │                  │
+│  │  🤟 chào → xin lỗi → cảm ơn            │ ← từ AI          │
+│  │  🎤 Xin chào bạn, tôi khỏe             │ ← từ Speech      │
+│  └──────────────────────────────────────────┘                  │
+└───────────────┬──────────────────────────────────────────────────┘
+                │ WebSocket (JSON landmarks)
+                ▼
+┌──────────────────────────────────────────────────────────────────┐
+│  VSL AI SERVER - FastAPI (port 8000)                             │
+│                                                                  │
+│  WS /ws/vsl/landmarks  →  BiLSTM  →  "chào" (0.85)             │
+│                                                                  │
+│  REST APIs:                                                      │
+│    POST /api/enrollment/calibrate                                │
+│    POST /api/enrollment/finetune                                 │
+│    GET  /api/enrollment/status/{user_id}                         │
+│    GET  /health                                                  │
+└──────────────────────────────────────────────────────────────────┘
+```
 
+---
 
-================================================================================
-  2. LUỒNG DỮ LIỆU
-================================================================================
+## 2. Hai Chế Độ WebSocket
 
-  A. THỦ NGỮ → TEXT (người khiếm thính ký → hiện subtitle)
-     ──────────────────────────────────────────────────────
-     1. Camera stream → WebRTC (hiển thị cho đối phương)
-     2. Đồng thời: Canvas capture frame 10fps
-     3. Convert frame → JPEG blob
-     4. Gửi JPEG binary qua WebSocket → AI Server
-     5. AI Server trả: {"type":"word", "word":"chào", "confidence":0.85}
-     6. Hiển thị "chào" ở subtitle phía dưới video
-     7. Gửi subtitle cho đối phương qua Socket.IO / DataChannel
+AI Server cung cấp **2 endpoint WebSocket**:
 
-  B. GIỌNG NÓI → TEXT (người nghe nói → hiện subtitle)
-     ──────────────────────────────────────────────────
-     1. Microphone → Web Speech API (browser built-in)
-     2. SpeechRecognition.onresult → transcript text
-     3. Hiển thị text ở subtitle phía dưới video
-     4. Gửi text cho đối phương qua Socket.IO / DataChannel
+| Endpoint | Chế độ | Client gửi | Khi nào dùng |
+|----------|--------|------------|-------------|
+| `/ws/vsl` | **JPEG mode** | Binary JPEG frame | FE **không** chạy MediaPipe, server tự extract landmarks từ ảnh |
+| `/ws/vsl/landmarks` | **Landmarks mode** ⭐ | JSON `SerializedLandmarks` | FE **đã** chạy MediaPipe client-side, gửi landmarks trực tiếp |
 
+> [!IMPORTANT]
+> **Nên dùng `/ws/vsl/landmarks`** (Landmarks mode) vì:
+> - Tiết kiệm bandwidth (JSON ~2KB vs JPEG ~20KB/frame)
+> - Server không cần chạy MediaPipe → nhẹ hơn, scale tốt hơn
+> - Latency thấp hơn
 
-================================================================================
-  3. API REFERENCE
-================================================================================
+---
 
-  ┌─────────────────────────────────────────────────────────────┐
-  │  3.1  WEBSOCKET: REALTIME SIGN RECOGNITION                 │
-  └─────────────────────────────────────────────────────────────┘
+## 3. Data Format — `SerializedLandmarks`
 
-  URL:  ws://<AI_SERVER>:8000/ws/vsl?token=<JWT>&region=bac
+### 3.1. TypeScript Interfaces (FE đã có)
 
-  Query params:
-    - token  : JWT token (hiện dùng Clerk, có thể sửa)
-    - region : "bac" | "nam" | "trung"
+```typescript
+/** Extracted face-region data from the 478-point face mesh. */
+export interface SerializedFace {
+  lE:  [number, number, number][];   // Left eye contour — 16 points
+  rE:  [number, number, number][];   // Right eye contour — 16 points
+  lEb: [number, number, number][];   // Left eyebrow — 10 points
+  rEb: [number, number, number][];   // Right eyebrow — 10 points
+  m:   [number, number, number][];   // Mouth / lips contour — 49 points
+}
 
-  Client → Server:
-    - Gửi binary data (JPEG frame) mỗi 100ms (10fps)
-    - Frame size: 640x480 recommended
-    - JPEG quality: 70% (balance size/quality)
+/** Compact landmark payload — safe to JSON.stringify and send over WS. */
+export interface SerializedLandmarks {
+  f: SerializedFace | null;                          // Face regions
+  p: [number, number, number, number][] | null;      // 33 pose [x, y, z, visibility]
+  l: [number, number, number][] | null;              // 21 left-hand [x, y, z]
+  r: [number, number, number][] | null;              // 21 right-hand [x, y, z]
+  t: number;                                          // timestamp
+}
+```
 
-  Server → Client (JSON):
+### 3.2. Server sử dụng những field nào?
 
-    Kết nối thành công:
-    {
-      "type": "status",
-      "status": "ready",
-      "region": "bac",
-      "personalized": true/false
-    }
+| Field | Sử dụng? | Chi tiết |
+|-------|:--------:|---------|
+| **`p`** (pose) | ✅ **CÓ** | Lấy **25 điểm đầu** từ 33 pose landmarks. Chỉ dùng `[x, y, z]`, bỏ `visibility`. |
+| **`l`** (left hand) | ✅ **CÓ** | Dùng toàn bộ **21 điểm** `[x, y, z]` |
+| **`r`** (right hand) | ✅ **CÓ** | Dùng toàn bộ **21 điểm** `[x, y, z]` |
+| **`f`** (face) | ❌ **KHÔNG** | Model không sử dụng face data. Gửi hay không đều OK. |
+| **`t`** (timestamp) | ❌ **KHÔNG** | Server không cần. Gửi hay không đều OK. |
 
-    Nhận diện được từ:
-    {
-      "type": "word",
-      "word": "chào",
-      "confidence": 0.85,
-      "margin": 0.69,
-      "region": "bac",
-      "timestamp": 1712345678.9
-    }
+> [!NOTE]
+> Model AI sử dụng tổng cộng **67 landmarks × 3 tọa độ = 201 dimensions**:
+> - 25 pose (upper body) × 3 = 75 dims
+> - 21 left hand × 3 = 63 dims
+> - 21 right hand × 3 = 63 dims
 
-    Lỗi:
-    {
-      "type": "error",
-      "message": "..."
-    }
+### 3.3. Pose Landmarks — 25 Upper Body Points
 
-  ┌─────────────────────────────────────────────────────────────┐
-  │  3.2  REST: ENROLLMENT                                     │
-  └─────────────────────────────────────────────────────────────┘
+Server chỉ lấy **25 điểm đầu** từ 33 pose landmarks của MediaPipe:
 
-  A. Calibrate body (Step 1)
-     POST http://<AI_SERVER>:8000/api/enrollment/calibrate
-     Content-Type: multipart/form-data
+```
+Index │ Tên                    │ Ghi chú
+──────┼────────────────────────┼──────────────────
+  0   │ nose                   │
+  1   │ left_eye_inner         │
+  2   │ left_eye               │
+  3   │ left_eye_outer         │
+  4   │ right_eye_inner        │
+  5   │ right_eye              │
+  6   │ right_eye_outer        │
+  7   │ left_ear               │
+  8   │ right_ear              │
+  9   │ mouth_left             │
+ 10   │ mouth_right            │
+ 11   │ left_shoulder          │ ⭐ Dùng để normalize
+ 12   │ right_shoulder         │ ⭐ Dùng để normalize
+ 13   │ left_elbow             │
+ 14   │ right_elbow            │
+ 15   │ left_wrist             │
+ 16   │ right_wrist            │
+ 17   │ left_pinky             │
+ 18   │ right_pinky            │
+ 19   │ left_index             │
+ 20   │ right_index            │
+ 21   │ left_thumb             │
+ 22   │ right_thumb            │
+ 23   │ left_hip               │
+ 24   │ right_hip              │
+```
 
-     Fields:
-       - token  : JWT token (string)
-       - region : "bac" | "nam" | "trung" (string)
-       - video  : file MP4 ~30 giây (file upload)
+> [!TIP]
+> FE gửi đủ 33 điểm cũng không sao. Server tự cắt lấy 25 điểm đầu.
 
-     Response:
-     {
-       "success": true,
-       "user_id": "user_123",
-       "region": "bac",
-       "shoulder_width_mean": 0.4305,
-       "is_calibrated": true,
-       "message": "Calibration thành công!"
-     }
+---
 
-  B. Fine-tune model (Step 2)
-     POST http://<AI_SERVER>:8000/api/enrollment/finetune
-     Content-Type: multipart/form-data
+## 4. WebSocket API — `/ws/vsl/landmarks`
 
-     Fields:
-       - token   : JWT token (string)
-       - samples : JSON file với format:
-         {
-           "chào": {
-             "attempt_1": "<base64_encoded_mp4>",
-             "attempt_2": "<base64_encoded_mp4>"
-           },
-           "xinlỗi": {
-             "attempt_1": "<base64_encoded_mp4>",
-             "attempt_2": "<base64_encoded_mp4>"
-           }
-         }
+### 4.1. Kết Nối
 
-     Response:
-     {
-       "success": true,
-       "user_id": "user_123",
-       "model_path": "app/models/users/vsl_bilstm_bac_user_123.pth",
-       "words_trained": ["chào", "xinlỗi"],
-       "message": "Fine-tune xong 2 từ!"
-     }
+```
+ws://<AI_SERVER>:8000/ws/vsl/landmarks?token=<JWT>&region=bac
+```
 
-  C. Check enrollment status
-     GET http://<AI_SERVER>:8000/api/enrollment/status/{user_id}?token=<JWT>
+**Query parameters:**
 
-     Response:
-     {
-       "enrolled": true,
-       "user_id": "user_123",
-       "region": "bac",
-       "is_calibrated": true,
-       "is_finetuned": true,
-       "finetune_accuracy": 1.0,
-       "shoulder_width_mean": 0.4305
-     }
+| Param | Bắt buộc | Mô tả | Giá trị |
+|-------|:--------:|-------|--------|
+| `token` | ✅ | JWT token (Clerk) | string |
+| `region` | ❌ | Vùng miền model | `"bac"` (default) \| `"nam"` \| `"trung"` |
 
-  D. Health check
-     GET http://<AI_SERVER>:8000/health
+### 4.2. Luồng Giao Tiếp
 
-     Response:
-     {"status": "ok", "version": "3.0.0"}
+```
+Client                          Server
+  │                                │
+  │──── WS Connect ───────────────►│
+  │                                │
+  │◄── {"type":"status",           │
+  │     "status":"ready",          │
+  │     "region":"bac",            │
+  │     "mode":"landmarks"} ──────│
+  │                                │
+  │──── JSON.stringify({           │
+  │       p: [[x,y,z,v], ...],    │  (gửi liên tục ~10fps)
+  │       l: [[x,y,z], ...],      │
+  │       r: [[x,y,z], ...],      │
+  │       f: {...} | null,         │
+  │       t: 123456789             │
+  │     }) ───────────────────────►│
+  │                                │
+  │◄── {"type":"word",             │  (khi detect được từ)
+  │     "word":"chào",             │
+  │     "confidence": 0.85,        │
+  │     "region":"bac",            │
+  │     "timestamp": 1712345678.9} │
+  │                                │
+  │◄── {"type":"error",            │  (nếu lỗi)
+  │     "message":"..."} ─────────│
+  │                                │
+```
 
-  E. Models status
-     GET http://<AI_SERVER>:8000/api/models/status
+### 4.3. Server Response Messages
 
-     Response:
-     {
-       "models": {
-         "bac":   {"model_exists": true, "loaded": true},
-         "nam":   {"model_exists": true, "loaded": false},
-         "trung": {"model_exists": true, "loaded": false}
-       }
-     }
+**Kết nối thành công:**
+```json
+{
+  "type": "status",
+  "status": "ready",
+  "region": "bac",
+  "mode": "landmarks"
+}
+```
 
+**Nhận diện được từ:**
+```json
+{
+  "type": "word",
+  "word": "chào",
+  "confidence": 0.853,
+  "region": "bac",
+  "timestamp": 1712345678.9
+}
+```
 
-================================================================================
-  4. CODE MẪU CHO NEXT.JS
-================================================================================
+**Lỗi:**
+```json
+{
+  "type": "error",
+  "message": "Model load failed: ..."
+}
+```
 
-  ┌─────────────────────────────────────────────────────────────┐
-  │  4.1  REACT HOOK: useVSLRecognition.ts                     │
-  └─────────────────────────────────────────────────────────────┘
+### 4.4. WebSocket Close Codes
 
-  // hooks/useVSLRecognition.ts
+| Code | Ý nghĩa |
+|------|---------|
+| `4001` | Token không hợp lệ |
+| `4002` | Region không hợp lệ |
+| `4008` | Timeout (không gửi data trong 30s) |
 
-  import { useRef, useCallback, useState, useEffect } from 'react';
+---
 
-  const AI_SERVER = process.env.NEXT_PUBLIC_VSL_AI_URL || 'ws://localhost:8000';
+## 5. Code Mẫu Next.js
 
-  interface VSLWord {
-    word: string;
-    confidence: number;
-    timestamp: number;
-  }
+### 5.1. React Hook: `useVSLLandmarks.ts`
 
-  export function useVSLRecognition({
-    token,
-    region = 'bac',
-    fps = 10,
-    onWord,
-  }: {
-    token: string;
-    region?: string;
-    fps?: number;
-    onWord?: (w: VSLWord) => void;
-  }) {
-    const wsRef = useRef<WebSocket | null>(null);
-    const intervalRef = useRef<ReturnType<typeof setInterval>>();
-    const [connected, setConnected] = useState(false);
-    const [words, setWords] = useState<VSLWord[]>([]);
+```typescript
+// hooks/useVSLLandmarks.ts
 
-    const connect = useCallback((videoEl: HTMLVideoElement) => {
-      if (!token) return;
+import { useRef, useCallback, useState, useEffect } from 'react';
 
-      const ws = new WebSocket(
-        `${AI_SERVER}/ws/vsl?token=${encodeURIComponent(token)}&region=${region}`
-      );
-      wsRef.current = ws;
+const AI_SERVER_WS = process.env.NEXT_PUBLIC_VSL_AI_WS || 'ws://localhost:8000';
 
-      const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 480;
-      const ctx = canvas.getContext('2d')!;
+interface VSLWord {
+  word: string;
+  confidence: number;
+  region: string;
+  timestamp: number;
+}
 
-      ws.onopen = () => {
-        setConnected(true);
+interface UseVSLLandmarksOptions {
+  token: string;
+  region?: 'bac' | 'nam' | 'trung';
+  onWord?: (w: VSLWord) => void;
+  onError?: (msg: string) => void;
+  onStatusChange?: (connected: boolean) => void;
+}
 
-        // Capture + send frames
-        intervalRef.current = setInterval(() => {
-          if (videoEl.readyState >= 2 && ws.readyState === WebSocket.OPEN) {
-            ctx.drawImage(videoEl, 0, 0, 640, 480);
-            canvas.toBlob(
-              (blob) => {
-                if (blob && ws.readyState === WebSocket.OPEN) {
-                  blob.arrayBuffer().then((buf) => ws.send(buf));
-                }
-              },
-              'image/jpeg',
-              0.7
-            );
-          }
-        }, 1000 / fps);
-      };
+export function useVSLLandmarks({
+  token,
+  region = 'bac',
+  onWord,
+  onError,
+  onStatusChange,
+}: UseVSLLandmarksOptions) {
+  const wsRef = useRef<WebSocket | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [ready, setReady] = useState(false);
 
-      ws.onmessage = (event) => {
+  // Kết nối WebSocket
+  const connect = useCallback(() => {
+    if (!token || wsRef.current) return;
+
+    const url = `${AI_SERVER_WS}/ws/vsl/landmarks?token=${encodeURIComponent(token)}&region=${region}`;
+    const ws = new WebSocket(url);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      setConnected(true);
+      onStatusChange?.(true);
+      console.log('[VSL] WebSocket connected');
+    };
+
+    ws.onmessage = (event) => {
+      try {
         const msg = JSON.parse(event.data);
-        if (msg.type === 'word') {
-          const w: VSLWord = {
-            word: msg.word,
-            confidence: msg.confidence,
-            timestamp: msg.timestamp,
-          };
-          setWords((prev) => [...prev.slice(-50), w]);
-          onWord?.(w);
+
+        switch (msg.type) {
+          case 'status':
+            if (msg.status === 'ready') {
+              setReady(true);
+              console.log(`[VSL] Ready | region=${msg.region} mode=${msg.mode}`);
+            }
+            break;
+
+          case 'word':
+            onWord?.({
+              word: msg.word,
+              confidence: msg.confidence,
+              region: msg.region,
+              timestamp: msg.timestamp,
+            });
+            break;
+
+          case 'error':
+            onError?.(msg.message);
+            console.error('[VSL] Server error:', msg.message);
+            break;
         }
-      };
+      } catch (e) {
+        console.error('[VSL] Parse error:', e);
+      }
+    };
 
-      ws.onclose = () => {
-        setConnected(false);
-        if (intervalRef.current) clearInterval(intervalRef.current);
-      };
-    }, [token, region, fps, onWord]);
-
-    const disconnect = useCallback(() => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-      wsRef.current?.close();
+    ws.onclose = (event) => {
       setConnected(false);
-    }, []);
+      setReady(false);
+      wsRef.current = null;
+      onStatusChange?.(false);
+      console.log(`[VSL] WebSocket closed: code=${event.code} reason=${event.reason}`);
+    };
 
-    useEffect(() => () => disconnect(), [disconnect]);
+    ws.onerror = (event) => {
+      console.error('[VSL] WebSocket error:', event);
+      onError?.('WebSocket connection error');
+    };
+  }, [token, region, onWord, onError, onStatusChange]);
 
-    return { connect, disconnect, connected, words };
-  }
+  // Ngắt kết nối
+  const disconnect = useCallback(() => {
+    wsRef.current?.close();
+    wsRef.current = null;
+    setConnected(false);
+    setReady(false);
+  }, []);
 
+  // Gửi landmarks — GỌI HÀM NÀY MỖI FRAME (~10fps)
+  const sendLandmarks = useCallback((landmarks: SerializedLandmarks) => {
+    if (wsRef.current?.readyState !== WebSocket.OPEN) return;
+    wsRef.current.send(JSON.stringify(landmarks));
+  }, []);
 
-  ┌─────────────────────────────────────────────────────────────┐
-  │  4.2  SỬ DỤNG TRONG VIDEO CALL COMPONENT                   │
-  └─────────────────────────────────────────────────────────────┘
+  // Cleanup khi unmount
+  useEffect(() => () => disconnect(), [disconnect]);
 
-  // Trong component VideoCall.tsx
+  return {
+    connect,
+    disconnect,
+    sendLandmarks,
+    connected,
+    ready,
+  };
+}
 
-  const localVideoRef = useRef<HTMLVideoElement>(null);
+// ─── Type definitions ───────────────────────────────────────────
+
+export interface SerializedFace {
+  lE:  [number, number, number][];
+  rE:  [number, number, number][];
+  lEb: [number, number, number][];
+  rEb: [number, number, number][];
+  m:   [number, number, number][];
+}
+
+export interface SerializedLandmarks {
+  f: SerializedFace | null;
+  p: [number, number, number, number][] | null;
+  l: [number, number, number][] | null;
+  r: [number, number, number][] | null;
+  t: number;
+}
+```
+
+### 5.2. Sử Dụng Trong Component
+
+```tsx
+// components/VideoCall.tsx
+
+import { useRef, useState } from 'react';
+import { useVSLLandmarks, SerializedLandmarks } from '@/hooks/useVSLLandmarks';
+
+export default function VideoCall({ userToken, signalingSocket, remoteUserId }) {
   const [subtitles, setSubtitles] = useState<string[]>([]);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
 
-  const { connect, disconnect, connected } = useVSLRecognition({
+  const { connect, disconnect, sendLandmarks, connected, ready } = useVSLLandmarks({
     token: userToken,
     region: 'bac',
-    fps: 10,
     onWord: (w) => {
-      // Thêm từ mới vào subtitle
+      console.log(`✅ Detected: "${w.word}" (${(w.confidence * 100).toFixed(1)}%)`);
+
+      // Thêm vào subtitle
       setSubtitles(prev => [...prev.slice(-8), w.word]);
 
-      // Gửi subtitle cho đối phương qua Socket.IO
-      signalingSocket.emit('subtitle', {
+      // Gửi cho đối phương qua signaling
+      signalingSocket?.emit('subtitle', {
         to: remoteUserId,
         text: w.word,
         type: 'sign',
+        confidence: w.confidence,
       });
+    },
+    onError: (msg) => {
+      console.error('VSL Error:', msg);
     },
   });
 
-  // Khi bắt đầu call:
-  const startCall = async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: 640, height: 480 },
-      audio: true,
-    });
-    localVideoRef.current!.srcObject = stream;
-
-    // Setup WebRTC với Google STUN...
-    const pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-      ],
-    });
-    // ... (thêm tracks, tạo offer, exchange SDP qua signaling)
-
-    // Kết nối VSL AI
-    connect(localVideoRef.current!);
+  // Khi bắt đầu call → connect WS
+  const startRecognition = () => {
+    connect();
   };
 
-  // JSX - Subtitle display:
-  <div className="subtitle-bar">
-    {/* Thủ ngữ → Text */}
-    <div className="sign-subtitle">
-      🤟 {subtitles.join(' → ')}
+  // MediaPipe detect callback — GỌI MỖI FRAME
+  const onMediaPipeResults = (landmarks: SerializedLandmarks) => {
+    sendLandmarks(landmarks);
+  };
+
+  return (
+    <div>
+      <video ref={localVideoRef} autoPlay muted />
+
+      {/* Subtitle bar */}
+      <div className="subtitle-bar">
+        <span className="status">
+          {connected ? (ready ? '🟢 AI Ready' : '🟡 Loading...') : '🔴 Disconnected'}
+        </span>
+        <div className="sign-subtitle">
+          🤟 {subtitles.join(' → ')}
+        </div>
+      </div>
+
+      <button onClick={startRecognition} disabled={connected}>
+        {connected ? 'Connected' : 'Start VSL Recognition'}
+      </button>
     </div>
+  );
+}
+```
 
-    {/* Giọng nói → Text (Web Speech API) */}
-    <div className="speech-subtitle">
-      🎤 {speechText}
-    </div>
-  </div>
+### 5.3. Kết Hợp Với MediaPipe Client-Side
 
+```typescript
+// utils/mediapipe.ts
+// Ví dụ extract landmarks từ MediaPipe và gửi qua hook
 
-  ┌─────────────────────────────────────────────────────────────┐
-  │  4.3  WEB SPEECH API (cho người nghe)                       │
-  └─────────────────────────────────────────────────────────────┘
+import { SerializedLandmarks, SerializedFace } from '@/hooks/useVSLLandmarks';
 
-  // Hook or useEffect trong component
+/**
+ * Convert MediaPipe Holistic results → SerializedLandmarks
+ * Gọi hàm này trong MediaPipe onResults callback.
+ */
+export function serializeLandmarks(
+  results: any,  // MediaPipe HolisticResults
+  timestamp: number
+): SerializedLandmarks {
 
-  useEffect(() => {
-    const SpeechRecognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
+  // Pose: 33 điểm [x, y, z, visibility]
+  let p: [number, number, number, number][] | null = null;
+  if (results.poseLandmarks) {
+    p = results.poseLandmarks.map((lm: any) => [
+      lm.x, lm.y, lm.z, lm.visibility ?? 0
+    ]);
+  }
 
-    const recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = 'vi-VN';
+  // Left hand: 21 điểm [x, y, z]
+  let l: [number, number, number][] | null = null;
+  if (results.leftHandLandmarks) {
+    l = results.leftHandLandmarks.map((lm: any) => [lm.x, lm.y, lm.z]);
+  }
 
-    recognition.onresult = (event) => {
-      let transcript = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        transcript += event.results[i][0].transcript;
-      }
-      setSpeechText(transcript);
+  // Right hand: 21 điểm [x, y, z]
+  let r: [number, number, number][] | null = null;
+  if (results.rightHandLandmarks) {
+    r = results.rightHandLandmarks.map((lm: any) => [lm.x, lm.y, lm.z]);
+  }
 
-      // Gửi cho đối phương
-      signalingSocket.emit('subtitle', {
-        to: remoteUserId,
-        text: transcript,
-        type: 'speech',
-      });
-    };
+  // Face: optional, server KHÔNG dùng nhưng vẫn có thể gửi
+  let f: SerializedFace | null = null;
+  // ... (serialize face nếu cần)
 
-    recognition.start();
-    return () => recognition.stop();
-  }, []);
+  return { f, p, l, r, t: timestamp };
+}
+```
 
+### 5.4. Ví Dụ Một Frame Data Thực Tế
 
-================================================================================
-  5. ENVIRONMENT VARIABLES
-================================================================================
+```json
+{
+  "p": [
+    [0.512, 0.234, -0.021, 0.99],
+    [0.518, 0.220, -0.025, 0.98],
+    [0.520, 0.222, -0.024, 0.97],
+    "... (33 phần tử tổng cộng)"
+  ],
+  "l": [
+    [0.620, 0.510, -0.015],
+    [0.625, 0.490, -0.018],
+    "... (21 phần tử tổng cộng)"
+  ],
+  "r": [
+    [0.380, 0.520, -0.012],
+    [0.375, 0.500, -0.016],
+    "... (21 phần tử tổng cộng)"
+  ],
+  "f": null,
+  "t": 1712345678900
+}
+```
 
-  Bên Next.js (.env.local):
-  ─────────────────────────
-  NEXT_PUBLIC_VSL_AI_URL=ws://localhost:8000
+> [!NOTE]
+> **Giá trị tọa độ:** MediaPipe trả về normalized `[0, 1]` range — `x` và `y` là tỷ lệ so với kích thước ảnh, `z` là depth tương đối. **GỬI NGUYÊN, KHÔNG CẦN SCALE.**
 
-  Bên AI Server (.env):
-  ─────────────────────
-  ALLOWED_ORIGINS=http://localhost:3000,https://your-domain.com
+---
 
+## 6. So Sánh 2 Mode: JPEG vs Landmarks
 
-================================================================================
-  6. CÁCH CHẠY
-================================================================================
+| Tiêu chí | `/ws/vsl` (JPEG) | `/ws/vsl/landmarks` ⭐ |
+|----------|:-:|:-:|
+| Client gửi | Binary JPEG (~20KB) | JSON text (~2KB) |
+| Bandwidth | 🔴 Cao (200KB/s @10fps) | 🟢 Thấp (20KB/s) |
+| Server load | 🔴 Cao (chạy MediaPipe) | 🟢 Thấp (chỉ inference) |
+| Latency | 🟡 Trung bình | 🟢 Thấp |
+| FE complexity | 🟢 Đơn giản (chỉ capture frame) | 🟡 Cần chạy MediaPipe client-side |
+| Accuracy | Giống nhau | Giống nhau |
 
-  Terminal 1 — AI Server:
-  ──────────────────────
-  cd server
-  uvicorn app.main:app --host 0.0.0.0 --port 8000
+---
 
-  Terminal 2 — Next.js App:
-  ────────────────────────
-  cd your-nextjs-project
-  npm run dev
+## 7. Environment Variables
 
-  Test kết nối:
-  ────────────
-  curl http://localhost:8000/health
-  # → {"status":"ok","version":"3.0.0"}
+### Next.js (`.env.local`):
+```env
+NEXT_PUBLIC_VSL_AI_WS=ws://localhost:8000
+```
 
+### AI Server (`.env`):
+```env
+ALLOWED_ORIGINS=http://localhost:3000,https://your-domain.com
+```
 
-================================================================================
-  7. CÁC TỪ CÓ TRONG MODEL (ĐÃ VERIFY)
-================================================================================
+---
 
-  Model region "bac" có 3271 từ. Một số từ phổ biến:
+## 8. Cách Chạy
 
-  Từ              │ Class ID
-  ────────────────┼─────────
-  chào            │ 492
-  chàomừng        │ 494
-  xinlỗi          │ 2891
-  bạn             │ 291
-  giúpđỡ          │ 1071
-  cha             │ (có)
-  chamẹ           │ (có)
-  ănuống          │ (có)
-  bạntrai         │ (có)
-  bạngái          │ (có)
+```bash
+# Terminal 1 — AI Server:
+cd server
+uvicorn app.main:app --host 0.0.0.0 --port 8000
 
-  Lưu ý: Từ trong label_map KHÔNG có dấu cách (vd: "xinlỗi" chứ không
-  phải "xin lỗi"). Khi hiển thị subtitle nên tự thêm dấu cách lại.
+# Terminal 2 — Next.js App:
+cd your-nextjs-project
+npm run dev
+```
 
+**Test kết nối:**
+```bash
+curl http://localhost:8000/health
+# → {"status":"ok","version":"3.0.0"}
+```
 
-================================================================================
-  8. LƯU Ý QUAN TRỌNG
-================================================================================
+---
 
-  a) JWT AUTH:
-     Server hiện dùng Clerk JWT (verify qua api.clerk.dev).
-     Nếu Next.js app dùng NextAuth hoặc auth khác, cần sửa hàm
-     verify_clerk_token() trong server/app/routers/vsl_ws.py
-     Hoặc tạm disable auth để test nhanh.
+## 9. Lưu Ý Quan Trọng
 
-  b) FRAME RATE:
-     Gửi 10fps là ĐỦ. Gửi nhiều hơn chỉ tốn bandwidth.
-     JPEG quality 70% (~15-30KB/frame) là tối ưu.
+> [!WARNING]
+> ### JWT Authentication
+> Server hiện dùng **Clerk JWT** (verify qua `api.clerk.dev`).  
+> Nếu Next.js dùng auth khác (NextAuth, Supabase...), cần sửa hàm `verify_clerk_token()` trong `server/app/routers/vsl_ws.py`.  
+> Hoặc **tạm bypass auth để test nhanh**.
 
-  c) ENROLLMENT:
-     Để kết quả tốt nhất, cho user enrollment TRƯỚC khi video call.
-     Tạo trang /enrollment riêng trong Next.js app.
-     Flow: Calibrate (30s video) → Ký mẫu 3-5 từ → Fine-tune → Done.
+> [!IMPORTANT]
+> ### Frame Rate
+> Gửi **~10fps** là đủ. Gửi nhiều hơn chỉ tốn tài nguyên.  
+> Server sử dụng **motion detection** để tự detect khi nào user bắt đầu/kết thúc ký, nên không cần lo về timing.
 
-  d) CORS:
-     Khi deploy production, đặt ALLOWED_ORIGINS trong .env của AI server.
+> [!TIP]
+> ### Khi tay không visible
+> Nếu MediaPipe không detect được tay → gửi `l: null` hoặc `r: null`.  
+> Server sẽ tự fill với zeros (tay ở vị trí neutral). Đây là behavior bình thường.
 
-  e) SUBTITLE SYNC:
-     Subtitle chỉ hiện ở client gửi frame. Để đối phương cũng thấy,
-     gửi detected word qua Socket.IO hoặc WebRTC DataChannel.
+> [!NOTE]
+> ### Timeout
+> Nếu client không gửi data trong **30 giây**, server sẽ tự đóng WebSocket (code `4008`).  
+> Nên gửi ít nhất 1 frame mỗi 20s kể cả khi user không ký (gửi null hands cũng được).
 
-  f) DEPLOY:
-     AI Server cần GPU (CUDA) để inference nhanh.
-     Có thể deploy trên:
-     - Google Cloud (T4 GPU)
-     - AWS (g4dn instance)
-     - Hoặc chạy local nếu máy có GPU
+### Label Format
 
-================================================================================
-  HẾT
-================================================================================
+Từ trong model **KHÔNG có dấu cách**:
+- `"xinlỗi"` chứ không phải `"xin lỗi"`
+- `"chàomừng"` chứ không phải `"chào mừng"`
+
+**Khi hiển thị subtitle, nên tự thêm dấu cách nếu cần.**
+
+---
+
+## 10. Checklist Tích Hợp
+
+- [ ] Setup env var `NEXT_PUBLIC_VSL_AI_WS`
+- [ ] Chạy MediaPipe client-side (hoặc dùng JPEG mode)
+- [ ] Implement `useVSLLandmarks` hook (hoặc adapt theo code mẫu)
+- [ ] Kết nối WS khi user join video call
+- [ ] Gửi landmarks mỗi frame (~10fps)
+- [ ] Handle `"word"` message → hiển thị subtitle
+- [ ] Handle `"error"` message → hiển thị lỗi
+- [ ] Handle reconnect khi WS bị đóng
+- [ ] Gửi subtitle cho đối phương qua signaling
+- [ ] Test với AI Server chạy local
+
+---
+
+## 11. REST APIs (Enrollment — Optional)
+
+### Calibrate body (Step 1)
+```
+POST /api/enrollment/calibrate
+Content-Type: multipart/form-data
+
+Fields: token, region, video (MP4 ~30s)
+```
+
+### Fine-tune model (Step 2)
+```
+POST /api/enrollment/finetune
+Content-Type: multipart/form-data
+
+Fields: token, samples (JSON file)
+```
+
+### Check status
+```
+GET /api/enrollment/status/{user_id}?token=<JWT>
+```
+
+> Chi tiết đầy đủ xem file `INTEGRATION_GUIDE.txt` (phiên bản cũ).

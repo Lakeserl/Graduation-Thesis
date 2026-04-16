@@ -26,6 +26,8 @@ export function GatewayListener() {
 	const store = useAppStore();
 	const {
 		socket,
+		incomingCall,
+		outgoingCall,
 		setIncomingCall,
 		setOutgoingCall,
 		setIsActingCall,
@@ -41,14 +43,18 @@ export function GatewayListener() {
 	const onCallAcceptedRef = useRef(onCallAccepted);
 	const onCalleeReceivedSignalRef = useRef(onCalleeReceivedSignal);
 	const onCallerReceivedAnswerRef = useRef(onCallerReceivedAnswer);
+	const inComingCallRef = useRef(incomingCall);
+	const outgoingCallRef = useRef(outgoingCall);
 	useLayoutEffect(() => {
 		onCallAcceptedRef.current = onCallAccepted;
 		onCalleeReceivedSignalRef.current = onCalleeReceivedSignal;
 		onCallerReceivedAnswerRef.current = onCallerReceivedAnswer;
+		inComingCallRef.current = incomingCall;
+		outgoingCallRef.current = outgoingCall;
 	});
 
-	const { updateConversation } = conversationsActions;
-	const { addMessage } = messagesActions;
+	const { updateConversation, updateCallLastMessage } = conversationsActions;
+	const { addMessage, updateCallMessage } = messagesActions;
 	const {
 		addOrUpdateRequest,
 		addFriends,
@@ -195,9 +201,24 @@ export function GatewayListener() {
 				 * the callee start the WebRTC connection
 				 */
 				case GatewayEvent.CALL_ACCEPTED: {
-					const { callLogId } = payload.d;
+					const { callLogId, messageId } = payload.d;
 					setIsActingCall(true);
-					// todo: update state of calling message in message redux.
+
+					const userId =
+						inComingCallRef.current?.caller.userId ||
+						outgoingCallRef.current?.callee.userId;
+					if (userId) {
+						const updatePayload = {
+							userId,
+							messageId,
+							updates: {
+								status: 'ANSWERED' as const,
+							},
+						};
+						dispatch(updateCallMessage(updatePayload));
+						dispatch(updateCallLastMessage(updatePayload));
+					}
+
 					onCallAcceptedRef.current({ callLogId });
 					setIsCallAccepted(true);
 					break;
@@ -211,7 +232,24 @@ export function GatewayListener() {
 				 * so we don't assume the perspective and just clear the incoming call state.
 				 */
 				case GatewayEvent.CALL_REJECTED: {
-					// todo: update state of calling message in message redux.
+					const { messageId, reason } = payload.d;
+					const userId =
+						inComingCallRef.current?.caller.userId ||
+						outgoingCallRef.current?.callee.userId;
+					if (userId) {
+						const updatePayload = {
+							userId,
+							messageId,
+							updates: {
+								status: reason.toUpperCase() as Parameters<
+									typeof updateCallMessage
+								>[0]['updates']['status'],
+							},
+						};
+						dispatch(updateCallMessage(updatePayload));
+						dispatch(updateCallLastMessage(updatePayload));
+					}
+
 					setIncomingCall(null);
 					setOutgoingCall(null);
 					setIsActingCall(false);
@@ -251,8 +289,23 @@ export function GatewayListener() {
 				 * * The server will emit this event when it detects a call has ended, either by explicit hang-up or by timeout/disconnect.
 				 */
 				case GatewayEvent.CALL_ENDED: {
-					const { callLogId, messageId, startedAt, endedAt } = payload.d;
-					// todo: update state of calling message in message redux.
+					const { messageId, startedAt, endedAt } = payload.d;
+					const userId =
+						inComingCallRef.current?.caller.userId ||
+						outgoingCallRef.current?.callee.userId;
+					if (userId) {
+						const updatePayload = {
+							userId,
+							messageId,
+							updates: {
+								startedAt,
+								endedAt,
+								status: 'COMPLETED' as const,
+							},
+						};
+						dispatch(updateCallMessage(updatePayload));
+						dispatch(updateCallLastMessage(updatePayload));
+					}
 
 					setIncomingCall(null);
 					setOutgoingCall(null);
@@ -291,10 +344,14 @@ export function GatewayListener() {
 		removeFriend,
 		setBeBlocked,
 		removeBeBlocked,
+		inComingCallRef,
+		outgoingCallRef,
 		setIncomingCall,
 		setOutgoingCall,
 		setIsActingCall,
 		setIsCallAccepted,
+		updateCallLastMessage,
+		updateCallMessage,
 	]);
 
 	return null;

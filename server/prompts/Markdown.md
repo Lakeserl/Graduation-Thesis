@@ -27,23 +27,27 @@
 ## 1. Project Overview
 
 ### Objective
+
 Real-time Vietnamese Sign Language (VSL) recognition system for video calls:
+
 - **Deaf person signs** → system recognizes → displays subtitle text for the hearing person
 - **Hearing person speaks** → Whisper STT → displays text for the deaf person to read
 
 ### Tech Stack
-| Component | Technology |
-|-----------|-----------|
-| AI Server | Python FastAPI |
+
+| Component               | Technology          |
+| ----------------------- | ------------------- |
+| AI Server               | Python FastAPI      |
 | Frontend + Chat Backend | Next.js (fullstack) |
-| Model | Bi-LSTM + Attention |
-| Landmark Extraction | MediaPipe Holistic |
-| Speech-to-Text | OpenAI Whisper |
-| Authentication | Clerk |
-| Hardware (Train) | Kaggle T4 x2 |
-| Hardware (Local) | AMD Radeon |
+| Model                   | Bi-LSTM + Attention |
+| Landmark Extraction     | MediaPipe Holistic  |
+| Speech-to-Text          | OpenAI Whisper      |
+| Authentication          | Clerk               |
+| Hardware (Train)        | Kaggle T4 x2        |
+| Hardware (Local)        | AMD Radeon          |
 
 ### Responsibilities
+
 - **AI/Backend Team**: Python FastAPI AI server (entire AI pipeline)
 - **Frontend Team**: Next.js fullstack (UI, chat, video call)
 
@@ -94,6 +98,7 @@ Real-time Vietnamese Sign Language (VSL) recognition system for video calls:
 **Client → Server:** Binary JPEG frames (every 100ms = 10fps)
 
 **Server → Client:** JSON messages
+
 ```json
 // When a word is recognized
 {"type": "word", "word": "you", "confidence": 0.94, "timestamp": 1234567890}
@@ -108,19 +113,22 @@ Real-time Vietnamese Sign Language (VSL) recognition system for video calls:
 ## 3. Dataset & Data Pipeline
 
 ### Data Source
+
 - **URL**: https://qipedc.moet.gov.vn/dictionary
 - **Raw**: ~4362 videos, word-level dictionary
 - **Format**: MP4 videos, contains 3 regional dialects (North/South/Central)
 
 ### Processing Decisions
-| Decision | Reason |
-|-----------|-------|
-| `include_region=False` | Merge N/S/C into 1 label → accuracy > number of words |
-| `MIN_VIDEOS_PER_CLASS=3` | 83% of classes only have 1 video → untrainable |
-| `TARGET_FRAMES=120` | Preserve enough temporal info |
-| `NUM_AUGMENTATIONS=15` | Mirror + noise + dropout combinations |
+
+| Decision                 | Reason                                                |
+| ------------------------ | ----------------------------------------------------- |
+| `include_region=False`   | Merge N/S/C into 1 label → accuracy > number of words |
+| `MIN_VIDEOS_PER_CLASS=3` | 83% of classes only have 1 video → untrainable        |
+| `TARGET_FRAMES=120`      | Preserve enough temporal info                         |
+| `NUM_AUGMENTATIONS=15`   | Mirror + noise + dropout combinations                 |
 
 ### Landmark Extraction (MediaPipe Holistic)
+
 ```
 Input: Video frame (BGR)
 Output: 201-dim vector
@@ -141,6 +149,7 @@ Post-processing:
 > Use `N_UPPER_BODY_POSE=25`, not 33!
 
 ### Dataset Statistics (v2 final)
+
 ```
 Unique labels (classes) : 489 VSL + 1 background = 490
 Total videos kept       : 1,475 / 4,362
@@ -163,6 +172,7 @@ SPLIT (no leakage ✅):
 ```
 
 ### Output Structure
+
 ```
 data/Dataset_Processed_v2/
 ├── sequences/
@@ -182,30 +192,31 @@ data/Dataset_Processed_v2/
 ```
 
 ### Augmentation Strategies (15 total)
-| ID | Strategy |
-|----|----------|
-| 0-1 | Minor rotation (±5°) |
-| 2-3 | Scale (0.85-1.15) |
-| 4-5 | Translate (±0.05) |
-| 6-7 | Time warp (0.8-1.2) |
-| 8 | Rotate + Scale combo |
-| 9 | Mirror (swap L/R hand) |
-| 10 | Gaussian noise (σ=0.008) |
-| 11 | Landmark dropout (4%) |
-| 12 | Mirror + Rotate |
-| 13 | Mirror + Scale |
-| 14 | Noise + Time warp |
+
+| ID  | Strategy                 |
+| --- | ------------------------ |
+| 0-1 | Minor rotation (±5°)     |
+| 2-3 | Scale (0.85-1.15)        |
+| 4-5 | Translate (±0.05)        |
+| 6-7 | Time warp (0.8-1.2)      |
+| 8   | Rotate + Scale combo     |
+| 9   | Mirror (swap L/R hand)   |
+| 10  | Gaussian noise (σ=0.008) |
+| 11  | Landmark dropout (4%)    |
+| 12  | Mirror + Rotate          |
+| 13  | Mirror + Scale           |
+| 14  | Noise + Time warp        |
 
 ### Background Class (class_id=489)
 
 Required to handle **epenthesis** (hand movements between signs).
 
-| Source | Samples | Description |
-|--------|---------|-------------|
-| Static | 500 | VSL pose + zero hands + noise |
-| Transition | 500 | tail(seq_A) + interpolate + head(seq_B) |
-| HaGRID | 1,500 | Real images without signs (112,691 JPEGs) |
-| Transition extra | 1,000 | Additional epenthesis samples |
+| Source           | Samples | Description                               |
+| ---------------- | ------- | ----------------------------------------- |
+| Static           | 500     | VSL pose + zero hands + noise             |
+| Transition       | 500     | tail(seq_A) + interpolate + head(seq_B)   |
+| HaGRID           | 1,500   | Real images without signs (112,691 JPEGs) |
+| Transition extra | 1,000   | Additional epenthesis samples             |
 
 **HaGRID dataset**: `innominate817/hagrid-classification-512p-no-gesture` (Kaggle)  
 Path: `data/hagrid/no_gesture/hagrid-classification-512p-no-gesture/no_gesture/`
@@ -249,6 +260,7 @@ Input: (batch, 120, 201)
 ```
 
 **Why Bi-LSTM instead of Transformer:**
+
 - Lighter → faster inference (<50ms target)
 - Performs well with sequential temporal data
 - Attention solves the epenthesis problem
@@ -256,7 +268,9 @@ Input: (batch, 120, 201)
 **Parameters**: 4,582,762
 
 ### Loss Function
+
 **Label Smoothing Cross Entropy** (smoothing=0.1)
+
 - 90% probability for the correct class
 - 10% distributed equally to the remaining classes
 - Prevents overconfidence, improves generalization
@@ -266,6 +280,7 @@ Input: (batch, 120, 201)
 ## 5. Training
 
 ### Config
+
 ```python
 HIDDEN_DIM      = 256
 NUM_LAYERS      = 3
@@ -285,12 +300,14 @@ GRAD_CLIP       = 1.0
 ```
 
 ### Kaggle Setup
+
 1. Upload `Dataset_Processed_v2.zip` → Kaggle Dataset named `vsl-processed-v2`
 2. Create notebook → Add dataset → GPU T4 x2
 3. `DATA_PATH = '/kaggle/input/datasets/lakeserl/vsl-processed-v2/Dataset_Processed_v2'`
 4. Run `train.py`
 
 ### Training Results
+
 ```
 Best checkpoint : epoch 49
 Best val F1     : 0.4532
@@ -311,6 +328,7 @@ TEST SET:
 ## 6. Inference Engine
 
 ### Pipeline
+
 ```
 Video frame (BGR)
       │
@@ -347,6 +365,7 @@ PredictionResult(word, class_id, confidence, timestamp)
 ```
 
 ### Inference Config
+
 ```python
 window_size          = 120      # frames
 stride               = 10       # frames per slide
@@ -358,6 +377,7 @@ cooldown_s           = 2.0      # debounce seconds
 ```
 
 ### Usage
+
 ```python
 engine = VSLInferenceEngine()
 engine.load()
@@ -372,6 +392,7 @@ result = engine.push_landmark(landmark_201dim)
 ```
 
 ### Test Commands
+
 ```bash
 # Test with webcam
 python -m app.pipelines.inference --webcam --confidence 0.3
@@ -403,6 +424,7 @@ for label_id in [50, 103, 109]:
 ## 7. Backend — FastAPI
 
 ### Project Structure
+
 ```
 server/
 ├── app/
@@ -423,6 +445,7 @@ server/
 ```
 
 ### WebSocket Handler (vsl_ws.py) — TODO
+
 ```python
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
 from app.pipelines.inference import VSLInferenceEngine, InferenceConfig
@@ -466,6 +489,7 @@ async def vsl_websocket(websocket: WebSocket, token: str = Query(...)):
 ```
 
 ### main.py
+
 ```python
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -491,67 +515,71 @@ def health():
 ## 8. Frontend — Next.js
 
 ### WebSocket Client
+
 ```javascript
 // hooks/useVSLWebSocket.js
-import { useEffect, useRef, useState } from 'react'
-import { useAuth } from '@clerk/nextjs'
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '@clerk/nextjs';
 
 export function useVSLWebSocket() {
-  const { getToken } = useAuth()
-  const ws = useRef(null)
-  const [subtitles, setSubtitles] = useState([])
-  const videoRef = useRef(null)
-  const canvasRef = useRef(null)
-  const intervalRef = useRef(null)
+	const { getToken } = useAuth();
+	const ws = useRef(null);
+	const [subtitles, setSubtitles] = useState([]);
+	const videoRef = useRef(null);
+	const canvasRef = useRef(null);
+	const intervalRef = useRef(null);
 
-  const connect = async () => {
-    const token = await getToken()
-    ws.current = new WebSocket(
-      `wss://ai.yourdomain.com/ws/vsl?token=${token}`
-    )
+	const connect = async () => {
+		const token = await getToken();
+		ws.current = new WebSocket(`wss://ai.yourdomain.com/ws/vsl?token=${token}`);
 
-    ws.current.onmessage = (event) => {
-      const data = JSON.parse(event.data)
-      if (data.type === 'word') {
-        setSubtitles(prev => [...prev, data.word])
-      }
-    }
+		ws.current.onmessage = (event) => {
+			const data = JSON.parse(event.data);
+			if (data.type === 'word') {
+				setSubtitles((prev) => [...prev, data.word]);
+			}
+		};
 
-    // Send frames at 10fps
-    intervalRef.current = setInterval(() => {
-      const canvas = canvasRef.current
-      const video  = videoRef.current
-      if (!canvas || !video) return
+		// Send frames at 10fps
+		intervalRef.current = setInterval(() => {
+			const canvas = canvasRef.current;
+			const video = videoRef.current;
+			if (!canvas || !video) return;
 
-      const ctx = canvas.getContext('2d')
-      ctx.drawImage(video, 0, 0, 320, 240)
-      canvas.toBlob(blob => {
-        if (ws.current?.readyState === WebSocket.OPEN) {
-          ws.current.send(blob)
-        }
-      }, 'image/jpeg', 0.7)
-    }, 100)
-  }
+			const ctx = canvas.getContext('2d');
+			ctx.drawImage(video, 0, 0, 320, 240);
+			canvas.toBlob(
+				(blob) => {
+					if (ws.current?.readyState === WebSocket.OPEN) {
+						ws.current.send(blob);
+					}
+				},
+				'image/jpeg',
+				0.7
+			);
+		}, 100);
+	};
 
-  const disconnect = () => {
-    clearInterval(intervalRef.current)
-    ws.current?.close()
-    setSubtitles([])
-  }
+	const disconnect = () => {
+		clearInterval(intervalRef.current);
+		ws.current?.close();
+		setSubtitles([]);
+	};
 
-  return { connect, disconnect, subtitles, videoRef, canvasRef }
+	return { connect, disconnect, subtitles, videoRef, canvasRef };
 }
 ```
 
 ### Subtitle Display Component
+
 ```jsx
 // components/VSLSubtitle.jsx
 export function VSLSubtitle({ subtitles }) {
-  return (
-    <div className="subtitle-bar">
-      <p>{subtitles.slice(-10).join(' ')}</p>
-    </div>
-  )
+	return (
+		<div className="subtitle-bar">
+			<p>{subtitles.slice(-10).join(' ')}</p>
+		</div>
+	);
 }
 ```
 
@@ -560,6 +588,7 @@ export function VSLSubtitle({ subtitles }) {
 ## 9. Authentication — Clerk
 
 ### Flow
+
 ```
 1. User login via Clerk (Next.js)
 2. Clerk creates session token
@@ -569,6 +598,7 @@ export function VSLSubtitle({ subtitles }) {
 ```
 
 ### FastAPI Verify Clerk Token
+
 ```python
 import httpx
 from jose import jwt
@@ -585,6 +615,7 @@ async def verify_clerk_token(token: str) -> dict:
 ```
 
 ### Environment Variables
+
 ```bash
 # FastAPI .env
 CLERK_SECRET_KEY=sk_...
@@ -601,6 +632,7 @@ NEXT_PUBLIC_AI_WS_URL=wss://ai.yourdomain.com
 ## 10. Deployment
 
 ### Infrastructure
+
 ```
 yourdomain.com        → Vercel (Next.js)
 ai.yourdomain.com     → VPS Ubuntu (FastAPI)
@@ -608,6 +640,7 @@ ai.yourdomain.com     → VPS Ubuntu (FastAPI)
 ```
 
 ### Nginx Config (FastAPI)
+
 ```nginx
 server {
     listen 443 ssl;
@@ -627,6 +660,7 @@ server {
 ```
 
 ### Docker
+
 ```bash
 # Build & run FastAPI
 docker-compose up -d
@@ -645,25 +679,30 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ## 11. Results & Metrics
 
 ### Model Performance
-| Metric | Value | Note |
-|--------|-------|------|
-| Test Accuracy | 63.34% | 490 classes |
-| F1 Macro | 0.4247 | Unweighted avg |
-| F1 Weighted | 0.5999 | Weighted by support |
-| Inference Latency | 7.55ms | CPU, single sample |
-| Background FPR | 0.57% | False subtitle rate |
-| Model Size | ~18MB | 4.5M parameters |
+
+| Metric            | Value  | Note                |
+| ----------------- | ------ | ------------------- |
+| Test Accuracy     | 63.34% | 490 classes         |
+| F1 Macro          | 0.4247 | Unweighted avg      |
+| F1 Weighted       | 0.5999 | Weighted by support |
+| Inference Latency | 7.55ms | CPU, single sample  |
+| Background FPR    | 0.57%  | False subtitle rate |
+| Model Size        | ~18MB  | 4.5M parameters     |
 
 ### Thesis Framing
+
 > **"First word-level isolated sign language recognition baseline for VSL MOET dataset, enabling future continuous SLR research"**
 
 This is the **first VSL system** trained on the MOET dataset — there are no baselines for direct comparison, making these metrics state-of-the-art on this dataset.
 
 ### Demo Script for Reviewers
+
 Sign each word, and let your hands rest down naturally for ~0.5-1 seconds between each word:
+
 ```
 [you] → (rest) → [want] → (rest) → [eat] → (rest) → [no?]
 ```
+
 The system will automatically detect the resting pauses using the background class.
 
 ---
@@ -671,24 +710,27 @@ The system will automatically detect the resting pauses using the background cla
 ## 12. Files & Codebase
 
 ### Completed Files
-| File | Description | Status |
-|------|-------------|--------|
-| `app/pipelines/data_processer.py` | Data processing v2 | ✅ Done |
-| `app/pipelines/background_generator.py` | Background class gen | ✅ Done |
-| `app/pipelines/inference.py` | Inference engine | ✅ Done (testing) |
-| `app/models/vsl_bilstm_best.pth` | Trained checkpoint ep49 | ✅ Done |
-| `train.py` | Training script (Kaggle) | ✅ Done |
-| `data/Dataset_Processed_v2/` | Processed dataset | ✅ Done |
+
+| File                                    | Description              | Status            |
+| --------------------------------------- | ------------------------ | ----------------- |
+| `app/pipelines/data_processer.py`       | Data processing v2       | ✅ Done           |
+| `app/pipelines/background_generator.py` | Background class gen     | ✅ Done           |
+| `app/pipelines/inference.py`            | Inference engine         | ✅ Done (testing) |
+| `app/models/vsl_bilstm_best.pth`        | Trained checkpoint ep49  | ✅ Done           |
+| `train.py`                              | Training script (Kaggle) | ✅ Done           |
+| `data/Dataset_Processed_v2/`            | Processed dataset        | ✅ Done           |
 
 ### Pending Files
-| File | Description | Status |
-|------|-------------|--------|
-| `app/routers/vsl_ws.py` | FastAPI WebSocket handler | 🔲 TODO |
-| `app/main.py` | FastAPI app entry | 🔲 TODO |
-| Next.js `useVSLWebSocket.js` | WS client hook | 🔲 TODO (Frontend) |
-| Next.js `VSLSubtitle.jsx` | Subtitle component | 🔲 TODO (Frontend) |
+
+| File                         | Description               | Status             |
+| ---------------------------- | ------------------------- | ------------------ |
+| `app/routers/vsl_ws.py`      | FastAPI WebSocket handler | 🔲 TODO            |
+| `app/main.py`                | FastAPI app entry         | 🔲 TODO            |
+| Next.js `useVSLWebSocket.js` | WS client hook            | 🔲 TODO (Frontend) |
+| Next.js `VSLSubtitle.jsx`    | Subtitle component        | 🔲 TODO (Frontend) |
 
 ### Key Paths
+
 ```
 Model      : app/models/vsl_bilstm_best.pth
 Label map  : data/Dataset_Processed_v2/label_map.json
@@ -701,6 +743,7 @@ HaGRID     : data/hagrid/no_gesture/hagrid-classification-512p-no-gesture/no_ges
 ## 13. Pending Tasks
 
 ### Immediate
+
 - [ ] Fix hand detection: `model_complexity=2`, `min_detection_confidence=0.3`
 - [ ] Test webcam inference to ensure expected accuracy
 - [ ] Write `app/routers/vsl_ws.py`
@@ -708,6 +751,7 @@ HaGRID     : data/hagrid/no_gesture/hagrid-classification-512p-no-gesture/no_ges
 - [ ] Test end-to-end: webcam → FastAPI → subtitle
 
 ### Next Phase
+
 - [ ] Integrate Clerk auth into FastAPI WebSocket
 - [ ] Connect with Next.js frontend
 - [ ] Test continuous signing (single words separated by pauses)
@@ -715,6 +759,7 @@ HaGRID     : data/hagrid/no_gesture/hagrid-classification-512p-no-gesture/no_ges
 - [ ] Record demo video for the thesis
 
 ### Optional
+
 - [ ] Add Whisper STT endpoint `/api/stt`
 - [ ] Attention weights visualization (explainability for the thesis)
 - [ ] Display top-k alternative predictions on the UI
@@ -723,12 +768,12 @@ HaGRID     : data/hagrid/no_gesture/hagrid-classification-512p-no-gesture/no_ges
 
 ## 14. SOTA Comparison
 
-| Method | Dataset | Metric | Note |
-|--------|---------|--------|------|
-| CorrNet (2023) | Phoenix-2014 | WER 18.8% | SOTA continuous SLR |
-| TwoStream (2022) | Phoenix-2014 | WER 20.1% | |
-| SMKD (2021) | Phoenix-2014 | WER 20.8% | |
-| **This work** | **MOET VSL** | **Acc 63.34%** | **First baseline** |
+| Method           | Dataset      | Metric         | Note                |
+| ---------------- | ------------ | -------------- | ------------------- |
+| CorrNet (2023)   | Phoenix-2014 | WER 18.8%      | SOTA continuous SLR |
+| TwoStream (2022) | Phoenix-2014 | WER 20.1%      |                     |
+| SMKD (2021)      | Phoenix-2014 | WER 20.8%      |                     |
+| **This work**    | **MOET VSL** | **Acc 63.34%** | **First baseline**  |
 
 > Phoenix-2014 is the standard German SLR dataset. The MOET VSL dataset currently has no published baselines → this is the very first result.
 
@@ -755,5 +800,5 @@ uvicorn app.main:app --reload --port 8000
 
 ---
 
-*This document was auto-generated from the project's development workflow.*  
-*Last updated: March 2026*
+_This document was auto-generated from the project's development workflow._  
+_Last updated: March 2026_

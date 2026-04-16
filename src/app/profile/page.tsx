@@ -1,8 +1,10 @@
 'use client';
 
 import { AvatarFrame } from '@/components/ui/display/AvatarFrame';
+import { AreaPreferencesModal } from '@/components/ui/informations/AreaPreferencesModal';
+import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { syncUser } from '@/lib/api';
-import { useClerkUser } from '@/context/ClerkUserContext';
+import Constants from '@/lib/constants/Contants';
 import { useState } from 'react';
 
 export default function ProfilePage() {
@@ -13,6 +15,7 @@ export default function ProfilePage() {
 	const [lastName, setLastName] = useState(user?.lastName ?? '');
 	const [bio, setBio] = useState(user?.bio ?? '');
 	const [saving, setSaving] = useState(false);
+	const [areaModalOpen, setAreaModalOpen] = useState(false);
 
 	const handleSave = async () => {
 		setSaving(true);
@@ -42,6 +45,13 @@ export default function ProfilePage() {
 
 	return (
 		<div>
+			<AreaPreferencesModal
+				isOpen={areaModalOpen}
+				mode="change"
+				onClose={() => setAreaModalOpen(false)}
+				onSuccess={() => setAreaModalOpen(false)}
+			/>
+
 			{/* Profile Content */}
 			<div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
 				<div className="bg-white rounded-xl shadow-lg p-6 sm:p-8">
@@ -66,7 +76,7 @@ export default function ProfilePage() {
 						<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
 							<div>
 								<label className="block text-sm font-medium text-gray-700 mb-2">
-									First Name
+									Tên thường gọi
 								</label>
 								{editing ? (
 									<input
@@ -85,7 +95,7 @@ export default function ProfilePage() {
 
 							<div>
 								<label className="block text-sm font-medium text-gray-700 mb-2">
-									Last Name
+									Tên đệm / Họ
 								</label>
 								{editing ? (
 									<input
@@ -97,7 +107,7 @@ export default function ProfilePage() {
 									/>
 								) : (
 									<div className="text-base sm:text-lg text-gray-800">
-										{user?.lastName || '*Not set*'}
+										{user?.lastName || '*Chưa có*'}
 									</div>
 								)}
 							</div>
@@ -105,7 +115,7 @@ export default function ProfilePage() {
 
 						<div>
 							<label className="block text-sm font-medium text-gray-700 mb-2">
-								Bio
+								Tiểu sử
 							</label>
 							{editing ? (
 								<input
@@ -116,9 +126,29 @@ export default function ProfilePage() {
 								/>
 							) : (
 								<div className="text-sm sm:text-base text-gray-800">
-									{bio || '*No bio yet*'}
+									{bio || '*Chưa có tiểu sử*'}
 								</div>
 							)}
+						</div>
+
+						{/* Area preference */}
+						<div>
+							<label className="block text-sm font-medium text-gray-700 mb-2">
+								Khu vực phương ngữ
+							</label>
+							<div className="flex items-center gap-3">
+								<div className="text-sm sm:text-base text-gray-800">
+									{user?.area
+										? Constants.USER_AREA_LABELS[user.area]
+										: '*Chưa chọn*'}
+								</div>
+								<button
+									onClick={() => setAreaModalOpen(true)}
+									className="text-xs px-3 py-1 rounded-full border border-indigo-400 text-indigo-600 hover:bg-indigo-50 transition"
+								>
+									Thay đổi
+								</button>
+							</div>
 						</div>
 
 						<div className="flex flex-col sm:flex-row gap-3 sm:gap-4 mt-6 sm:mt-8">
@@ -129,7 +159,7 @@ export default function ProfilePage() {
 										disabled={saving}
 										className="flex-1 bg-indigo-600 text-white py-2 sm:py-3 rounded-lg font-semibold hover:bg-indigo-700 transition text-sm sm:text-base"
 									>
-										{saving ? 'Saving...' : 'Save Changes'}
+										{saving ? 'Đang lưu...' : 'Lưu thay đổi'}
 									</button>
 									<button
 										onClick={() => {
@@ -141,7 +171,7 @@ export default function ProfilePage() {
 										disabled={saving}
 										className="flex-1 bg-gray-200 text-gray-700 py-2 sm:py-3 rounded-lg font-semibold hover:bg-gray-300 transition text-sm sm:text-base"
 									>
-										Cancel
+										Hủy
 									</button>
 								</>
 							) : (
@@ -149,7 +179,7 @@ export default function ProfilePage() {
 									onClick={() => setEditing(true)}
 									className="w-full bg-indigo-600 text-white py-2 sm:py-3 rounded-lg font-semibold hover:bg-indigo-700 transition text-sm sm:text-base"
 								>
-									Edit Profile
+									Chỉnh sửa hồ sơ
 								</button>
 							)}
 						</div>

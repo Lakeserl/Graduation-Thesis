@@ -50,9 +50,9 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 		try {
 			setIsVideoCallRequest(true);
 
-			if (!isFriend) return toast.error('You can only call your friends!');
+			if (!isFriend) return toast.error('Bạn chỉ có thể gọi cho bạn bè!');
 			if (!socket?.id)
-				return toast.error('Socket not connected. Please try again later.');
+				return toast.error('Không thể kết nối. Vui lòng thử lại sau.');
 
 			setIsVideoCallRequest(true);
 
@@ -138,11 +138,11 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 	let statusContent: React.ReactNode = null;
 
 	if (isFriend) {
-		statusContent = <span className="text-xs text-gray-500">Offline</span>;
+		statusContent = <span className="text-xs text-gray-500">Ngoại tuyến</span>;
 	} else if (hasSentRequest) {
 		statusContent = (
 			<span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">
-				Request Pending
+				Chờ xác nhận
 			</span>
 		);
 	} else if (hasPendingRequest) {
@@ -154,7 +154,7 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 						disabled={isSending}
 						className="text-xs bg-blue-100 text-blue-700 px-3 py-1 rounded-full hover:bg-blue-200 transition disabled:opacity-50"
 					>
-						Respond to Request
+						Phản hồi lời mời
 					</button>
 					{showMobileAwaitingToggle && (
 						<div className="absolute top-full left-0 mt-1.5 z-20 flex flex-col gap-1 bg-white border border-gray-200 rounded-xl shadow-lg p-2 min-w-32.5">
@@ -163,14 +163,14 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 								disabled={isSending}
 								className="text-xs bg-green-100 text-green-700 px-3 py-1.5 rounded-lg hover:bg-green-200 transition disabled:opacity-50 text-left"
 							>
-								Accept
+								Chấp nhận
 							</button>
 							<button
 								onClick={handleDecline}
 								disabled={isSending}
 								className="text-xs bg-red-100 text-red-600 px-3 py-1.5 rounded-lg hover:bg-red-200 transition disabled:opacity-50 text-left"
 							>
-								Decline
+								Từ chối
 							</button>
 						</div>
 					)}
@@ -184,14 +184,14 @@ export function MessageBoxTitle({ receiverId }: MessageBoxTitleProps) {
 						disabled={isSending}
 						className="text-xs bg-green-100 text-green-700 px-3 py-1 rounded-full hover:bg-green-200 transition disabled:opacity-50"
 					>
-						Accept Friend
+						Chấp nhận
 					</button>
 					<button
 						onClick={handleDecline}
 						disabled={isSending}
 						className="text-xs bg-red-100 text-red-600 px-3 py-1 rounded-full hover:bg-red-200 transition disabled:opacity-50"
 					>
-						Decline
+						Từ chối
 					</button>
 				</div>
 			);

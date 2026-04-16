@@ -1,5 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { MessageType } from '../../../.prisma/generated';
+import { CallMetadata } from '../../lib/utilities/FrontendUtils';
 
 export type Conversation = {
 	userId: string;
@@ -85,6 +86,37 @@ const conversationsSlice = createSlice({
 		// Mark conversations as initialized
 		markInitialized: (state) => {
 			state.isInitialized = true;
+		},
+
+		// Update call metadata fields on the last message of a conversation if the
+		// message ID matches. Merges partial CallMetadata, preserving all properties
+		// (startedAt, endedAt, status) that are not included in the update.
+		updateCallLastMessage: (
+			state,
+			action: PayloadAction<{
+				userId: string;
+				messageId: string;
+				updates: Partial<CallMetadata>;
+			}>
+		) => {
+			const { userId, messageId, updates } = action.payload;
+			const conversation = state.conversations.find((c) => c.userId === userId);
+			if (
+				!conversation?.lastMessage ||
+				conversation.lastMessage.id !== messageId
+			)
+				return;
+			let existing: Partial<CallMetadata> = {};
+			try {
+				if (conversation.lastMessage.metadata)
+					existing = JSON.parse(conversation.lastMessage.metadata);
+			} catch {
+				// keep existing as empty if metadata is malformed
+			}
+			conversation.lastMessage = {
+				...conversation.lastMessage,
+				metadata: JSON.stringify({ ...existing, ...updates }),
+			};
 		},
 
 		// Dispose/Clear all conversations (e.g., on logout)

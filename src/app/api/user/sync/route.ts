@@ -11,6 +11,7 @@ export async function POST() {
 		const user = await currentUser();
 		if (!user) return UnauthorizedResponse();
 
+		// User bio
 		const unsafeBio = user.unsafeMetadata?.bio;
 		const bio = typeof unsafeBio === 'string' ? unsafeBio : null;
 
@@ -20,7 +21,7 @@ export async function POST() {
 			firstName: user.firstName,
 			lastName: user.lastName,
 			avatar: user.hasImage ? user.imageUrl : null,
-			bio: bio,
+			bio,
 		});
 
 		return Response({

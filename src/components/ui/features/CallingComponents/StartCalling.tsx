@@ -62,7 +62,7 @@ export function StartCalling({
 						{calleeName}
 					</p>
 					<p className="text-sm text-indigo-300">
-						Calling
+						Đang gọi
 						<span className="animate-pulse">…</span>
 					</p>
 				</div>
@@ -80,7 +80,9 @@ export function StartCalling({
 					>
 						<RejectCallSVG className="h-7 w-7 text-white" />
 					</button>
-					<span className="text-xs text-gray-300 font-medium">End call</span>
+					<span className="text-xs text-gray-300 font-medium">
+						Kết thúc cuộc gọi
+					</span>
 				</div>
 			</div>
 		</Modal>

@@ -144,7 +144,7 @@ export function FindFriendsModal({ isOpen, onClose }: FindFriendsModalProps) {
 				className={`p-6 w-full max-w-md mx-4 flex flex-col ${isMobile ? 'h-[85vh]' : 'max-h-[85vh]'}`}
 			>
 				<h2 className="text-lg font-bold text-gray-900 mb-4 pr-6 shrink-0">
-					Find Friends
+					Tìm Bạn Bè
 				</h2>
 
 				{/* Tabs */}
@@ -157,7 +157,7 @@ export function FindFriendsModal({ isOpen, onClose }: FindFriendsModalProps) {
 								: 'bg-white text-gray-600 hover:bg-gray-50'
 						}`}
 					>
-						New Users
+						Người dùng mới
 					</button>
 					<button
 						onClick={() => handleTabChange('friends')}
@@ -167,7 +167,7 @@ export function FindFriendsModal({ isOpen, onClose }: FindFriendsModalProps) {
 								: 'bg-white text-gray-600 hover:bg-gray-50'
 						}`}
 					>
-						Friends
+						Bạn bè
 						{friendUserIds.length > 0 && (
 							<span
 								className={`ml-1.5 px-1.5 py-0.5 text-xs rounded-full ${
@@ -188,8 +188,8 @@ export function FindFriendsModal({ isOpen, onClose }: FindFriendsModalProps) {
 					onChange={setSearchQuery}
 					placeholder={
 						activeTab === 'new'
-							? 'Search by name or email…'
-							: 'Search friends by name…'
+							? 'Tìm kiếm theo tên hoặc email…'
+							: 'Tìm bạn bè theo tên…'
 					}
 					className="mb-3 shrink-0"
 				/>
@@ -203,15 +203,15 @@ export function FindFriendsModal({ isOpen, onClose }: FindFriendsModalProps) {
 						<>
 							{!searchQuery.trim() ? (
 								<div className="text-center py-10 text-gray-400 text-sm">
-									Type a name or email to find new people
+									Nhập tên hoặc email để tìm người mới
 								</div>
 							) : isNewUsersFetching && newUsers.length === 0 ? (
 								<div className="text-center py-10 text-gray-400 text-sm animate-pulse">
-									Searching…
+									Đang tìm kiếm…
 								</div>
 							) : newUsers.length === 0 ? (
 								<div className="text-center py-10 text-gray-400 text-sm">
-									No users found
+									Không tìm thấy người dùng
 								</div>
 							) : (
 								<>
@@ -239,7 +239,9 @@ export function FindFriendsModal({ isOpen, onClose }: FindFriendsModalProps) {
 						<>
 							{filteredFriends.length === 0 ? (
 								<div className="text-center py-10 text-gray-400 text-sm">
-									{lower ? 'No friends match your search' : 'No friends yet'}
+									{lower
+										? 'Không có bạn bè nào khớp với tìm kiếm'
+										: 'Chưa có bạn bè'}
 								</div>
 							) : (
 								filteredFriends.map((user) => (

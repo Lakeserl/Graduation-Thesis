@@ -71,9 +71,9 @@ export function MessageBoxRestrictionBanner({
 				<ConfirmationModal
 					isOpen={confirmOpen}
 					onClose={() => setConfirmOpen(false)}
-					title="Unblock User"
-					description="Are you sure you want to unblock this user? They will be able to message you again."
-					confirmText="Unblock"
+					title="Bỏ chặn người dùng"
+					description="Bạn có chắc muốn bỏ chặn người dùng này? Họ sẽ có thể nhắn tin cho bạn lại."
+					confirmText="Bỏ chặn"
 					variant="danger"
 					isLoading={isUnblocking}
 					onConfirm={handleUnblockConfirm}
@@ -86,7 +86,7 @@ export function MessageBoxRestrictionBanner({
 	return (
 		<div className="shrink-0 flex items-center justify-center gap-2 px-4 py-3 bg-gray-100 border-t border-gray-200 text-sm text-gray-500 select-none">
 			<span>🚫</span>
-			<span>You have been blocked by this user.</span>
+			<span>Bạn đã bị người dùng này chặn.</span>
 		</div>
 	);
 }

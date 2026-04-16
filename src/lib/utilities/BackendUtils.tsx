@@ -31,7 +31,7 @@ export function MessageDataMapper(
 		obj.metadata = JSON.stringify({
 			startedAt: message.callLog.startedAt,
 			endedAt: message.callLog.endedAt,
-			status: message.callLog?.status,
+			status: message.callLog.status,
 		});
 	}
 

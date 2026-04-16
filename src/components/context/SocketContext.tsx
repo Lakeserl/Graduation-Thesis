@@ -1,6 +1,8 @@
 'use client';
 
-import { useMediaDevices } from '@/hooks/useMediaDevices';
+import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
+import { type DeepgramTranscript } from '@/hooks/useDeepgramSTT';
+import { VSLWord } from '@/hooks/useVSLLandmarks';
 import { acceptVideoCall, cancelVideoCall, declineVideoCall } from '@/lib/api';
 import {
 	audioMediaConfig,
@@ -38,6 +40,8 @@ import { VideoCalling } from '../ui/features/CallingComponents/VideoCalling';
 
 interface SocketContextValue {
 	socket: Socket | null;
+	incomingCall: CallIncomingData | null;
+	outgoingCall: CallOutgoingData | null;
 	setIncomingCall: (data: CallIncomingData | null) => void;
 	setOutgoingCall: (data: CallOutgoingData | null) => void;
 	/**
@@ -67,8 +71,8 @@ const SocketContext = createContext<SocketContextValue | null>(null);
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const { getToken, isSignedIn } = useAuth();
-	const { selectedMicId, selectedCamId, micEnabledPref, camEnabledPref } =
-		useMediaDevices();
+	const { selectedMicId, selectedCamId, micEnabled, camEnabled } =
+		useMediaDevicesContext();
 	const [socket, setSocket] = useState<Socket | null>(null);
 	const activeRef = useRef(true);
 	const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -106,11 +110,14 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 	const getMediaStream = useCallback(async () => {
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({
-				audio:
-					micEnabledPref === true ? audioMediaConfig(selectedMicId) : undefined,
-				video:
-					camEnabledPref === true ? videoMediaConfig(selectedCamId) : undefined,
+				audio: audioMediaConfig(selectedMicId),
+				video: videoMediaConfig(selectedCamId),
 			});
+
+			if (micEnabled === false)
+				stream.getAudioTracks().forEach((t) => (t.enabled = false));
+			if (camEnabled === false)
+				stream.getVideoTracks().forEach((t) => (t.enabled = false));
 
 			setLocalStream(stream);
 			localStreamRef.current = stream;
@@ -124,13 +131,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 			localStreamRef.current = null;
 			return null;
 		}
-	}, [
-		setLocalStream,
-		selectedMicId,
-		selectedCamId,
-		micEnabledPref,
-		camEnabledPref,
-	]);
+	}, [setLocalStream, selectedMicId, selectedCamId, micEnabled, camEnabled]);
 
 	const handleHangUp = useCallback(() => {
 		if (peerRef.current) {
@@ -278,13 +279,13 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 					peer.send(
 						JSON.stringify({
 							type: 'MIC_STATE',
-							enabled: micEnabledPref ?? true,
+							enabled: micEnabled ?? true,
 						})
 					);
 					peer.send(
 						JSON.stringify({
 							type: 'CAM_STATE',
-							enabled: camEnabledPref ?? true,
+							enabled: camEnabled ?? true,
 						})
 					);
 				} catch {
@@ -307,8 +308,15 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
 			return peer;
 		},
-		[socket, handleHangUp, micEnabledPref, camEnabledPref]
+		[socket, handleHangUp, micEnabled, camEnabled]
 	);
+
+	// ── Remote speech-to-text transcript (received via data channel) ─────────
+	const [remoteTranscript, setRemoteTranscript] = useState<
+		| { type: 'speech'; data: DeepgramTranscript }
+		| { type: 'sign'; data: VSLWord }
+		| null
+	>(null);
 
 	const onNewPeerData = useCallback((raw: Buffer) => {
 		try {
@@ -323,6 +331,25 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 					...prev,
 					camEnabled: msg.enabled,
 				}));
+			} else if (msg.type === 'SPEECH_TEXT') {
+				setRemoteTranscript({
+					type: 'speech',
+					data: {
+						text: msg.text ?? '',
+						isFinal: !!msg.isFinal,
+						speechFinal: !!msg.speechFinal,
+					},
+				});
+			} else if (msg.type === 'SIGN_LANGUAGE') {
+				setRemoteTranscript({
+					type: 'sign',
+					data: {
+						word: msg.word ?? '',
+						confidence: msg.confidence ?? 0,
+						timestamp: msg.timestamp ?? Date.now(),
+						region: msg.region ?? 'unknown',
+					},
+				});
 			}
 		} catch {
 			console.log(
@@ -567,6 +594,56 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		}
 	}, []);
 
+	// ── Deepgram speech-to-text (sends transcript over P2P data channel) ──────
+
+	/**
+	 * Fired every time Deepgram produces an interim or final transcript.
+	 * We forward the text to the remote peer over the WebRTC data channel
+	 * so they can display it as a subtitle.
+	 */
+	const handleSpeechTranscript = useCallback(
+		(transcript: DeepgramTranscript) => {
+			if (!peerRef.current || !peerConnected.current) return;
+			try {
+				peerRef.current.send(
+					JSON.stringify({
+						type: 'SPEECH_TEXT',
+						text: transcript.text,
+						isFinal: transcript.isFinal,
+						speechFinal: transcript.speechFinal,
+					})
+				);
+			} catch (err) {
+				console.error('[WebRTC] Failed to send SPEECH_TEXT:', err);
+			}
+		},
+		[]
+	);
+
+	// ── VSL landmarks (sends recognized sign over P2P data channel) ───────────────
+
+	/**
+	 * Fired every time the VSL model recognizes a sign. We forward the
+	 * recognized word to the remote peer over the WebRTC data channel
+	 * so they can display it as a subtitle.
+	 */
+	const handleSignLanguageTranscript = useCallback((word: VSLWord) => {
+		if (!peerRef.current || !peerConnected.current) return;
+		try {
+			peerRef.current.send(
+				JSON.stringify({
+					type: 'SIGN_LANGUAGE',
+					word: word.word,
+					confidence: word.confidence,
+					timestamp: word.timestamp,
+					region: word.region,
+				})
+			);
+		} catch (err) {
+			console.error('[WebRTC] Failed to send SIGN_LANGUAGE:', err);
+		}
+	}, []);
+
 	useEffect(() => {
 		activeRef.current = true;
 
@@ -653,6 +730,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 		<SocketContext.Provider
 			value={{
 				socket,
+				incomingCall,
+				outgoingCall,
 				setIncomingCall,
 				setOutgoingCall,
 				setIsCallAccepted,
@@ -714,7 +793,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				onCamDeviceChange={handleCamDeviceChange}
 				onMicEnabledChange={handleMicEnabledNotify}
 				onCamEnabledChange={handleCamEnabledNotify}
-				remoteMediaState={remoteMediaState}
+				onSpeechTranscript={handleSpeechTranscript}
+				onSignLanguageTranscript={handleSignLanguageTranscript}
+				remoteTranscript={remoteTranscript}
 			/>
 			{children}
 		</SocketContext.Provider>

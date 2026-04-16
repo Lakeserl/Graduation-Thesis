@@ -1,14 +1,39 @@
 'use client';
 
 import { BackSVG } from '@/components/svg/BackSVG';
+import { DotsVerticalSVG } from '@/components/svg/DotsVerticalSVG';
+import { EyeSVG } from '@/components/svg/EyeSVG';
 import { MicrophoneOffSVG } from '@/components/svg/MicrophoneOffSVG';
 import { RejectCallSVG } from '@/components/svg/RejectCallSVG';
+import { ResizeHandleSVG } from '@/components/svg/ResizeHandleSVG';
+import { SignLanguageSVG } from '@/components/svg/SignLanguageSVG';
+import { SpeechToTextSVG } from '@/components/svg/SpeechToTextSVG';
 import { VideoOffSVG } from '@/components/svg/VideoOffSVG';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
+import {
+	useDeepgramSTT,
+	type DeepgramTranscript,
+	type STTStatus,
+	type TranscriptCallback,
+} from '@/hooks/useDeepgramSTT';
+import { useHolisticCamera, useSignBuffer } from '@/hooks/useHolisticCamera';
+import {
+	useVSLLandmarks,
+	VSLWord,
+	type VSLStatus,
+} from '@/hooks/useVSLLandmarks';
+import { useCallingConfig } from '@/lib/callingConfig';
+import Constants from '@/lib/constants/Contants';
+import {
+	createTranscriptHandler,
+	type SubtitleEntry,
+} from '@/lib/utilities/transcriptHandler';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AvatarFrame } from '../../display/AvatarFrame';
+import { CallingSettingsModal } from './CallingSettingsModal';
 import { MediaControls } from './MediaControls';
+import { SubtitleOverlay } from './SubtitleOverlay';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -52,6 +77,15 @@ export interface VideoCallingProps {
 	onCamEnabledChange?: (enabled: boolean) => void;
 	/** Remote peer's mic/cam enabled state (received via data channel) */
 	remoteMediaState?: { micEnabled: boolean; camEnabled: boolean };
+	/** Called when a new speech-to-text transcript arrives from Deepgram. */
+	onSpeechTranscript?: TranscriptCallback;
+	/** Called when a new sign language transcript arrives from VSL. */
+	onSignLanguageTranscript?: (word: VSLWord) => void;
+	/** Latest speech or sign transcript from the remote peer (received via data channel). */
+	remoteTranscript?:
+		| { type: 'speech'; data: DeepgramTranscript }
+		| { type: 'sign'; data: VSLWord }
+		| null;
 }
 
 type Corner = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
@@ -122,8 +156,96 @@ export function VideoCalling({
 	onMicEnabledChange,
 	onCamEnabledChange,
 	remoteMediaState,
+	onSpeechTranscript,
+	onSignLanguageTranscript,
+	remoteTranscript,
 }: VideoCallingProps) {
 	const { isMobile } = useBreakpoint();
+	const { config } = useCallingConfig();
+
+	// ── Subtitle transcript handler ───────────────────────────────────────
+	const [subtitleEntries, setSubtitleEntries] = useState<SubtitleEntry[]>([]);
+	const handlerRef = useRef(
+		createTranscriptHandler({ maxLines: 4 }, setSubtitleEntries)
+	);
+
+	// Intercept local STT — push to subtitle handler AND forward to parent
+	const handleLocalTranscript = useCallback(
+		(transcript: DeepgramTranscript) => {
+			if (config.previewSubtitleEnabled) {
+				handlerRef.current.pushSTT(transcript, 'local');
+			}
+			onSpeechTranscript?.(transcript);
+		},
+		[config.previewSubtitleEnabled, onSpeechTranscript]
+	);
+
+	// ── Speech-to-Text (Deepgram) ─────────────────────────────────────────
+	const { status: sttStatus } = useDeepgramSTT({
+		stream: localStream,
+		enabled: isOpen && config.speechToTextEnabled,
+		onTranscript: handleLocalTranscript,
+		language: 'vi',
+		model: 'nova-3',
+	});
+
+	// ── Remote transcript (received via data channel) ─────────────────────
+	useEffect(() => {
+		if (!remoteTranscript) return;
+
+		if (remoteTranscript.type === 'speech') {
+			handlerRef.current.pushSTT(remoteTranscript.data, 'remote');
+		} else if (remoteTranscript.type === 'sign') {
+			handlerRef.current.pushSignLanguage?.(
+				remoteTranscript.data.word,
+				'remote'
+			);
+		} else {
+			console.warn('Unknown remote transcript type:', remoteTranscript);
+		}
+	}, [remoteTranscript]);
+
+	// Clear subtitles when the call closes
+	useEffect(() => {
+		if (!isOpen) {
+			handlerRef.current.clear();
+		}
+	}, [isOpen]);
+
+	// ── Holistic camera + landmark detection ─────────────────────────────
+	const {
+		status: holisticStatus,
+		detect,
+		drawOnCanvas,
+		serializeLandmarks,
+	} = useHolisticCamera({
+		// Only load WASM + model when the call is actually open AND the user has
+		// enabled detection — prevents heavy startup cost on page load.
+		enabled: isOpen && config.landmarkDetectionEnabled,
+	});
+	// Intercept local Sign Language — push to subtitle handler AND forward to parent
+	const handleLocalSignLanguage = useCallback(
+		(word: VSLWord) => {
+			if (config.previewSubtitleEnabled) {
+				handlerRef.current.pushSignLanguage?.(word.word, 'local');
+			}
+			onSignLanguageTranscript?.(word);
+		},
+		[config.previewSubtitleEnabled, onSignLanguageTranscript]
+	);
+	// ── VSL AI sign-language recognition ──────────────────────────────────
+	const { status: vslStatus, sendLandmarks } = useVSLLandmarks({
+		enabled: isOpen && config.landmarkDetectionEnabled,
+		onWord: handleLocalSignLanguage,
+		onError: (msg) => console.error('[VSL] Error:', msg),
+	});
+	// Buffer landmarks and only send every time as we set
+	const { push } = useSignBuffer({
+		intervalMs: 300,
+		send: (frames) => {
+			sendLandmarks(frames);
+		},
+	});
 	const defaultLocalW = isMobile ? LOCAL_W_MOBILE : LOCAL_W_DESKTOP;
 	const defaultLocalH = isMobile ? LOCAL_H_MOBILE : LOCAL_H_DESKTOP;
 	const localMaxW = isMobile ? LOCAL_MAX_W_MOBILE : LOCAL_MAX_W_DESKTOP;
@@ -132,6 +254,7 @@ export function VideoCalling({
 	// ── State ──────────────────────────────────────────────────────────────
 	const [isPreviewVisible, setIsPreviewVisible] = useState(true);
 	const [isPiP, setIsPiP] = useState(false);
+	const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
 	// Local video (draggable, snaps to corner, resizable)
 	const [localVideoPos, setLocalVideoPos] = useState({ x: 0, y: 0 });
@@ -154,6 +277,17 @@ export function VideoCalling({
 	// ── Refs ───────────────────────────────────────────────────────────────
 	const localVideoRef = useRef<HTMLVideoElement>(null);
 	const remoteVideoRef = useRef<HTMLVideoElement>(null);
+	const landmarkPreviewCanvasRef = useRef<HTMLCanvasElement>(null);
+	const rafRef = useRef<number | null>(null);
+	const fpsRef = useRef({ lastTime: 0, frames: 0, fps: 0 });
+	// Stores the last detection result so we can draw every RAF tick
+	// even when we skip inference on intermediate frames.
+	const lastResultRef = useRef<
+		import('@/hooks/useHolisticCamera').LightLandmarkerResult | null
+	>(null);
+	const inferFrameCountRef = useRef(0);
+	// Run detect() every INFER_EVERY frames (draw every frame for smoothness)
+	const INFER_EVERY = 2;
 
 	// Drag state for local preview
 	const isDraggingLocal = useRef(false);
@@ -221,6 +355,96 @@ export function VideoCalling({
 			remoteVideoRef.current.srcObject = remoteStream;
 		}
 	}, [remoteStream, isPiP]);
+
+	// ── Holistic landmark detection loop ──────────────────────────────────
+	useEffect(() => {
+		if (rafRef.current !== null) {
+			cancelAnimationFrame(rafRef.current);
+			rafRef.current = null;
+		}
+
+		const shouldRun =
+			config.landmarkDetectionEnabled &&
+			holisticStatus === 'ready' &&
+			isOpen &&
+			!isPiP &&
+			isPreviewVisible;
+
+		if (!shouldRun) return;
+
+		const loop = () => {
+			const video = localVideoRef.current;
+			if (video && video.readyState >= 2) {
+				const ts = performance.now();
+
+				// ── Inference throttle ───────────────────────────────
+				inferFrameCountRef.current++;
+				if (inferFrameCountRef.current >= INFER_EVERY) {
+					inferFrameCountRef.current = 0;
+					const result = detect(video, ts);
+					if (result) {
+						lastResultRef.current = result;
+						push(result, serializeLandmarks, ts);
+					}
+				}
+				// ─────────────────────────────────────────────────────
+
+				if (config.landmarkPreviewEnabled) {
+					const preview = landmarkPreviewCanvasRef.current;
+					const cachedResult = lastResultRef.current;
+					if (preview && cachedResult) {
+						const w = video.videoWidth || preview.offsetWidth;
+						const h = video.videoHeight || preview.offsetHeight;
+						if (preview.width !== w) preview.width = w;
+						if (preview.height !== h) preview.height = h;
+						drawOnCanvas(cachedResult, preview);
+
+						// ── FPS counter ──────────────────────────────
+						const fpsState = fpsRef.current;
+						fpsState.frames++;
+						const elapsed = ts - fpsState.lastTime;
+						if (elapsed >= 500) {
+							fpsState.fps = Math.round((fpsState.frames * 1000) / elapsed);
+							fpsState.frames = 0;
+							fpsState.lastTime = ts;
+						}
+						const ctx = preview.getContext('2d');
+						if (ctx) {
+							const label = `${fpsState.fps} FPS`;
+							ctx.font = 'bold 50px monospace';
+							const textW = ctx.measureText(label).width;
+							ctx.fillStyle = 'rgba(0,0,0,0.45)';
+							ctx.fillRect(6, 6, textW + 10, 42);
+							ctx.fillStyle = '#00FF88';
+							ctx.fillText(label, 20, 42);
+						}
+						// ─────────────────────────────────────────────
+					}
+				}
+			}
+			rafRef.current = requestAnimationFrame(loop);
+		};
+
+		rafRef.current = requestAnimationFrame(loop);
+
+		return () => {
+			if (rafRef.current !== null) {
+				cancelAnimationFrame(rafRef.current);
+				rafRef.current = null;
+			}
+		};
+	}, [
+		config.landmarkDetectionEnabled,
+		config.landmarkPreviewEnabled,
+		holisticStatus,
+		isOpen,
+		isPiP,
+		isPreviewVisible,
+		detect,
+		drawOnCanvas,
+		serializeLandmarks,
+		push,
+	]);
 
 	// ── Track toggles (driven by MediaControls callbacks) ────────────────
 	const handleMicEnabledChange = useCallback(
@@ -538,6 +762,49 @@ export function VideoCalling({
 					</div>
 				)}
 
+				{/* Volume meter — bottom-left, full width = half of PiP */}
+				{localStream && (
+					<div
+						className="absolute left-2 flex flex-col items-start gap-1 pointer-events-none"
+						style={{ bottom: 30, zIndex: 2 }}
+					>
+						{/* STT status dot (compact for PiP) */}
+						{config.speechToTextEnabled && (
+							<div className="flex items-center gap-1">
+								<SpeechToTextSVG
+									className={`w-3 h-3 ${
+										sttStatus === 'connected'
+											? 'text-green-400'
+											: 'text-yellow-400'
+									}`}
+								/>
+							</div>
+						)}
+						{/* Sign language status dot (compact for PiP) */}
+						{config.landmarkDetectionEnabled && (
+							<div className="flex items-center gap-1">
+								<SignLanguageSVG
+									className={`w-3 h-3 ${
+										vslStatus === 'ready'
+											? 'text-green-400'
+											: vslStatus === 'connected' || vslStatus === 'connecting'
+												? 'text-yellow-400'
+												: 'text-red-400'
+									}`}
+								/>
+							</div>
+						)}
+						<VolumeMeter
+							stream={localStream}
+							className="rounded"
+							style={{
+								width: Math.floor(pipSize.w / 2),
+								height: 6,
+							}}
+						/>
+					</div>
+				)}
+
 				{/* Name badge */}
 				<div className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/50 text-white text-[10px] pointer-events-none">
 					{remoteName}
@@ -569,18 +836,10 @@ export function VideoCalling({
 							onPointerMove={handleResizePointerMove}
 							onPointerUp={handleResizePointerUp}
 						>
-							<svg viewBox="0 0 20 20" className="w-full h-full text-white/40">
-								<path
-									d={
-										onRight
-											? 'M6 6l8 8M3 6l11 11M0 6l14 14'
-											: 'M14 6l-8 8M17 6l-11 11M20 6l-14 14'
-									}
-									stroke="currentColor"
-									strokeWidth="1.5"
-									fill="none"
-								/>
-							</svg>
+							<ResizeHandleSVG
+								direction={onRight ? 'left' : 'right'}
+								className="w-full h-full text-white/40"
+							/>
 						</div>
 					);
 				})()}
@@ -592,229 +851,402 @@ export function VideoCalling({
 	// ─────────────────────────────────────────────────────────────────────
 	// Full-screen view
 	// ─────────────────────────────────────────────────────────────────────
-	return createPortal(
-		<div className="fixed inset-0 z-9998 bg-black flex flex-col select-none">
-			{/* ── Remote video / connecting placeholder ── */}
-			<div className="relative flex-1 overflow-hidden">
-				{isConnecting || !remoteStream ? (
-					<div className="w-full h-full flex flex-col items-center justify-center bg-linear-to-br from-slate-900 via-indigo-950 to-purple-950">
-						<div className="relative flex items-center justify-center">
-							<span className="absolute inline-flex h-28 w-28 rounded-full bg-indigo-500 opacity-20 animate-ping" />
-							<span className="absolute inline-flex h-24 w-24 rounded-full bg-indigo-400 opacity-15 animate-ping [animation-delay:0.3s]" />
-							<AvatarFrame
-								avatarUrl={remoteAvatar}
-								frameWidth={24}
-								username={remoteName}
-								className="ring-2 ring-indigo-400 ring-offset-2 ring-offset-slate-900"
+	return (
+		<>
+			{createPortal(
+				<div className="fixed inset-0 z-9998 bg-black flex flex-col select-none">
+					{/* ── Remote video / connecting placeholder ── */}
+					<div className="relative flex-1 overflow-hidden">
+						{isConnecting || !remoteStream ? (
+							<div className="w-full h-full flex flex-col items-center justify-center bg-linear-to-br from-slate-900 via-indigo-950 to-purple-950">
+								<div className="relative flex items-center justify-center">
+									<span className="absolute inline-flex h-28 w-28 rounded-full bg-indigo-500 opacity-20 animate-ping" />
+									<span className="absolute inline-flex h-24 w-24 rounded-full bg-indigo-400 opacity-15 animate-ping [animation-delay:0.3s]" />
+									<AvatarFrame
+										avatarUrl={remoteAvatar}
+										frameWidth={24}
+										username={remoteName}
+										className="ring-2 ring-indigo-400 ring-offset-2 ring-offset-slate-900"
+									/>
+								</div>
+								<p className="mt-6 text-white text-lg font-semibold">
+									{remoteName}
+								</p>
+								<p className="mt-1 text-indigo-300 text-sm">
+									Đang kết nối
+									<span className="animate-pulse">…</span>
+								</p>
+							</div>
+						) : (
+							<video
+								ref={remoteVideoRef}
+								autoPlay
+								playsInline
+								className={`w-full h-full ${isMobile ? 'object-cover' : 'object-contain'} bg-black`}
+							/>
+						)}
+
+						{/* ── Top bar ── */}
+						<div className="absolute top-0 left-0 right-0 p-4 flex items-center justify-between bg-linear-to-b from-black/60 to-transparent">
+							<div className="flex flex-col gap-2">
+								<button
+									onClick={() => setIsPiP(true)}
+									className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center hover:bg-black/60 transition"
+									aria-label="Picture in Picture"
+								>
+									<BackSVG className="w-5 h-5 text-white" />
+								</button>
+
+								{/* Remote mute/cam-off badges */}
+								{!remoteMediaState?.micEnabled && (
+									<span
+										className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
+										title={`${remoteName} muted their mic`}
+									>
+										<MicrophoneOffSVG className="w-3 h-3" />
+										<span className="hidden sm:inline">Đang tắt micro</span>
+									</span>
+								)}
+								{!remoteMediaState?.camEnabled && (
+									<span
+										className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
+										title={`${remoteName} turned off their camera`}
+									>
+										<VideoOffSVG className="w-3 h-3" />
+										<span className="hidden sm:inline">Không có máy ảnh</span>
+									</span>
+								)}
+							</div>
+
+							<span className="text-white text-sm font-medium truncate max-w-[50%]">
+								{remoteName}
+							</span>
+
+							{/* Spacer */}
+							<div className="w-10" />
+						</div>
+
+						{/* ── Draggable local video preview ── */}
+						{isPreviewVisible && localStream && (
+							<div
+								style={{
+									position: 'absolute',
+									left: localVideoPos.x,
+									top: localVideoPos.y,
+									width: localW,
+									height: localH,
+									transition: isSnapping
+										? 'left 0.3s ease, top 0.3s ease'
+										: 'none',
+									touchAction: 'none',
+								}}
+								className="rounded-xl overflow-hidden shadow-lg border-2 border-white/20 cursor-grab active:cursor-grabbing z-10"
+								onPointerDown={handleLocalPointerDown}
+								onPointerMove={handleLocalPointerMove}
+								onPointerUp={handleLocalPointerUp}
+							>
+								<video
+									ref={localVideoRef}
+									autoPlay
+									playsInline
+									muted
+									className="w-full h-full object-cover"
+									style={{ transform: 'scaleX(-1)' }}
+								/>{' '}
+								{/* Resize handle — opposite side from screen edge */}
+								{(() => {
+									const onRight =
+										localVideoPos.x + localW / 2 > window.innerWidth / 2;
+									return (
+										<div
+											className={`absolute bottom-0 w-5 h-5 ${onRight ? 'left-0 cursor-sw-resize' : 'right-0 cursor-se-resize'}`}
+											onPointerDown={handleLocalResizePointerDown}
+											onPointerMove={handleLocalResizePointerMove}
+											onPointerUp={handleLocalResizePointerUp}
+										>
+											<ResizeHandleSVG
+												direction={onRight ? 'left' : 'right'}
+												className="w-full h-full text-white/40"
+											/>
+										</div>
+									);
+								})()}
+							</div>
+						)}
+
+						{/* Landmark skeleton preview — follows local preview, hidden when preview is hidden */}
+						{isPreviewVisible &&
+							localStream &&
+							config.landmarkDetectionEnabled &&
+							config.landmarkPreviewEnabled && (
+								<div
+									style={{
+										position: 'absolute',
+										left: localVideoPos.x,
+										top: localVideoPos.y + localH + 8,
+										width: localW,
+										height: Math.round(localH * 0.75),
+										transition: isSnapping
+											? 'left 0.3s ease, top 0.3s ease'
+											: 'none',
+										zIndex: 10,
+									}}
+									className="rounded-xl overflow-hidden shadow-lg border-2 border-indigo-500/30 bg-black/80"
+								>
+									<canvas
+										ref={landmarkPreviewCanvasRef}
+										className="w-full h-full"
+										style={{ transform: 'scaleX(-1)' }}
+									/>
+								</div>
+							)}
+
+						{/* ── Volume meter + STT badge ── bottom-left corner */}
+						{localStream && (
+							<div
+								className="absolute bottom-4 left-4 flex flex-col items-start gap-1.5 pointer-events-none"
+								style={{ zIndex: 10 }}
+							>
+								{/* STT status badge */}
+								{config.speechToTextEnabled && <STTBadge status={sttStatus} />}
+								{/* Sign language status badge */}
+								{config.landmarkDetectionEnabled && (
+									<SignBadge status={vslStatus} />
+								)}
+								<VolumeMeter
+									stream={localStream}
+									className="rounded"
+									style={{ width: 120, height: 12 }}
+								/>
+							</div>
+						)}
+
+						{/* ── Subtitle overlay ── */}
+						<SubtitleOverlay
+							entries={subtitleEntries}
+							maxLines={4}
+							showLocalPrefix={config.previewSubtitleEnabled}
+						/>
+					</div>
+
+					{/* ── Bottom controls ── */}
+					<div className="bg-linear-to-t from-black/80 via-black/60 to-transparent px-4 pb-8 pt-4">
+						<div className="flex items-center justify-center gap-4 sm:gap-6">
+							{/* Mic & Camera controls (device selector + toggle) */}
+							<MediaControls
+								isOpen={isOpen}
+								onMicDeviceChange={onMicDeviceChange}
+								onCamDeviceChange={onCamDeviceChange}
+								onMicEnabledChange={handleMicEnabledChange}
+								onCamEnabledChange={handleCamEnabledChange}
+							/>
+
+							{/* End call */}
+							<div className="flex flex-col items-center gap-1">
+								<button
+									onClick={onEndCall}
+									className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-red-500 hover:bg-red-400 active:scale-95 transition-all duration-150 flex items-center justify-center shadow-lg shadow-red-900/40"
+									aria-label="End call"
+								>
+									<RejectCallSVG className="w-7 h-7 text-white" />
+								</button>
+								<span className="text-[10px] text-gray-300">
+									Kết thúc cuộc gọi
+								</span>
+							</div>
+
+							{/* Toggle preview */}
+							<ControlButton
+								active={isPreviewVisible}
+								label={isPreviewVisible ? 'Preview' : 'Hidden'}
+								ariaLabel={isPreviewVisible ? 'Hide preview' : 'Show preview'}
+								onClick={() => setIsPreviewVisible((p) => !p)}
+								icon={
+									<EyeSVG
+										open={isPreviewVisible}
+										className="w-6 h-6 text-white"
+									/>
+								}
+							/>
+
+							{/* More options */}
+							<ControlButton
+								active
+								label="More"
+								ariaLabel="More options"
+								onClick={() => setIsSettingsOpen(true)}
+								icon={<DotsVerticalSVG className="w-6 h-6 text-white" />}
 							/>
 						</div>
-						<p className="mt-6 text-white text-lg font-semibold">
-							{remoteName}
-						</p>
-						<p className="mt-1 text-indigo-300 text-sm">
-							Connecting
-							<span className="animate-pulse">…</span>
-						</p>
 					</div>
-				) : (
-					<video
-						ref={remoteVideoRef}
-						autoPlay
-						playsInline
-						className={`w-full h-full ${isMobile ? 'object-cover' : 'object-contain'} bg-black`}
-					/>
-				)}
+				</div>,
+				document.body
+			)}
 
-				{/* ── Top bar ── */}
-				<div className="absolute top-0 left-0 right-0 p-4 flex items-center justify-between bg-linear-to-b from-black/60 to-transparent">
-					<div className="flex flex-col gap-2">
-						<button
-							onClick={() => setIsPiP(true)}
-							className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center hover:bg-black/60 transition"
-							aria-label="Picture in Picture"
-						>
-							<BackSVG className="w-5 h-5 text-white" />
-						</button>
-
-						{/* Remote mute/cam-off badges */}
-						{!remoteMediaState?.micEnabled && (
-							<span
-								className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
-								title={`${remoteName} muted their mic`}
-							>
-								<MicrophoneOffSVG className="w-3 h-3" />
-								<span className="hidden sm:inline">Muted</span>
-							</span>
-						)}
-						{!remoteMediaState?.camEnabled && (
-							<span
-								className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/80 text-white text-[10px]"
-								title={`${remoteName} turned off their camera`}
-							>
-								<VideoOffSVG className="w-3 h-3" />
-								<span className="hidden sm:inline">No camera</span>
-							</span>
-						)}
-					</div>
-
-					<span className="text-white text-sm font-medium truncate max-w-[50%]">
-						{remoteName}
-					</span>
-
-					{/* Spacer */}
-					<div className="w-10" />
-				</div>
-
-				{/* ── Draggable local video preview ── */}
-				{isPreviewVisible && localStream && (
-					<div
-						style={{
-							position: 'absolute',
-							left: localVideoPos.x,
-							top: localVideoPos.y,
-							width: localW,
-							height: localH,
-							transition: isSnapping ? 'left 0.3s ease, top 0.3s ease' : 'none',
-							touchAction: 'none',
-						}}
-						className="rounded-xl overflow-hidden shadow-lg border-2 border-white/20 cursor-grab active:cursor-grabbing z-10"
-						onPointerDown={handleLocalPointerDown}
-						onPointerMove={handleLocalPointerMove}
-						onPointerUp={handleLocalPointerUp}
-					>
-						<video
-							ref={localVideoRef}
-							autoPlay
-							playsInline
-							muted
-							className="w-full h-full object-cover"
-							style={{ transform: 'scaleX(-1)' }}
-						/>
-						{/* Resize handle — opposite side from screen edge */}
-						{(() => {
-							const onRight =
-								localVideoPos.x + localW / 2 > window.innerWidth / 2;
-							return (
-								<div
-									className={`absolute bottom-0 w-5 h-5 ${onRight ? 'left-0 cursor-sw-resize' : 'right-0 cursor-se-resize'}`}
-									onPointerDown={handleLocalResizePointerDown}
-									onPointerMove={handleLocalResizePointerMove}
-									onPointerUp={handleLocalResizePointerUp}
-								>
-									<svg
-										viewBox="0 0 20 20"
-										className="w-full h-full text-white/40"
-									>
-										<path
-											d={
-												onRight
-													? 'M6 6l8 8M3 6l11 11M0 6l14 14'
-													: 'M14 6l-8 8M17 6l-11 11M20 6l-14 14'
-											}
-											stroke="currentColor"
-											strokeWidth="1.5"
-											fill="none"
-										/>
-									</svg>
-								</div>
-							);
-						})()}
-					</div>
-				)}
-			</div>
-
-			{/* ── Bottom controls ── */}
-			<div className="bg-linear-to-t from-black/80 via-black/60 to-transparent px-4 pb-8 pt-4">
-				<div className="flex items-center justify-center gap-4 sm:gap-6">
-					{/* Mic & Camera controls (device selector + toggle) */}
-					<MediaControls
-						isOpen={isOpen}
-						onMicDeviceChange={onMicDeviceChange}
-						onCamDeviceChange={onCamDeviceChange}
-						onMicEnabledChange={handleMicEnabledChange}
-						onCamEnabledChange={handleCamEnabledChange}
-					/>
-
-					{/* End call */}
-					<div className="flex flex-col items-center gap-1">
-						<button
-							onClick={onEndCall}
-							className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-red-500 hover:bg-red-400 active:scale-95 transition-all duration-150 flex items-center justify-center shadow-lg shadow-red-900/40"
-							aria-label="End call"
-						>
-							<RejectCallSVG className="w-7 h-7 text-white" />
-						</button>
-						<span className="text-[10px] text-gray-300">End</span>
-					</div>
-
-					{/* Toggle preview */}
-					<ControlButton
-						active={isPreviewVisible}
-						label={isPreviewVisible ? 'Preview' : 'Hidden'}
-						ariaLabel={isPreviewVisible ? 'Hide preview' : 'Show preview'}
-						onClick={() => setIsPreviewVisible((p) => !p)}
-						icon={
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								className="w-6 h-6 text-white"
-								fill="none"
-								viewBox="0 0 24 24"
-								stroke="currentColor"
-							>
-								{isPreviewVisible ? (
-									<>
-										<path
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											strokeWidth={2}
-											d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-										/>
-										<path
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											strokeWidth={2}
-											d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-										/>
-									</>
-								) : (
-									<path
-										strokeLinecap="round"
-										strokeLinejoin="round"
-										strokeWidth={2}
-										d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L6.59 6.59m7.532 7.532l3.29 3.29M3 3l18 18"
-									/>
-								)}
-							</svg>
-						}
-					/>
-
-					{/* More options (placeholder) */}
-					<ControlButton
-						active
-						label="More"
-						ariaLabel="More options"
-						onClick={() => {}}
-						icon={
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								className="w-6 h-6 text-white"
-								fill="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<circle cx="12" cy="5" r="2" />
-								<circle cx="12" cy="12" r="2" />
-								<circle cx="12" cy="19" r="2" />
-							</svg>
-						}
-					/>
-				</div>
-			</div>
-		</div>,
-		document.body
+			<CallingSettingsModal
+				isOpen={isSettingsOpen}
+				onClose={() => setIsSettingsOpen(false)}
+			/>
+		</>
 	);
 }
 
-// ─── Sub-component ────────────────────────────────────────────────────────────
+// ─── STTBadge sub-component ──────────────────────────────────────────────────
+
+/**
+ * Small floating badge displayed above the VolumeMeter.
+ * Yellow while Deepgram is connecting, green once the WebSocket is open.
+ */
+function STTBadge({ status }: { status: STTStatus }) {
+	const isConnected = status === 'connected';
+	return (
+		<div
+			className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full backdrop-blur-sm bg-black/50 transition-colors duration-300 ${
+				isConnected ? 'text-green-400' : 'text-yellow-400'
+			}`}
+		>
+			<SpeechToTextSVG className="w-3.5 h-3.5 shrink-0" />
+			<span className="text-[10px] font-medium leading-none whitespace-nowrap">
+				Giọng nói thành văn bản
+			</span>
+			{/* Pulse dot — yellow = connecting, green = live */}
+			<span
+				className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+					isConnected ? 'bg-green-400' : 'bg-yellow-400 animate-pulse'
+				}`}
+			/>
+		</div>
+	);
+}
+
+// ─── VolumeMeter sub-component ───────────────────────────────────────────────
+
+// ─── SignBadge sub-component ─────────────────────────────────────────────────
+
+function SignBadge({ status }: { status: VSLStatus }) {
+	const isReady = status === 'ready';
+	const isActive = status === 'connected' || status === 'connecting';
+	return (
+		<div
+			className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full backdrop-blur-sm bg-black/50 transition-colors duration-300 ${
+				isReady
+					? 'text-green-400'
+					: isActive
+						? 'text-yellow-400'
+						: 'text-red-400'
+			}`}
+		>
+			<SignLanguageSVG className="w-3.5 h-3.5 shrink-0" />
+			<span className="text-[10px] font-medium leading-none whitespace-nowrap">
+				{Constants.VSL_STATUS_LABEL[status]}
+			</span>
+			{/* Pulse dot — green = ready, yellow = connecting/loading, red = idle */}
+			<span
+				className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+					isReady
+						? 'bg-green-400'
+						: isActive
+							? 'bg-yellow-400 animate-pulse'
+							: 'bg-red-400'
+				}`}
+			/>
+		</div>
+	);
+}
+
+// ─── VolumeMeter sub-component ───────────────────────────────────────────────
+
+/**
+ * Renders an audio-level bar chart directly onto a canvas with no React
+ * re-renders per tick. Uses Web Audio API: AudioContext → AnalyserNode → RAF.
+ */
+function VolumeMeter({
+	stream,
+	barCount = 10,
+	className,
+	style,
+}: {
+	stream: MediaStream | null;
+	barCount?: number;
+	className?: string;
+	style?: React.CSSProperties;
+}) {
+	const canvasRef = useRef<HTMLCanvasElement>(null);
+
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!stream || !canvas) return;
+		if (stream.getAudioTracks().length === 0) return;
+
+		let audioCtx: AudioContext;
+		try {
+			audioCtx = new AudioContext();
+		} catch {
+			return;
+		}
+
+		const analyser = audioCtx.createAnalyser();
+		analyser.fftSize = 256;
+		const data = new Uint8Array(analyser.frequencyBinCount);
+
+		let source: MediaStreamAudioSourceNode;
+		try {
+			source = audioCtx.createMediaStreamSource(stream);
+		} catch {
+			void audioCtx.close();
+			return;
+		}
+		source.connect(analyser);
+
+		const drawCtx = canvas.getContext('2d');
+		let raf: number;
+
+		const draw = () => {
+			if (!drawCtx) return;
+			analyser.getByteFrequencyData(data);
+			const avg = data.reduce((acc, v) => acc + v, 0) / data.length / 64;
+			const lit = Math.round(avg * barCount);
+
+			const W = canvas.width;
+			const H = canvas.height;
+			const gap = 2;
+			const barW = Math.max(1, (W - gap * (barCount - 1)) / barCount);
+
+			drawCtx.clearRect(0, 0, W, H);
+			for (let i = 0; i < barCount; i++) {
+				const ratio = i / barCount;
+				const activeColor =
+					ratio < 0.6 ? '#22c55e' : ratio < 0.8 ? '#eab308' : '#ef4444';
+				drawCtx.fillStyle = i < lit ? activeColor : 'rgba(255,255,255,0.15)';
+				drawCtx.fillRect(Math.round(i * (barW + gap)), 0, Math.round(barW), H);
+			}
+
+			raf = requestAnimationFrame(draw);
+		};
+
+		raf = requestAnimationFrame(draw);
+
+		return () => {
+			cancelAnimationFrame(raf);
+			source.disconnect();
+			void audioCtx.close();
+		};
+	}, [stream, barCount]);
+
+	if (!stream || stream.getAudioTracks().length === 0) return null;
+
+	return (
+		<canvas
+			ref={canvasRef}
+			width={200}
+			height={20}
+			className={className}
+			style={style}
+		/>
+	);
+}
+
+// ─── ControlButton sub-component ─────────────────────────────────────────────
 
 function ControlButton({
 	active,

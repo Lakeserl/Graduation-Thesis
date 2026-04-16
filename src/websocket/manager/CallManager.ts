@@ -1,3 +1,4 @@
+import Constants from '@/lib/constants/Contants';
 import { callLogService } from '@/services/callLog.service';
 import { dispatchCallEnded, dispatchCallRejected } from '../gateway';
 
@@ -43,6 +44,10 @@ class CallManager {
 	unansweredCallTimeout: NodeJS.Timeout | null = null;
 
 	/**
+	 * Flag to indicate if the call has been accepted by the receiver
+	 */
+	isAnswered = false;
+	/**
 	 * Flag to indicate if the call is in the process of
 	 * ending, to prevent multiple cleanup attempts
 	 */
@@ -83,26 +88,24 @@ class CallManager {
 
 	#initialize() {
 		// After initialized, make a cooldown like for 2 minutes for ringing
-		this.unansweredCallTimeout = setTimeout(
-			() => {
-				// Broadcast to both parties in case the caller is still
-				// waiting or the receiver just missed the notification
-				const payload = {
-					messageId: this.messageId,
-					callLogId: this.callId,
-					reason: 'missed' as const,
-				};
-				dispatchCallRejected(this.callerId, payload);
-				dispatchCallRejected(this.receiverId, payload);
+		this.unansweredCallTimeout = setTimeout(() => {
+			// Broadcast to both parties in case the caller is still
+			// waiting or the receiver just missed the notification
+			const payload = {
+				messageId: this.messageId,
+				callLogId: this.callId,
+				reason: 'missed' as const,
+			};
+			dispatchCallRejected(this.callerId, payload);
+			dispatchCallRejected(this.receiverId, payload);
 
-				this.dispose();
-			},
-			2 * 60 * 1000
-		); // 2 minutes
+			this.dispose();
+		}, Constants.CALL_RINGING_TIMEOUT_MS); // Timeout for ringing call
 	}
 
 	receiverJoin(socketId: string) {
 		this.receiverSocketId = socketId;
+		this.isAnswered = true;
 
 		// Clear the unanswered call timeout since the receiver has joined
 		this.#clearTimeout();
@@ -134,14 +137,17 @@ class CallManager {
 			`[CallManager] Ending call ${this.callId} between caller ${this.callerId} and receiver ${this.receiverId}`
 		);
 
-		const endedCall = await callLogService.endCall(this.callId, 'COMPLETED');
+		const endedCall = await callLogService.endCall(
+			this.callId,
+			this.isAnswered ? 'COMPLETED' : 'CANCELLED'
+		);
 
 		// Broadcast call ended event to both parties with the call duration
 		const payload = {
 			messageId: this.messageId,
 			callLogId: this.callId,
-			startedAt: endedCall.startedAt,
-			endedAt: endedCall.endedAt!,
+			startedAt: endedCall.startedAt.toISOString(),
+			endedAt: endedCall.endedAt!.toISOString(),
 		};
 		dispatchCallEnded(this.callerId, payload);
 		dispatchCallEnded(this.receiverId, payload);

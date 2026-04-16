@@ -18,13 +18,13 @@ export default function Home() {
 						<AuthConditionalButton
 							size="sm"
 							authenticatedText=""
-							unauthenticatedText="Sign In"
+							unauthenticatedText="Đăng Nhập"
 							unauthenticatedHref={ROUTES.LOGIN}
 						/>
 						<AuthConditionalButton
 							size="sm"
-							authenticatedText="Go to Messages"
-							unauthenticatedText="Sign Up"
+							authenticatedText="Đến Tin Nhắn"
+							unauthenticatedText="Đăng Ký"
 						/>
 					</div>
 				</div>
@@ -35,21 +35,22 @@ export default function Home() {
 				<div className="max-w-7xl mx-auto text-center relative z-10">
 					<div className="animate-fade-in">
 						<h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold text-white mb-4 sm:mb-6 drop-shadow-lg px-2">
-							Connect Through <br className="hidden sm:block" />
+							Kết Nối Qua <br className="hidden sm:block" />
 							<span className="text-transparent bg-clip-text bg-linear-to-r from-yellow-200 to-pink-200">
-								Sign Language
+								Ngôn Ngữ Ký Hiệu
 							</span>
 						</h1>
 						<p className="text-base sm:text-xl md:text-2xl text-indigo-100 mb-8 sm:mb-10 max-w-3xl mx-auto leading-relaxed drop-shadow-md px-4">
-							Sign Connect brings the deaf community together with AI-powered
-							video calling and real-time sign language recognition.
+							Sign Connect kết nối cộng đồng người khiếm thính với cuộc gọi
+							video được hỗ trợ bởi AI và nhận diện ngôn ngữ ký hiệu theo thời
+							gian thực.
 						</p>
 						<div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center animate-slide-up animate-delay-200 px-4">
 							<AuthConditionalButton
 								variant="secondary"
 								size="md"
-								authenticatedText="Go to Messages"
-								unauthenticatedText="Get Started Free"
+								authenticatedText="Đến Tin Nhắn"
+								unauthenticatedText="Bắt Đầu Miễn Phí"
 							/>
 							<Button
 								variant="secondary"
@@ -57,7 +58,7 @@ export default function Home() {
 								href={HASH_ROUTES.FEATURES}
 								className="glass"
 							>
-								Learn More
+								Tìm Hiểu Thêm
 							</Button>
 						</div>
 					</div>
@@ -78,33 +79,33 @@ export default function Home() {
 					{[
 						{
 							icon: '📹',
-							title: 'HD Video Calls',
-							desc: 'Crystal clear video quality optimized for sign language communication',
+							title: 'Gọi Video HD',
+							desc: 'Chất lượng video sắc nét được tối ưu hóa cho giao tiếp ngôn ngữ ký hiệu',
 						},
 						{
 							icon: '🤟',
-							title: 'AI Sign Language',
-							desc: 'Advanced AI recognizes and translates sign language in real-time using MediaPipe',
+							title: 'AI Ngôn Ngữ Ký Hiệu',
+							desc: 'AI tiên tiến nhận diện và dịch ngôn ngữ ký hiệu theo thời gian thực bằng MediaPipe',
 						},
 						{
 							icon: '💬',
-							title: 'Instant Messaging',
-							desc: 'Send text, images, and videos to stay connected with friends',
+							title: 'Nhắn Tin Tức Thì',
+							desc: 'Gửi văn bản, hình ảnh và video để duy trì kết nối với bạn bè',
 						},
 						{
 							icon: '🔒',
-							title: 'Secure & Private',
-							desc: 'End-to-end encryption ensures your conversations stay private',
+							title: 'An Toàn & Riêng Tư',
+							desc: 'Mã hóa đầu cuối đảm bảo cuộc trò chuyện của bạn luôn được bảo mật',
 						},
 						{
 							icon: '⚡',
-							title: 'Fast & Reliable',
-							desc: 'Low latency connections powered by WebSocket technology',
+							title: 'Nhanh & Đáng Tin Cậy',
+							desc: 'Kết nối độ trễ thấp được hỗ trợ bởi công nghệ WebSocket',
 						},
 						{
 							icon: '🌐',
-							title: 'Always Available',
-							desc: 'Access from anywhere on any device with internet connection',
+							title: 'Luôn Sẵn Sàng',
+							desc: 'Truy cập từ mọi nơi trên mọi thiết bị có kết nối Internet',
 						},
 					].map((feature, index) => (
 						<div
@@ -131,17 +132,17 @@ export default function Home() {
 				<div className="glass p-8 sm:p-12 rounded-3xl shadow-2xl text-center relative overflow-hidden">
 					<div className="relative z-10">
 						<h2 className="text-3xl sm:text-4xl font-bold mb-4 sm:mb-6 text-gray-800">
-							Ready to Connect?
+							Sẵn Sàng Kết Nối?
 						</h2>
 						<p className="text-base sm:text-xl text-gray-700 mb-6 sm:mb-8 max-w-2xl mx-auto">
-							Join Sign Connect today and experience the future of deaf
-							communication. It&apos;s free, secure, and easy to use.
+							Tham gia Sign Connect ngay hôm nay và trải nghiệm tương lai của
+							giao tiếp người khiếm thính. Miễn phí, an toàn và dễ sử dụng.
 						</p>
 						<AuthConditionalButton
 							variant="primary"
 							size="lg"
-							authenticatedText="Go to Messages"
-							unauthenticatedText="Create Free Account"
+							authenticatedText="Đến Tin Nhắn"
+							unauthenticatedText="Tạo Tài Khoản Miễn Phí"
 						/>
 					</div>
 				</div>

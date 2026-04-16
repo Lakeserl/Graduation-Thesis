@@ -15,6 +15,7 @@ model User {
     lastName  String
     avatar    String?
     bio       String?
+    area      UserArea?
     createdAt DateTime @default(now())
     lastSeen  DateTime @default(now())
     updatedAt DateTime @updatedAt
@@ -28,6 +29,12 @@ model User {
 
     conversationsAsUser1 Conversation[] @relation("User1Conversations")
     conversationsAsUser2 Conversation[] @relation("User2Conversations")
+}
+
+enum UserArea {
+    Nam
+    Trung
+    Bac
 }
 
 enum FriendshipStatus {

@@ -3,6 +3,8 @@
 import { MessageConversations } from '@/components/ui/features/MessageConversations';
 import { MessagesHeader } from '@/components/ui/features/MessagesHeader';
 import { LoadingAnimation } from '@/components/ui/feedback/LoadingAnimation';
+import { AreaPreferencesModal } from '@/components/ui/informations/AreaPreferencesModal';
+import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { useUser } from '@clerk/nextjs';
 import { useParams } from 'next/navigation';
 
@@ -12,8 +14,11 @@ interface LayoutWrapperProps {
 
 export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 	const { isLoaded } = useUser();
+	const { user } = useClerkUser();
 	const params = useParams();
 	const selectedUserId = params.userId as string | undefined;
+
+	const needsArea = isLoaded && !!user && !user.area;
 
 	if (!isLoaded) {
 		return (
@@ -25,6 +30,12 @@ export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 
 	return (
 		<div className="flex flex-col overflow-hidden">
+			<AreaPreferencesModal
+				isOpen={needsArea}
+				mode="force"
+				onSuccess={() => {}}
+			/>
+
 			<MessagesHeader />
 
 			{/* Main Content */}

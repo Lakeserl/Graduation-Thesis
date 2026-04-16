@@ -1,3 +1,4 @@
+import { UserArea } from '../../.prisma/generated';
 import { BaseService } from './base.services';
 
 class UserService extends BaseService {
@@ -34,6 +35,7 @@ class UserService extends BaseService {
 		lastName,
 		avatar,
 		bio,
+		area,
 	}: {
 		userId: string;
 		email?: string | null;
@@ -41,28 +43,27 @@ class UserService extends BaseService {
 		lastName?: string | null;
 		avatar?: string | null;
 		bio?: string | null;
+		area?: UserArea;
 	}) {
 		email ??= '';
 		firstName ??= '';
 		lastName ??= '';
 
+		const payloadObj: { [key: string]: string | null } = {
+			userId,
+			firstName,
+			lastName,
+			email,
+		};
+		if (avatar) payloadObj.avatar = avatar;
+		if (bio) payloadObj.bio = bio;
+		if (area) payloadObj.area = area;
+
 		return this._.upsert({
 			where: { userId: userId },
-			update: {
-				firstName: firstName,
-				lastName: lastName,
-				email: email,
-				avatar: avatar,
-				bio: bio,
-			},
-			create: {
-				userId: userId,
-				firstName: firstName,
-				lastName: lastName,
-				email: email,
-				avatar: avatar,
-				bio: bio,
-			},
+			update: payloadObj,
+			/* eslint-disable @typescript-eslint/no-explicit-any */
+			create: payloadObj as any,
 		});
 	}
 
@@ -70,6 +71,13 @@ class UserService extends BaseService {
 		return this._.update({
 			where: { userId: userId },
 			data: { lastSeen: new Date() },
+		});
+	}
+
+	updateArea(userId: string, area: UserArea) {
+		return this._.update({
+			where: { userId: userId },
+			data: { area },
 		});
 	}
 

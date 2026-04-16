@@ -21,9 +21,9 @@ name: Code Quality Checks
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, FrontendWithWebsocket]
   pull_request:
-    branches: [main, develop]
+    branches: [main, FrontendWithWebsocket]
 
 jobs:
   quality-checks:
@@ -31,7 +31,16 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [20.x]
+        node-version: [22.x]
+
+    env:
+      POSTGRES_URI: postgresql://ci:ci@localhost:5432/ci # Example connection string for CI database
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_YmFzaWMtY29nby04OC5jbGVyay5hY2NvdW50cy5kZXYk # Example publishable key for Clerk in CI
+      CLERK_SECRET_KEY: sk_test_Z3Jld2N1bHVzLWNvcmEtNzMuY2xlcmsuYWNjb3VudHMuZGV2JA # Example secret key for Clerk in CI
+      NEXT_PUBLIC_CLERK_SIGN_IN_URL: /sign-in # Example sign-in URL for Clerk in CI
+      NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL: /signing # Example fallback redirect URL for sign-in in CI
+      NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL: /signing # Example fallback redirect URL for sign-up in CI
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true # Force JavaScript actions to use Node.js 24 for compatibility
 
     steps:
       - name: Checkout code
@@ -40,7 +49,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 8
+          version: 9
 
       - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
@@ -50,6 +59,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm run prisma:generate
 
       # Check 1: Run ESLint to find code quality issues
       - name: Run ESLint

@@ -1,5 +1,6 @@
 'use client';
 
+import Constants from '@/lib/constants/Contants';
 import { CallMetadata, messageMetadataResolvable } from '@/lib/utilities';
 import { Message } from '@/redux/messages/MessagesSlice';
 import { useEffect, useState } from 'react';
@@ -16,39 +17,47 @@ type StatusConfig = {
 	icon: string;
 };
 
-const STATUS_CONFIG: Record<CallMetadata['status'], StatusConfig> = {
+type EffectiveStatus = CallMetadata['status'] | 'RINGING';
+
+const STATUS_CONFIG: Record<EffectiveStatus, StatusConfig> = {
 	MISSED: {
-		label: 'Missed',
+		label: 'Nhỡ cuộc gọi',
 		boxClass: 'bg-red-50 border-red-200',
 		textClass: 'text-red-600',
 		icon: '📵',
 	},
+	RINGING: {
+		label: 'Đang đổ chuông',
+		boxClass: 'bg-blue-50 border-blue-200',
+		textClass: 'text-blue-600',
+		icon: '🔔',
+	},
 	CANCELLED: {
-		label: 'Cancelled',
+		label: 'Đã hủy',
 		boxClass: 'bg-gray-100 border-gray-300',
 		textClass: 'text-gray-500',
 		icon: '✖',
 	},
 	DECLINED: {
-		label: 'Declined',
+		label: 'Đã từ chối',
 		boxClass: 'bg-orange-50 border-orange-200',
 		textClass: 'text-orange-600',
 		icon: '🚫',
 	},
 	ANSWERED: {
-		label: 'Active',
+		label: 'Đang hoạt động',
 		boxClass: 'bg-green-50 border-green-200',
 		textClass: 'text-green-600',
 		icon: '🟢',
 	},
 	COMPLETED: {
-		label: 'Completed',
+		label: 'Đã hoàn thành',
 		boxClass: 'bg-green-50 border-green-200',
 		textClass: 'text-green-700',
 		icon: '✓',
 	},
 	FAILED: {
-		label: 'Failed',
+		label: 'Thất bại',
 		boxClass: 'bg-red-50 border-red-200',
 		textClass: 'text-red-600',
 		icon: '⚠',
@@ -69,8 +78,17 @@ function formatDuration(totalSeconds: number): string {
 export function MessageBoxChatCall({ raw, type }: MessageBoxChatCallProps) {
 	const metadata = messageMetadataResolvable<CallMetadata>(raw);
 	const [elapsed, setElapsed] = useState('');
+	const [mountedAt] = useState(() => Date.now());
 
-	const status = metadata?.status ?? 'MISSED';
+	const rawStatus = metadata?.status ?? 'MISSED';
+	const effectiveStatus: EffectiveStatus =
+		rawStatus === 'MISSED' &&
+		metadata?.startedAt &&
+		mountedAt - new Date(metadata.startedAt).getTime() <
+			Constants.CALL_RINGING_TIMEOUT_MS
+			? 'RINGING'
+			: rawStatus;
+	const status = effectiveStatus;
 	const config = STATUS_CONFIG[status];
 
 	useEffect(() => {
@@ -102,7 +120,7 @@ export function MessageBoxChatCall({ raw, type }: MessageBoxChatCallProps) {
 					1000
 			)
 		);
-		durationLine = `Called for ${formatDuration(seconds)}`;
+		durationLine = `Đã gọi trong ${formatDuration(seconds)}`;
 	}
 
 	const align = type === 'SELF' ? 'justify-end' : 'justify-start';
@@ -116,7 +134,7 @@ export function MessageBoxChatCall({ raw, type }: MessageBoxChatCallProps) {
 				<div className="flex items-center gap-2 mb-2">
 					<span className="text-xl leading-none">📹</span>
 					<span className="font-semibold text-gray-800 text-sm">
-						Video Call
+						Cuộc gọi video
 					</span>
 				</div>
 

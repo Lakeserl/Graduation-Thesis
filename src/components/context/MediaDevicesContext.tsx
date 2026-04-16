@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+} from 'react';
+import { toast } from '../ui/display/Toast';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -34,14 +42,14 @@ export interface UseMediaDevicesReturn {
 	/** Persist a new camera selection to state + localStorage */
 	selectCam: (deviceId: string) => void;
 
-	/** User's last mic-enabled preference (null = never toggled, defaults ON) */
-	micEnabledPref: boolean | null;
-	/** User's last cam-enabled preference (null = never toggled, defaults ON) */
-	camEnabledPref: boolean | null;
-	/** Persist mic-enabled preference to state + localStorage */
-	setMicEnabledPref: (enabled: boolean) => void;
-	/** Persist cam-enabled preference to state + localStorage */
-	setCamEnabledPref: (enabled: boolean) => void;
+	/** Whether the microphone is enabled (null = never toggled, defaults ON) */
+	micEnabled: boolean | null;
+	/** Whether the camera is enabled (null = never toggled, defaults ON) */
+	camEnabled: boolean | null;
+	/** Persist mic-enabled state to state + localStorage */
+	setMicEnabled: (enabled: boolean) => void;
+	/** Persist cam-enabled state to state + localStorage */
+	setCamEnabled: (enabled: boolean) => void;
 
 	/** Whether device enumeration is still in progress */
 	isEnumerating: boolean;
@@ -80,7 +88,7 @@ function readLS(key: string): string | null {
 
 function readBoolLS(key: string): boolean | null {
 	const v = readLS(key);
-	if (v === 'true') return true;
+	if (v === null || v === 'true') return true;
 	if (v === 'false') return false;
 	return null;
 }
@@ -96,29 +104,29 @@ function writeLS(key: string, value: string): void {
 function toEntry(d: MediaDeviceInfo, idx: number): MediaDeviceEntry {
 	return {
 		deviceId: d.deviceId,
-		// Browsers hide the label until permission is granted; fall back to a
-		// human-readable placeholder so the list is still usable during the
-		// permission prompt.
 		label: d.label || `Device ${idx + 1}`,
 	};
 }
 
-// ─── Hook ─────────────────────────────────────────────────────────────────────
+// ─── Context ──────────────────────────────────────────────────────────────────
+
+const MediaDevicesContext = createContext<UseMediaDevicesReturn | null>(null);
+
+// ─── Provider ─────────────────────────────────────────────────────────────────
 
 /**
- * Enumerates available microphones and cameras, persists the user's selection
- * to `localStorage`, and provides a permission-request flow.
+ * Instantiates media-device state at the top of the tree so that every
+ * descendant shares the same device list, selected IDs, permission state,
+ * and enabled values.
  *
- * Designed to be the single source of truth for device state in
- * `VideoCall.tsx` (and any other call-related component).
- *
- * @example
- * ```tsx
- * const { microphones, cameras, selectedMicId, selectMic, requestPermissions } =
- *   useMediaDevices();
- * ```
+ * Mount this **above** any component that needs media-device information
+ * (e.g. `SocketProvider`, `MediaControls`, debug page).
  */
-export function useMediaDevices(): UseMediaDevicesReturn {
+export function MediaDevicesProvider({
+	children,
+}: {
+	children: React.ReactNode;
+}) {
 	const [microphones, setMicrophones] = useState<MediaDeviceEntry[]>([]);
 	const [cameras, setCameras] = useState<MediaDeviceEntry[]>([]);
 
@@ -129,39 +137,39 @@ export function useMediaDevices(): UseMediaDevicesReturn {
 		readLS(LS_KEY_CAM)
 	);
 
-	const [micEnabledPref, setMicEnabledPrefState] = useState<boolean | null>(
-		() => readBoolLS(LS_KEY_MIC_ENABLED)
+	const [micEnabled, setMicEnabledState] = useState<boolean | null>(() =>
+		readBoolLS(LS_KEY_MIC_ENABLED)
 	);
-	const [camEnabledPref, setCamEnabledPrefState] = useState<boolean | null>(
-		() => readBoolLS(LS_KEY_CAM_ENABLED)
+	const [camEnabled, setCamEnabledState] = useState<boolean | null>(() =>
+		readBoolLS(LS_KEY_CAM_ENABLED)
 	);
 
 	const [isEnumerating, setIsEnumerating] = useState(false);
 	const [permissionState, setPermissionState] =
 		useState<PermissionState>('idle');
 
-	// Keep a ref to any temp stream acquired for permissions so we can stop it
-	// immediately — we only need it to unlock device labels.
 	const permStreamRef = useRef<MediaStream | null>(null);
 
-	// ── Enumerate ──────────────────────────────────────────────────────────────
+	// ── Enumerate ────────────────────────────────────────────────────────────
 
 	const enumerate = useCallback(async () => {
-		if (!navigator?.mediaDevices?.enumerateDevices) return;
+		if (!navigator?.mediaDevices?.enumerateDevices) {
+			const errText = 'Media Devices API not supported in this browser.';
+			console.error(errText);
+			toast.error(errText);
+			return;
+		}
 
 		setIsEnumerating(true);
 		try {
 			const all = await navigator.mediaDevices.enumerateDevices();
 
 			const mics = all.filter((d) => d.kind === 'audioinput').map(toEntry);
-
 			const cams = all.filter((d) => d.kind === 'videoinput').map(toEntry);
 
 			setMicrophones(mics);
 			setCameras(cams);
 
-			// Auto-select the stored preference if it still exists in the list,
-			// otherwise fall back to the first available device.
 			setSelectedMicId((prev) => {
 				if (prev && mics.some((d) => d.deviceId === prev)) return prev;
 				const fallback = mics[0]?.deviceId ?? null;
@@ -180,13 +188,12 @@ export function useMediaDevices(): UseMediaDevicesReturn {
 		}
 	}, []);
 
-	// ── Permission request ─────────────────────────────────────────────────────
+	// ── Permission request ────────────────────────────────────────────────────
 
 	const requestPermissions = useCallback(async (): Promise<
 		'granted' | 'denied'
 	> => {
 		if (permissionState === 'granted') return 'granted';
-		// While a prompt is already in-flight, bail conservatively.
 		if (permissionState === 'pending') return 'denied';
 		if (!navigator?.mediaDevices?.getUserMedia) {
 			setPermissionState('denied');
@@ -199,7 +206,6 @@ export function useMediaDevices(): UseMediaDevicesReturn {
 				audio: true,
 				video: true,
 			});
-			// Stop all tracks immediately — we only needed the prompt to unlock labels
 			stream.getTracks().forEach((t) => t.stop());
 			permStreamRef.current = null;
 			setPermissionState('granted');
@@ -207,37 +213,33 @@ export function useMediaDevices(): UseMediaDevicesReturn {
 			return 'granted';
 		} catch {
 			setPermissionState('denied');
-			// Still try to list devices even without full permission
-			// (some browsers expose deviceIds without labels in this case)
 			await enumerate();
 			return 'denied';
 		}
 	}, [permissionState, enumerate]);
 
-	// ── Refresh ────────────────────────────────────────────────────────────────
+	// ── Refresh ───────────────────────────────────────────────────────────────
 
 	const refresh = useCallback(async () => {
 		await enumerate();
 	}, [enumerate]);
 
-	// ── Device-change listener ──────────────────────────────────────────────────
+	// ── Device-change listener ────────────────────────────────────────────────
 
 	useEffect(() => {
 		if (!navigator?.mediaDevices) return;
 
-		// Eager enumeration on mount (labels may be unlocked from a previous session)
 		enumerate();
 
 		const handler = () => enumerate();
 		navigator.mediaDevices.addEventListener('devicechange', handler);
 		return () => {
 			navigator.mediaDevices.removeEventListener('devicechange', handler);
-			// Clean up any lingering permission stream
 			permStreamRef.current?.getTracks().forEach((t) => t.stop());
 		};
 	}, [enumerate]);
 
-	// ── Selectors ──────────────────────────────────────────────────────────────
+	// ── Selectors ─────────────────────────────────────────────────────────────
 
 	const selectMic = useCallback((deviceId: string) => {
 		setSelectedMicId(deviceId);
@@ -249,30 +251,52 @@ export function useMediaDevices(): UseMediaDevicesReturn {
 		writeLS(LS_KEY_CAM, deviceId);
 	}, []);
 
-	const setMicEnabledPref = useCallback((enabled: boolean) => {
-		setMicEnabledPrefState(enabled);
+	const setMicEnabled = useCallback((enabled: boolean) => {
+		setMicEnabledState(enabled);
 		writeLS(LS_KEY_MIC_ENABLED, String(enabled));
 	}, []);
 
-	const setCamEnabledPref = useCallback((enabled: boolean) => {
-		setCamEnabledPrefState(enabled);
+	const setCamEnabled = useCallback((enabled: boolean) => {
+		setCamEnabledState(enabled);
 		writeLS(LS_KEY_CAM_ENABLED, String(enabled));
 	}, []);
 
-	return {
-		microphones,
-		cameras,
-		selectedMicId,
-		selectedCamId,
-		selectMic,
-		selectCam,
-		micEnabledPref,
-		camEnabledPref,
-		setMicEnabledPref,
-		setCamEnabledPref,
-		isEnumerating,
-		permissionState,
-		requestPermissions,
-		refresh,
-	};
+	return (
+		<MediaDevicesContext.Provider
+			value={{
+				microphones,
+				cameras,
+				selectedMicId,
+				selectedCamId,
+				selectMic,
+				selectCam,
+				micEnabled,
+				camEnabled,
+				setMicEnabled,
+				setCamEnabled,
+				isEnumerating,
+				permissionState,
+				requestPermissions,
+				refresh,
+			}}
+		>
+			{children}
+		</MediaDevicesContext.Provider>
+	);
+}
+
+// ─── Consumer hook ────────────────────────────────────────────────────────────
+
+/**
+ * Returns the shared media-device state from `MediaDevicesProvider`.
+ * Must be used inside `MediaDevicesProvider`.
+ */
+export function useMediaDevicesContext(): UseMediaDevicesReturn {
+	const ctx = useContext(MediaDevicesContext);
+	if (!ctx) {
+		throw new Error(
+			'useMediaDevicesContext must be used inside MediaDevicesProvider'
+		);
+	}
+	return ctx;
 }

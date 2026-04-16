@@ -1,5 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { MessageType } from '../../../.prisma/generated';
+import { CallMetadata } from '../../lib/utilities/FrontendUtils';
 
 export type Message = {
 	id: string;
@@ -143,6 +144,33 @@ const messagesSlice = createSlice({
 		) => {
 			const slot = ensure(state, action.payload.userId);
 			slot.cursor = action.payload.cursor;
+		},
+
+		// Update call metadata fields on a specific message (by userId + messageId).
+		// Merges partial CallMetadata into the existing metadata JSON, preserving
+		// all other properties (startedAt, endedAt, status).
+		updateCallMessage: (
+			state,
+			action: PayloadAction<{
+				userId: string;
+				messageId: string;
+				updates: Partial<CallMetadata>;
+			}>
+		) => {
+			const { userId, messageId, updates } = action.payload;
+			const slot = state[userId];
+			if (!slot?.entities[messageId]) return;
+			const message = slot.entities[messageId];
+			let existing: Partial<CallMetadata> = {};
+			try {
+				if (message.metadata) existing = JSON.parse(message.metadata);
+			} catch {
+				// keep existing as empty if metadata is malformed
+			}
+			slot.entities[messageId] = {
+				...message,
+				metadata: JSON.stringify({ ...existing, ...updates }),
+			};
 		},
 
 		clearMessages: (state, action: PayloadAction<string>) => {
