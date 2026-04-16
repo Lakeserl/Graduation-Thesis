@@ -712,10 +712,78 @@ def compute_metrics(preds, labels, nc):
 # Step 1: Process Videos (save ONLY originals + RAW repaired for augmentation)
 # ══════════════════════════════════════════════════════════════════════════════
 
-def process_dataset(dataset_path, output_path, region_filter=None):
-    import cv2
-    import pandas as pd
+import multiprocessing as mp_lib
+
+_worker_holistic = None
+
+def _init_worker():
+    global _worker_holistic
     import mediapipe as mp
+    _worker_holistic = mp.solutions.holistic.Holistic(
+        static_image_mode=False, model_complexity=2,
+        smooth_landmarks=True,
+        min_detection_confidence=0.5, min_tracking_confidence=0.5,
+    )
+
+def _process_video_task(args):
+    (video_name, label_text, region, combined_label, word_clean, 
+     label_id, videos_dir_str, seq_dir_str, output_path_str) = args
+    
+    global _worker_holistic
+    if _worker_holistic is None:
+        return {'status': 'failed'}
+        
+    videos_dir = Path(videos_dir_str)
+    seq_dir = Path(seq_dir_str)
+    output_path = Path(output_path_str)
+    
+    video_path = videos_dir / video_name
+    if not video_path.exists():
+        return {'status': 'failed'}
+        
+    # extract_keypoints_from_video uses global functions
+    raw_seq = extract_keypoints_from_video(str(video_path), _worker_holistic)
+    if raw_seq is None or len(raw_seq) < MIN_FRAMES_PER_VIDEO:
+        return {'status': 'failed'}
+        
+    # Repair + quality check
+    repaired = repair_missing_hand_landmarks(raw_seq)
+    metrics  = compute_quality_metrics(repaired)
+    if not is_quality_ok(metrics):
+        return {'status': 'rejected'}
+        
+    stem = video_name.replace('.mp4', '').replace('.avi', '')
+    save_dir = seq_dir / str(label_id)
+    
+    raw_path = save_dir / f'{stem}_raw.npy'
+    np.save(raw_path, repaired)
+    
+    try:
+        normalized = normalize_landmarks(repaired)
+        cleaned    = clean_sequence(normalized)
+        seq_120    = interpolate_to_target_frames(cleaned, TARGET_FRAMES)
+        orig_path  = save_dir / f'{stem}_orig.npy'
+        np.save(orig_path, seq_120)
+    except Exception as e:
+        return {'status': 'failed'}
+        
+    meta = {
+        'video_id':       stem,
+        'word':           label_text,
+        'word_clean':     word_clean,
+        'region':         region,
+        'combined_label': combined_label,
+        'label_id':       label_id,
+        'sequence_path':  str(orig_path.relative_to(output_path)),
+        'raw_path':       str(raw_path.relative_to(output_path)),
+        'shape':          list(seq_120.shape),
+        'is_augmented':   False,
+        'original_frames': len(raw_seq),
+    }
+    return {'status': 'accepted', 'meta': meta}
+
+def process_dataset(dataset_path, output_path, region_filter=None):
+    import pandas as pd
     from tqdm import tqdm
 
     dataset_path = Path(dataset_path)
@@ -754,69 +822,32 @@ def process_dataset(dataset_path, output_path, region_filter=None):
     metadata = []
     stats = {'total': len(df), 'accepted': 0, 'rejected': 0, 'failed': 0}
 
-    mp_holistic = mp.solutions.holistic
-    with mp_holistic.Holistic(
-        static_image_mode=False, model_complexity=2,
-        smooth_landmarks=True,
-        min_detection_confidence=0.5, min_tracking_confidence=0.5,
-    ) as holistic:
-        for row in tqdm(df.itertuples(index=False), total=len(df), desc='Processing'):
-            video_name     = row.VIDEO
-            label_text     = row.LABEL
-            region         = row.region
-            combined_label = row.combined_label
-            word_clean     = row.word_clean
-            label_id       = label_map_all[combined_label]
-            video_path     = videos_dir / video_name
+    tasks = []
+    for row in df.itertuples(index=False):
+        video_name     = row.VIDEO
+        label_text     = row.LABEL
+        region         = row.region
+        combined_label = row.combined_label
+        word_clean     = row.word_clean
+        label_id       = label_map_all[combined_label]
+        tasks.append((
+            video_name, label_text, region, combined_label, word_clean,
+            label_id, str(videos_dir), str(seq_dir), str(output_path)
+        ))
 
-            if not video_path.exists():
-                stats['failed'] += 1
-                continue
-
-            raw_seq = extract_keypoints_from_video(str(video_path), holistic)
-            if raw_seq is None or len(raw_seq) < MIN_FRAMES_PER_VIDEO:
-                stats['failed'] += 1
-                continue
-
-            # Repair + quality check
-            repaired = repair_missing_hand_landmarks(raw_seq)
-            metrics  = compute_quality_metrics(repaired)
-            if not is_quality_ok(metrics):
+    num_workers = max(1, mp_lib.cpu_count() - 1)
+    logger.info(f"🚀 Starting multiprocessing with {num_workers} workers...")
+    
+    with mp_lib.Pool(processes=num_workers, initializer=_init_worker) as pool:
+        for res in tqdm(pool.imap_unordered(_process_video_task, tasks), total=len(tasks), desc='Processing'):
+            status = res['status']
+            if status == 'accepted':
+                stats['accepted'] += 1
+                metadata.append(res['meta'])
+            elif status == 'rejected':
                 stats['rejected'] += 1
-                continue
-
-            stats['accepted'] += 1
-            stem = video_name.replace('.mp4', '').replace('.avi', '')
-            save_dir = seq_dir / str(label_id)
-
-            # Save RAW repaired (for online augmentation during training)
-            raw_path = save_dir / f'{stem}_raw.npy'
-            np.save(raw_path, repaired)
-
-            # Save preprocessed original (for eval)
-            try:
-                normalized = normalize_landmarks(repaired)
-                cleaned    = clean_sequence(normalized)
-                seq_120    = interpolate_to_target_frames(cleaned, TARGET_FRAMES)
-                orig_path  = save_dir / f'{stem}_orig.npy'
-                np.save(orig_path, seq_120)
-            except Exception as e:
-                logger.error(f"Preprocess failed {video_name}: {e}")
-                continue
-
-            metadata.append({
-                'video_id':       stem,
-                'word':           label_text,
-                'word_clean':     word_clean,
-                'region':         region,
-                'combined_label': combined_label,
-                'label_id':       label_id,
-                'sequence_path':  str(orig_path.relative_to(output_path)),
-                'raw_path':       str(raw_path.relative_to(output_path)),
-                'shape':          list(seq_120.shape),
-                'is_augmented':   False,
-                'original_frames': len(raw_seq),
-            })
+            else:
+                stats['failed'] += 1
 
     # Save metadata
     with open(output_path / 'metadata_all.json', 'w', encoding='utf-8') as f:
