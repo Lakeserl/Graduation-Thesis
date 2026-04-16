@@ -713,15 +713,6 @@ def compute_metrics(preds, labels, nc):
 # ══════════════════════════════════════════════════════════════════════════════
 
 def process_dataset(dataset_path, output_path, region_filter=None):
-    """
-    Process videos: extract keypoints → quality check → save.
-
-    Saves TWO versions per video:
-    1. {stem}_orig.npy — preprocessed (normalize+clean+interpolate) for eval
-    2. {stem}_raw.npy  — repaired only (for online augmentation during training)
-
-    This uses MINIMAL disk space (~0.8GB for all videos).
-    """
     import cv2
     import pandas as pd
     import mediapipe as mp
@@ -917,9 +908,31 @@ def create_regional_split(output_path, region='nam',
                 elif v in val_s: split['val'].extend(samples)
                 elif v in te_s: split['test'].extend(samples)
 
+    # Single-video words: chia 50% vào val+test thay vì 100% vào train
+    # FIX: trước đây toàn bộ single-video → train → val/test < 6 samples → F1=0 → không save ckpt
+    single_items = []
     for w, vd in single.items():
         for v, samples in vd.items():
+            single_items.append(samples)
+    rng = random.Random(RANDOM_SEED)
+    rng.shuffle(single_items)
+    for i, samples in enumerate(single_items):
+        if i % 4 < 2:          # 50% → train
             split['train'].extend(samples)
+        elif i % 4 == 2:       # 25% → val
+            split['val'].extend(samples)
+        else:                  # 25% → test
+            split['test'].extend(samples)
+
+    # Safety net: nếu val/test vẫn < MIN_VAL_SAMPLES → donate từ train
+    MIN_VAL_SAMPLES = 200
+    for target in ('val', 'test'):
+        deficit = MIN_VAL_SAMPLES - len(split[target])
+        if deficit > 0 and len(split['train']) > MIN_VAL_SAMPLES * 2:
+            donated = split['train'][:deficit]
+            split['train'] = split['train'][deficit:]
+            split[target].extend(donated)
+            logger.warning(f"  ⚠️  {target} quá ít → donated {deficit} samples từ train")
 
     # Save splits
     for sn, samples in split.items():
@@ -1103,7 +1116,7 @@ NOTEBOOK_CONFIG = {
     'lr':            3e-4,
     'hf_repo':       'Lakeserl/SignConnect',
     'dataset_path':  '/kaggle/input/datasets/aresusayhi/vsl-vietnamese-sign-languages',
-    'output_path':   'data/Dataset_Processed',
+    'output_path':   'data/Dataset_Processed_v3',
     'skip_download': True,
     'skip_process':  False,
     'skip_split':    False,
@@ -1136,7 +1149,7 @@ def _get_config():
     parser.add_argument('--lr',            type=float, default=3e-4)
     parser.add_argument('--hf-repo',       type=str, default='Lakeserl/SignConnect', dest='hf_repo')
     parser.add_argument('--dataset-path',  type=str, default='data/Dataset', dest='dataset_path')
-    parser.add_argument('--output-path',   type=str, default='data/Dataset_Processed', dest='output_path')
+    parser.add_argument('--output-path',   type=str, default='data/Dataset_Processed_v3', dest='output_path')
     parser.add_argument('--skip-download', action='store_true', dest='skip_download')
     parser.add_argument('--skip-process',  action='store_true', dest='skip_process')
     parser.add_argument('--skip-split',    action='store_true', dest='skip_split')
