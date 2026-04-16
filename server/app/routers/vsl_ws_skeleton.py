@@ -80,31 +80,50 @@ def get_enrollment_manager() -> UserEnrollmentManager:
 # JWT Verification (Clerk)
 # ══════════════════════════════════════════════════════════════════════════════
 
-async def verify_clerk_token(token: str) -> Dict:
-    """Verify JWT token từ Clerk"""
-    import httpx
-    from jose import jwt, JWTError
+def verify_clerk_token(token: str) -> Dict:
+    """
+    Verify JWT session token từ Clerk bằng clerk-backend-api SDK.
+
+    Dùng verify_token() – phù hợp để validate token truyền qua
+    query param của WebSocket (không cần HTTP cookie/header đầy đủ).
+
+    Returns:
+        payload dict chứa ít nhất { "sub": <user_id>, ... }
+
+    Raises:
+        HTTPException(401) với lý do cụ thể khi token không hợp lệ.
+    """
+    import os
+    from clerk_backend_api.security.verifytoken import (
+        verify_token,
+        VerifyTokenOptions,
+        TokenVerificationError,
+    )
+
+    secret_key = os.getenv("CLERK_SECRET_KEY")
+    if not secret_key:
+        raise HTTPException(
+            status_code=500,
+            detail="Server misconfiguration: CLERK_SECRET_KEY not set",
+        )
 
     try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(
-                'https://api.clerk.dev/v1/jwks',
-                timeout=10.0
-            )
-            jwks = resp.json()
-
-        payload = jwt.decode(
+        payload = verify_token(
             token,
-            jwks,
-            algorithms=['RS256'],
-            options={'verify_aud': False},
+            VerifyTokenOptions(secret_key=secret_key),
         )
         return payload
 
-    except JWTError as e:
-        raise HTTPException(status_code=401, detail=f"Invalid token: {e}")
+    except TokenVerificationError as e:
+        raise HTTPException(
+            status_code=401,
+            detail=f"Unauthorized: {e.args[0]} (reason={e.reason.value[0]})",
+        )
     except Exception as e:
-        raise HTTPException(status_code=401, detail=f"Token verification failed: {e}")
+        raise HTTPException(
+            status_code=401,
+            detail=f"Token verification failed: {str(e)}",
+        )
 
 
 def extract_user_id(payload: Dict) -> str:
@@ -142,20 +161,23 @@ async def vsl_skeleton_websocket(
     }
     """
 
+    await websocket.accept()
+
     # 1. Verify token
     try:
-        payload = await verify_clerk_token(token)
+        payload = verify_clerk_token(token)
         user_id = extract_user_id(payload)
     except HTTPException as e:
-        await websocket.close(code=4001, reason=e.detail)
+        await websocket.send_json({'type': 'error', 'message': e.detail})
+        await websocket.close(code=4001, reason=e.detail[:123])  # WS reason max 125 bytes
         return
 
     # 2. Validate region
     if region not in ('bac', 'nam', 'trung'):
+        await websocket.send_json({'type': 'error', 'message': f'Invalid region: {region}'})
         await websocket.close(code=4002, reason=f"Invalid region: {region}")
         return
 
-    await websocket.accept()
     logger.info(f"WS skeleton connected: user={user_id} region={region}")
 
     # 3. Load engine (user model nếu có, không thì base model)
@@ -286,19 +308,22 @@ async def vsl_frame_websocket(
     import cv2
     
     # (Similar to original implementation in vsl_ws.py)
+    await websocket.accept()
+
     # Verify token
     try:
-        payload = await verify_clerk_token(token)
+        payload = verify_clerk_token(token)
         user_id = extract_user_id(payload)
     except HTTPException as e:
-        await websocket.close(code=4001, reason=e.detail)
+        await websocket.send_json({'type': 'error', 'message': e.detail})
+        await websocket.close(code=4001, reason=e.detail[:123])  # WS reason max 125 bytes
         return
 
     if region not in ('bac', 'nam', 'trung'):
+        await websocket.send_json({'type': 'error', 'message': f'Invalid region: {region}'})
         await websocket.close(code=4002, reason=f"Invalid region: {region}")
         return
 
-    await websocket.accept()
     logger.info(f"WS frame connected: user={user_id} region={region}")
 
     # Load engine
