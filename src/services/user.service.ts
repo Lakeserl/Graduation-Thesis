@@ -81,9 +81,14 @@ class UserService extends BaseService {
 		});
 	}
 
-	searchUsersByNameOrEmail(query: string, limit: number = 20) {
+	searchUsersByNameOrEmail(
+		query: string,
+		excludeUserId: string,
+		limit: number = 20
+	) {
 		return this._.findMany({
 			where: {
+				NOT: { userId: excludeUserId },
 				OR: [
 					{
 						firstName: {

@@ -13,8 +13,15 @@ export async function GET(request: Request) {
 
 		const { searchParams } = new URL(request.url);
 		const q = searchParams.get('q') ?? '';
+		const limit = Math.min(Number(searchParams.get('limit') ?? '20'), 50);
 
-		const searchedUsers = await userService.searchUsersByNameOrEmail(q);
+		if (!q.trim()) return Response({ users: [] });
+
+		const searchedUsers = await userService.searchUsersByNameOrEmail(
+			q,
+			user.id,
+			limit
+		);
 
 		return Response({
 			users: searchedUsers,

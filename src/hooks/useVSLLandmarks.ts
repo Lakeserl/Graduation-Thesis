@@ -111,6 +111,7 @@ export function useVSLLandmarks({
 			wsRef.current = null;
 		}
 
+		setStatus('idle');
 		console.log('[VSL] Connection closed');
 	}, []);
 
@@ -118,7 +119,7 @@ export function useVSLLandmarks({
 
 	useEffect(() => {
 		if (!enabled) {
-			teardown();
+			queueMicrotask(() => teardown());
 			queueMicrotask(() => setStatus('idle'));
 			return;
 		}
