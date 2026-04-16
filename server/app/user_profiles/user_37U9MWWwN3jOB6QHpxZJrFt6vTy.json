@@ -1,0 +1,13 @@
+{
+  "user_id": "user_37U9MWWwN3jOB6QHpxZJrFt6vTy",
+  "region": "bac",
+  "shoulder_width_mean": 0.18223224812585048,
+  "shoulder_width_std": 0.0026387934487280616,
+  "arm_length_mean": 0.5302799744857261,
+  "is_calibrated": true,
+  "is_finetuned": false,
+  "calibrated_at": "2026-04-15 21:38:22",
+  "finetuned_at": "",
+  "finetune_accuracy": 0.0,
+  "model_path": ""
+}

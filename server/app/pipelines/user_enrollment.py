@@ -197,7 +197,7 @@ class SampleCollector:
     Dùng sign-triggered recording: bắt đầu ghi khi phát hiện tay chuyển động.
     """
 
-    TARGET_FRAMES = 120   # PHẢI match training pipeline (data_processer.py)
+    TARGET_FRAMES = 60    # PHẢI match training pipeline (kaggle_train.py TARGET_FRAMES=60)
 
     def __init__(self, user_profile: UserProfile):
         self.user_profile = user_profile
@@ -262,13 +262,12 @@ class SampleCollector:
 
             frame_data = np.concatenate([pose, left, right], axis=0)  # (67, 3)
 
-            # Normalize theo user profile
+            # Normalize per-frame: center về vai, chia shoulder_width của FRAME ĐÓ
+            # PHẢI giống hệt normalize_landmarks() trong kaggle_train.py
             ls     = frame_data[LS_IDX, :3]
             rs     = frame_data[RS_IDX, :3]
             center = (ls + rs) / 2.0
-            sw     = self.user_profile.shoulder_width_mean
-            if sw < 1e-6:
-                sw = np.linalg.norm(ls - rs)
+            sw     = np.linalg.norm(ls - rs)
             if sw < 1e-6:
                 sw = 1.0
 
@@ -280,11 +279,11 @@ class SampleCollector:
 
         sequence = np.array(raw_sequence, dtype=np.float32)
 
-        # Interpolate về TARGET_FRAMES
+        # Interpolate về TARGET_FRAMES bằng cubic (match kaggle_train.py)
         if len(sequence) != self.TARGET_FRAMES:
             x_old = np.linspace(0, 1, len(sequence))
             x_new = np.linspace(0, 1, self.TARGET_FRAMES)
-            f     = interp1d(x_old, sequence, axis=0, kind='linear')
+            f     = interp1d(x_old, sequence, axis=0, kind='cubic')
             sequence = f(x_new).astype(np.float32)
 
         return sequence  # (60, 201)
@@ -317,7 +316,7 @@ class FineTuneDataset(Dataset):
                 skipped += 1
                 continue
             for seq in seqs:
-                if seq is not None and seq.shape == (120, 201):
+                if seq is not None and seq.shape == (60, 201):
                     self.samples.append((seq, class_id))
 
         logger.info(f"  FineTuneDataset: {len(self.samples)} samples "
@@ -622,6 +621,48 @@ class UserEnrollmentManager:
             return self._load_profile(user_id)
         except FileNotFoundError:
             return None
+
+    def save_profile(self, user_id: str, profile: UserProfile):
+        """Public wrapper để lưu profile (dùng trong endpoints)."""
+        profile.user_id = user_id
+        self._save_profile(profile)
+
+    def delete_profile(self, user_id: str):
+        """Xóa profile và model của user."""
+        profile_path = Path(self.cfg.user_profile_dir) / f'{user_id}.json'
+        if profile_path.exists():
+            profile_path.unlink()
+        # Xóa personalized models nếu có
+        for region in ('bac', 'nam', 'trung'):
+            model_path = Path(self.cfg.user_model_dir) / f'vsl_bilstm_{region}_{user_id}.pth'
+            if model_path.exists():
+                model_path.unlink()
+        logger.info(f"  🗑️  Deleted profile + models: {user_id}")
+
+    def save_sample(self, user_id: str, word: str, landmarks_seq: list):
+        """Lưu 1 sample landmarks cho 1 từ vào disk."""
+        samples_dir = Path(self.cfg.user_profile_dir) / user_id / 'samples'
+        samples_dir.mkdir(parents=True, exist_ok=True)
+        word_dir = samples_dir / word
+        word_dir.mkdir(exist_ok=True)
+        existing = list(word_dir.glob('*.json'))
+        idx = len(existing)
+        sample_path = word_dir / f'attempt_{idx}.json'
+        with open(sample_path, 'w', encoding='utf-8') as f:
+            json.dump(landmarks_seq, f)
+        logger.info(f"  💾 Saved sample {word}/attempt_{idx} for {user_id}")
+
+    def get_collected_samples(self, user_id: str) -> List[tuple]:
+        """Trả về list (word, attempt_path) của tất cả samples đã collect."""
+        samples_dir = Path(self.cfg.user_profile_dir) / user_id / 'samples'
+        if not samples_dir.exists():
+            return []
+        results = []
+        for word_dir in samples_dir.iterdir():
+            if word_dir.is_dir():
+                for f in word_dir.glob('*.json'):
+                    results.append((word_dir.name, f))
+        return results
 
     def _save_profile(self, profile: UserProfile):
         path = Path(self.cfg.user_profile_dir) / f'{profile.user_id}.json'

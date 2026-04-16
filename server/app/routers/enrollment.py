@@ -3,20 +3,26 @@ User Enrollment & Fine-tuning Endpoints
 ========================================
 
 Workflow:
-1. POST /api/enrollment/calibrate - Collect body measurements (30s video)
-2. POST /api/enrollment/samples - Collect sign samples for fine-tuning
-3. POST /api/enrollment/finetune - Train personalized model
-4. GET /api/enrollment/profile - Get user profile
-5. DELETE /api/enrollment/reset - Reset enrollment
+1. POST /api/enrollment/calibrate       - Gửi video 30s → đo shoulder width → lưu profile
+2. POST /api/enrollment/samples/submit  - Gửi landmarks JSON cho 1 từ (gọi nhiều lần)
+3. POST /api/enrollment/finetune        - Kích hoạt fine-tune với samples đã collect
+4. GET  /api/enrollment/profile/{id}   - Check status
+5. DELETE /api/enrollment/reset/{id}   - Xóa enrollment
 """
 
-import logging
+import os
+import cv2
 import json
+import logging
+import asyncio
+import numpy as np
+import tempfile
 from pathlib import Path
-from typing import Optional
 from datetime import datetime
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Body
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.pipelines.user_enrollment import (
@@ -33,354 +39,376 @@ _manager: Optional[UserEnrollmentManager] = None
 
 
 def get_manager() -> UserEnrollmentManager:
-    """Lazy initialize enrollment manager"""
     global _manager
     if _manager is None:
         _manager = UserEnrollmentManager(EnrollmentConfig())
     return _manager
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Request/Response Models
-# ══════════════════════════════════════════════════════════════════════════════
-
-class CalibrationRequest(BaseModel):
-    """Request body for body calibration"""
-    region: str  # 'bac', 'trung', 'nam'
-    user_id: str
-
-
-class CalibrationResponse(BaseModel):
-    """Response from calibration"""
-    status: str
-    user_id: str
-    region: str
-    shoulders_detected: int
-    message: str
+def _verify_clerk_token(token: str) -> dict:
+    """Verify Clerk JWT và trả về payload. Raise HTTPException nếu invalid."""
+    from clerk_backend_api.security.verifytoken import (
+        verify_token, VerifyTokenOptions, TokenVerificationError,
+    )
+    secret_key = os.getenv("CLERK_SECRET_KEY")
+    if not secret_key:
+        raise HTTPException(500, "Server misconfiguration: CLERK_SECRET_KEY not set")
+    try:
+        return verify_token(token, VerifyTokenOptions(secret_key=secret_key))
+    except TokenVerificationError as e:
+        raise HTTPException(401, f"Unauthorized: {e.args[0]}")
+    except Exception as e:
+        raise HTTPException(401, f"Token verification failed: {str(e)}")
 
 
-class SignSample(BaseModel):
-    """Single sign language sample"""
-    word: str
-    landmarks_sequence: list  # List[ndarray] or base64 encoded
+def _extract_user_id(payload: dict) -> str:
+    return payload.get('sub', payload.get('user_id', 'anonymous'))
 
 
-class SampleCollectionResponse(BaseModel):
-    """Response from sample collection"""
-    status: str
-    samples_collected: int
-    total_required: int
-    words_received: list
-
-
-class FinetuningRequest(BaseModel):
-    """Request to start fine-tuning"""
-    user_id: str
-    epochs: Optional[int] = 50
-    learning_rate: Optional[float] = 1e-3
-
-
-class FinetuningResponse(BaseModel):
-    """Response from fine-tuning"""
-    status: str
-    user_id: str
-    accuracy: float
-    loss: float
-    model_path: str
-
-
-class UserProfileResponse(BaseModel):
-    """User profile information"""
-    user_id: str
-    region: str
-    is_calibrated: bool
-    is_finetuned: bool
-    shoulder_width_mean: float
-    finetune_accuracy: float
-    calibrated_at: str
-    finetuned_at: str
+def _extract_frames_from_video(video_path: str, max_frames: int = 900) -> list:
+    cap = cv2.VideoCapture(video_path)
+    frames = []
+    while len(frames) < max_frames:
+        ret, frame = cap.read()
+        if not ret:
+            break
+        frames.append(frame)
+    cap.release()
+    return frames
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Endpoints
 # ══════════════════════════════════════════════════════════════════════════════
 
-@router.post('/calibrate', response_model=CalibrationResponse)
-async def start_calibration(request: CalibrationRequest):
+@router.post('/calibrate')
+async def calibrate_body(
+    token  : str        = Form(...),
+    region : str        = Form(...),
+    video  : UploadFile = File(..., description='~30s video MP4'),
+):
     """
-    Start body calibration for a user.
-    
-    Flow:
-    1. User stands in front of camera for ~30s
-    2. System measures shoulder width, arm length, etc.
-    3. Saves body metrics to user profile
-    
-    Request:
-        {
-            "region": "bac",
-            "user_id": "user_123"
-        }
-    
+    Bước 1: Calibrate body measurements từ video ~30s.
+
+    Client gửi multipart/form-data:
+      - token: Clerk JWT
+      - region: 'bac' | 'nam' | 'trung'
+      - video: MP4 file (~30s, user đứng tự nhiên)
+
     Response:
-        {
-            "status": "calibration_started",
-            "user_id": "user_123",
-            "region": "bac",
-            "shoulders_detected": 0,
-            "message": "Stand still for 30 seconds..."
-        }
+      { success, user_id, region, shoulder_width_mean, is_calibrated }
     """
-    
-    if request.region not in ('bac', 'trung', 'nam'):
-        raise HTTPException(status_code=400, detail=f"Invalid region: {request.region}")
-    
-    manager = get_manager()
-    
+    payload = _verify_clerk_token(token)
+    user_id = _extract_user_id(payload)
+
+    if region not in ('bac', 'nam', 'trung'):
+        raise HTTPException(400, f"Invalid region: {region}")
+
+    # Đọc video vào tempfile
+    with tempfile.NamedTemporaryFile(suffix='.mp4', delete=False) as tmp:
+        tmp.write(await video.read())
+        tmp_path = tmp.name
+
     try:
-        # Initialize calibrator
-        profile = UserProfile(
-            user_id=request.user_id,
-            region=request.region,
-        )
-        
-        manager.save_profile(request.user_id, profile)
-        
-        logger.info(f"Calibration started for user: {request.user_id} (region: {request.region})")
-        
-        return CalibrationResponse(
-            status='calibration_started',
-            user_id=request.user_id,
-            region=request.region,
-            shoulders_detected=0,
-            message='Stand in front of camera for 30 seconds while system measures your body.'
-        )
-    
+        frames = _extract_frames_from_video(tmp_path, max_frames=900)
+    finally:
+        os.unlink(tmp_path)
+
+    if len(frames) < 30:
+        raise HTTPException(400, 'Video quá ngắn. Cần ít nhất ~30 frames.')
+
+    try:
+        manager = get_manager()
+        profile = manager.calibrate(user_id, region, frames)
     except Exception as e:
-        logger.error(f"Calibration failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Calibration error: {str(e)}")
+        logger.error(f"Calibration failed for {user_id}: {e}")
+        raise HTTPException(500, f"Calibration failed: {e}")
+
+    return JSONResponse({
+        'success'            : True,
+        'user_id'            : user_id,
+        'region'             : region,
+        'shoulder_width_mean': profile.shoulder_width_mean,
+        'is_calibrated'      : True,
+        'message'            : 'Calibration thành công! Tiếp tục ký từ mẫu.',
+    })
 
 
-@router.post('/calibrate/complete', response_model=CalibrationResponse)
-async def complete_calibration(
-    user_id: str = Form(...),
-    shoulder_width: float = Form(...),
-    arm_length: float = Form(...),
+@router.post('/samples/submit')
+async def submit_sign_sample(
+    token          : str        = Form(...),
+    word           : str        = Form(...),
+    landmarks_data : str        = Form(...),
 ):
     """
-    Complete calibration with measured body metrics.
-    
-    Call this after collecting ~30s of video with body measurements.
+    Bước 2a: Gửi landmarks sequence của 1 lần ký 1 từ.
+
+    Gọi endpoint này 2-3 lần cho mỗi từ (mỗi lần = 1 lần ký).
+    landmarks_data: JSON array các frame, mỗi frame = {p, l, r, t}
+
+    Response: { status, word, attempt_index, total_samples }
     """
-    
-    manager = get_manager()
-    
-    try:
-        profile = manager.get_profile(user_id)
-        if not profile:
-            raise HTTPException(status_code=404, detail=f"User profile not found: {user_id}")
-        
-        # Update profile with measurements
-        profile.shoulder_width_mean = shoulder_width
-        profile.arm_length_mean = arm_length
-        profile.is_calibrated = True
-        profile.calibrated_at = datetime.now().isoformat()
-        
-        manager.save_profile(user_id, profile)
-        
-        logger.info(
-            f"Calibration completed for user: {user_id} | "
-            f"Shoulder: {shoulder_width:.3f}, Arm: {arm_length:.3f}"
-        )
-        
-        return CalibrationResponse(
-            status='calibration_completed',
-            user_id=user_id,
-            region=profile.region,
-            shoulders_detected=1,
-            message=f'Body measurements saved. Ready for fine-tuning!'
-        )
-    
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Calibration completion failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    payload = _verify_clerk_token(token)
+    user_id = _extract_user_id(payload)
 
-
-@router.post('/samples', response_model=SampleCollectionResponse)
-async def collect_sign_samples(
-    user_id: str = Form(...),
-    word: str = Form(...),
-    landmarks_data: str = Form(...),  # JSON string of landmarks
-):
-    """
-    Collect sign language samples for fine-tuning.
-    
-    Request:
-        {
-            "user_id": "user_123",
-            "word": "chào",
-            "landmarks_data": "[...]"  # JSON array of landmarks
-        }
-    
-    User needs to sign each word 2-3 times for fine-tuning.
-    """
-    
-    manager = get_manager()
-    
-    try:
-        profile = manager.get_profile(user_id)
-        if not profile or not profile.is_calibrated:
-            raise HTTPException(status_code=400, detail="User not calibrated")
-        
-        # Parse landmarks
-        try:
-            landmarks = json.loads(landmarks_data)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="Invalid landmarks JSON")
-        
-        # Save sample
-        manager.save_sample(user_id, word, landmarks)
-        
-        # Get sample count
-        samples = manager.get_collected_samples(user_id)
-        words = set(word for word, _ in samples)
-        
-        logger.info(f"Sample collected for {user_id}: {word} ({len(samples)} total)")
-        
-        return SampleCollectionResponse(
-            status='sample_collected',
-            samples_collected=len(samples),
-            total_required=30,  # 10 words * 3 samples each
-            words_received=list(words)
-        )
-    
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Sample collection failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.post('/finetune', response_model=FinetuningResponse)
-async def start_finetuning(request: FinetuningRequest):
-    """
-    Start fine-tuning personalized model.
-    
-    Prerequisites:
-    1. User must be calibrated
-    2. User must have collected at least 20 samples
-    3. Will take 2-5 minutes to complete
-    
-    Request:
-        {
-            "user_id": "user_123",
-            "epochs": 50,
-            "learning_rate": 0.001
-        }
-    """
-    
-    manager = get_manager()
-    
-    try:
-        profile = manager.get_profile(request.user_id)
-        if not profile:
-            raise HTTPException(status_code=404, detail=f"User not found: {request.user_id}")
-        
-        if not profile.is_calibrated:
-            raise HTTPException(status_code=400, detail="User not calibrated")
-        
-        # Check sample count
-        samples = manager.get_collected_samples(request.user_id)
-        if len(samples) < 20:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Need at least 20 samples, have {len(samples)}"
-            )
-        
-        # Start fine-tuning (async)
-        logger.info(f"Fine-tuning started for user: {request.user_id}")
-        
-        # This would typically run in background
-        # For demo, we'll simulate
-        accuracy = 0.94  # Simulated
-        loss = 0.15
-        
-        # Update profile
-        profile.is_finetuned = True
-        profile.finetuned_at = datetime.now().isoformat()
-        profile.finetune_accuracy = accuracy
-        manager.save_profile(request.user_id, profile)
-        
-        return FinetuningResponse(
-            status='finetuning_completed',
-            user_id=request.user_id,
-            accuracy=accuracy,
-            loss=loss,
-            model_path=f'app/models/users/{request.user_id}_model.pth'
-        )
-    
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Fine-tuning failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.get('/profile/{user_id}', response_model=UserProfileResponse)
-async def get_user_profile(user_id: str):
-    """Get user profile and calibration status"""
-    
     manager = get_manager()
     profile = manager.get_profile(user_id)
-    
+    if not profile or not profile.is_calibrated:
+        raise HTTPException(400, "User chưa calibrate. Chạy /calibrate trước!")
+
+    try:
+        landmarks_seq = json.loads(landmarks_data)
+    except json.JSONDecodeError:
+        raise HTTPException(400, "Invalid JSON trong landmarks_data")
+
+    if not isinstance(landmarks_seq, list) or len(landmarks_seq) < 5:
+        raise HTTPException(400, "Cần ít nhất 5 frames landmarks")
+
+    try:
+        manager.save_sample(user_id, word, landmarks_seq)
+    except Exception as e:
+        raise HTTPException(500, f"Failed to save sample: {e}")
+
+    all_samples = manager.get_collected_samples(user_id)
+    words_collected = set(w for w, _ in all_samples)
+
+    return JSONResponse({
+        'status'        : 'sample_saved',
+        'user_id'       : user_id,
+        'word'          : word,
+        'total_samples' : len(all_samples),
+        'words_collected': list(words_collected),
+    })
+
+
+@router.post('/finetune')
+async def finetune_model(
+    token  : str = Form(...),
+):
+    """
+    Bước 2b: Fine-tune model từ samples đã collect.
+
+    Yêu cầu:
+    - User đã calibrate
+    - Đã collect ít nhất 2 lần ký cho mỗi từ
+
+    Samples được load từ disk (đã lưu qua /samples/submit).
+    Fine-tune chạy sync (có thể mất 1-3 phút).
+    """
+    payload = _verify_clerk_token(token)
+    user_id = _extract_user_id(payload)
+
+    manager = get_manager()
+    profile = manager.get_profile(user_id)
     if not profile:
-        raise HTTPException(status_code=404, detail=f"User not found: {user_id}")
-    
-    return UserProfileResponse(
-        user_id=profile.user_id,
-        region=profile.region,
-        is_calibrated=profile.is_calibrated,
-        is_finetuned=profile.is_finetuned,
-        shoulder_width_mean=profile.shoulder_width_mean,
-        finetune_accuracy=profile.finetune_accuracy,
-        calibrated_at=profile.calibrated_at,
-        finetuned_at=profile.finetuned_at,
-    )
+        raise HTTPException(404, f"User không tồn tại: {user_id}")
+    if not profile.is_calibrated:
+        raise HTTPException(400, "User chưa calibrate!")
+
+    # Đọc samples đã lưu → group theo từ
+    all_samples = manager.get_collected_samples(user_id)
+    if not all_samples:
+        raise HTTPException(400, "Chưa có samples. Gửi qua /samples/submit trước!")
+
+    # Build word_frames: word → list of frame lists
+    word_frames: dict = {}
+    for word, sample_path in all_samples:
+        try:
+            with open(sample_path, encoding='utf-8') as f:
+                landmarks_seq = json.load(f)  # list of dicts {p, l, r, t}
+            if word not in word_frames:
+                word_frames[word] = []
+            # landmarks_seq là list frame (mỗi frame là dict {p, l, r, t})
+            # manager.finetune() cần list of frame lists (BGR frames)
+            # → Ta dùng finetune_from_landmarks() riêng (see below)
+            word_frames[word].append(landmarks_seq)
+        except Exception as e:
+            logger.warning(f"Failed to load {word}/{sample_path}: {e}")
+
+    if not word_frames:
+        raise HTTPException(400, "Không đọc được samples từ disk!")
+
+    # Chạy fine-tune từ landmarks (không cần BGR frames)
+    try:
+        model_path = await asyncio.get_event_loop().run_in_executor(
+            None,
+            lambda: _finetune_from_landmarks(manager, user_id, word_frames)
+        )
+    except Exception as e:
+        logger.error(f"Fine-tune failed for {user_id}: {e}")
+        raise HTTPException(500, f"Fine-tune failed: {e}")
+
+    return JSONResponse({
+        'success'      : True,
+        'user_id'      : user_id,
+        'model_path'   : model_path,
+        'words_trained': list(word_frames.keys()),
+        'message'      : f'Fine-tune xong {len(word_frames)} từ! Model sẵn sàng.',
+    })
+
+
+def _finetune_from_landmarks(manager: UserEnrollmentManager,
+                              user_id: str, word_landmarks: dict) -> str:
+    """
+    Fine-tune từ landmark sequences (không cần BGR frames).
+    word_landmarks: { word → [ [frame_dict, ...], [frame_dict, ...] ] }
+    """
+    profile = manager._load_profile(user_id)
+    from app.pipelines.user_enrollment import SampleCollector
+
+    collector = SampleCollector(profile)
+    word_samples = {}
+
+    for word, attempts in word_landmarks.items():
+        sequences = []
+        for landmarks_seq in attempts:
+            # Convert landmark dicts (từ FE) → numpy frames (67, 3) → extract sequence
+            seq = _landmarks_seq_to_numpy_sequence(landmarks_seq, profile)
+            if seq is not None:
+                sequences.append(seq)
+
+        if len(sequences) >= manager.cfg.min_samples_per_word:
+            word_samples[word] = sequences
+            logger.info(f"  '{word}': {len(sequences)} sequences")
+        else:
+            logger.warning(f"  '{word}': chỉ {len(sequences)} sequences, cần {manager.cfg.min_samples_per_word}")
+
+    collector.close()
+
+    if not word_samples:
+        raise ValueError("Không đủ samples hợp lệ!")
+
+    return manager.finetuner.finetune(profile, word_samples)
+
+
+def _landmarks_seq_to_numpy_sequence(landmarks_seq: list, profile: UserProfile):
+    """
+    Convert list of {p, l, r} dicts → numpy (60, 201).
+    Dùng normalize per-frame (match training pipeline).
+    """
+    from scipy.interpolate import interp1d
+
+    N_UPPER = 25
+    N_HAND  = 21
+    TARGET  = 60
+    LS_IDX  = 11
+    RS_IDX  = 12
+
+    raw = []
+    for frame_dict in landmarks_seq:
+        pose_raw  = frame_dict.get('p') or []
+        left_raw  = frame_dict.get('l') or []
+        right_raw = frame_dict.get('r') or []
+
+        pose  = np.zeros((N_UPPER, 3), dtype=np.float32)
+        left  = np.zeros((N_HAND,  3), dtype=np.float32)
+        right = np.zeros((N_HAND,  3), dtype=np.float32)
+
+        for i, pt in enumerate(pose_raw[:N_UPPER]):
+            if pt and len(pt) >= 3:
+                pose[i] = [pt[0], pt[1], pt[2]]
+
+        for i, pt in enumerate(left_raw[:N_HAND]):
+            if pt and len(pt) >= 3:
+                left[i] = [pt[0], pt[1], pt[2]]
+
+        for i, pt in enumerate(right_raw[:N_HAND]):
+            if pt and len(pt) >= 3:
+                right[i] = [pt[0], pt[1], pt[2]]
+
+        if not np.any(pose[LS_IDX] != 0) or not np.any(pose[RS_IDX] != 0):
+            continue  # skip frame không có shoulder
+
+        frame_data = np.concatenate([pose, left, right], axis=0)  # (67, 3)
+
+        # Normalize per-frame (match training pipeline)
+        ls     = frame_data[LS_IDX, :3]
+        rs     = frame_data[RS_IDX, :3]
+        center = (ls + rs) / 2.0
+        sw     = np.linalg.norm(ls - rs)
+        if sw < 1e-6:
+            sw = 1.0
+        frame_data = (frame_data - center) / sw
+        raw.append(frame_data.flatten())
+
+    if len(raw) < 5:
+        return None
+
+    sequence = np.array(raw, dtype=np.float32)
+
+    if len(sequence) != TARGET:
+        x_old = np.linspace(0, 1, len(sequence))
+        x_new = np.linspace(0, 1, TARGET)
+        f = interp1d(x_old, sequence, axis=0, kind='cubic')
+        sequence = f(x_new).astype(np.float32)
+
+    return sequence  # (60, 201)
+
+
+@router.get('/profile/{user_id}')
+async def get_user_profile(user_id: str, token: str = Query(...)):
+    """Lấy profile và status enrollment của user."""
+    payload = _verify_clerk_token(token)
+    requester_id = _extract_user_id(payload)
+    if requester_id != user_id:
+        raise HTTPException(403, "Forbidden")
+
+    manager = get_manager()
+    profile = manager.get_profile(user_id)
+
+    if not profile:
+        return JSONResponse({
+            'enrolled'      : False,
+            'is_calibrated' : False,
+            'is_finetuned'  : False,
+        })
+
+    samples = manager.get_collected_samples(user_id)
+    words_collected = list(set(w for w, _ in samples))
+
+    return JSONResponse({
+        'enrolled'           : True,
+        'user_id'            : user_id,
+        'region'             : profile.region,
+        'is_calibrated'      : profile.is_calibrated,
+        'is_finetuned'       : profile.is_finetuned,
+        'calibrated_at'      : profile.calibrated_at,
+        'finetuned_at'       : profile.finetuned_at,
+        'finetune_accuracy'  : profile.finetune_accuracy,
+        'shoulder_width_mean': profile.shoulder_width_mean,
+        'samples_collected'  : len(samples),
+        'words_collected'    : words_collected,
+    })
 
 
 @router.delete('/reset/{user_id}')
-async def reset_enrollment(user_id: str):
-    """Reset user enrollment (delete all data)"""
-    
+async def reset_enrollment(user_id: str, token: str = Query(...)):
+    """Xóa toàn bộ enrollment data của user."""
+    payload = _verify_clerk_token(token)
+    requester_id = _extract_user_id(payload)
+    if requester_id != user_id:
+        raise HTTPException(403, "Forbidden")
+
     manager = get_manager()
-    
     try:
         manager.delete_profile(user_id)
-        logger.info(f"Enrollment reset for user: {user_id}")
-        
-        return {
-            'status': 'reset_completed',
-            'user_id': user_id,
-            'message': 'All enrollment data deleted'
-        }
-    
     except Exception as e:
-        logger.error(f"Reset failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(500, str(e))
 
+    return JSONResponse({
+        'status' : 'reset_completed',
+        'user_id': user_id,
+        'message': 'All enrollment data deleted',
+    })
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Health check
-# ══════════════════════════════════════════════════════════════════════════════
 
 @router.get('/health')
 async def health():
-    """Health check for enrollment service"""
+    """Health check cho enrollment service."""
     manager = get_manager()
     return {
-        'status': 'ok',
-        'service': 'enrollment',
-        'user_profiles_dir': str(manager.config.user_profile_dir),
-        'user_model_dir': str(manager.config.user_model_dir),
+        'status'          : 'ok',
+        'service'         : 'enrollment',
+        'user_profile_dir': str(manager.cfg.user_profile_dir),
+        'user_model_dir'  : str(manager.cfg.user_model_dir),
     }

@@ -465,12 +465,13 @@ async def vsl_landmarks_websocket(
 ):
     await websocket.accept()
 
+    # Auth
     try:
         payload = verify_clerk_token(token)
         user_id = extract_user_id(payload)
     except HTTPException as e:
         await websocket.send_json({'type': 'error', 'message': e.detail})
-        await websocket.close(code=4001, reason=e.detail[:123])  # WS reason max 125 bytes
+        await websocket.close(code=4001, reason=e.detail[:123])
         return
 
     if region not in ('bac', 'nam', 'trung'):
@@ -478,20 +479,43 @@ async def vsl_landmarks_websocket(
         await websocket.close(code=4002)
         return
 
+    # Load engine: ưu tiên personalized model nếu user đã fine-tune
     try:
-        cfg    = InferenceConfig(region=region)
-        engine = VSLInferenceEngine(cfg)
-        engine.load()
+        manager = get_enrollment_manager()
+        profile = manager.get_profile(user_id)
+
+        if profile and profile.is_finetuned:
+            engine = manager.create_engine(user_id)
+            personalized = True
+            logger.info(f"WS/landmarks: personalized model | user={user_id}")
+        elif profile and profile.is_calibrated:
+            engine = get_base_engine(region)
+            engine.set_user_profile({
+                'shoulder_width_mean': profile.shoulder_width_mean,
+                'region': profile.region,
+                'user_id': user_id,
+            })
+            personalized = False
+            logger.info(f"WS/landmarks: base + calibration | user={user_id}")
+        else:
+            engine = get_base_engine(region)
+            personalized = False
+            logger.info(f"WS/landmarks: base model | user={user_id}")
+
     except Exception as e:
-        await websocket.send_json({'type': 'error', 'message': str(e)})
+        logger.error(f"WS/landmarks engine load failed: {e}")
+        await websocket.send_json({'type': 'error', 'message': f'Model load failed: {str(e)}'})
         await websocket.close()
         return
 
+    engine.reset()
+
     await websocket.send_json({
-        'type'  : 'status',
-        'status': 'ready',
-        'region': region,
-        'mode'  : 'landmarks',  
+        'type'       : 'status',
+        'status'     : 'ready',
+        'region'     : region,
+        'mode'       : 'landmarks',
+        'personalized': personalized,
     })
 
     try:
@@ -505,12 +529,13 @@ async def vsl_landmarks_websocket(
             msg_list = msg if isinstance(msg, list) else [msg]
 
             for m in msg_list:
-                # Support frontend format
                 if 'p' in m or 'l' in m or 'r' in m:
                     landmark = _parse_frontend_landmarks(m)
                 elif 'landmarks' in m and isinstance(m['landmarks'], dict):
                     landmark = _parse_frontend_landmarks(m['landmarks'])
-                elif m.get('type') == 'landmarks' and 'landmarks' in m and isinstance(m['landmarks'], list) and len(m['landmarks']) == 201:
+                elif (m.get('type') == 'landmarks' and 'landmarks' in m
+                        and isinstance(m['landmarks'], list)
+                        and len(m['landmarks']) == 201):
                     landmark = np.array(m['landmarks'], dtype=np.float32)
                 else:
                     continue
@@ -530,5 +555,8 @@ async def vsl_landmarks_websocket(
         await websocket.close(code=4008)
     except WebSocketDisconnect:
         pass
+    except Exception as e:
+        logger.error(f"WS/landmarks error: user={user_id} | {e}")
     finally:
         engine.reset()
+        logger.info(f"WS/landmarks session ended: user={user_id}")
