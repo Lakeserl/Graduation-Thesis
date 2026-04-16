@@ -796,6 +796,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 				onSpeechTranscript={handleSpeechTranscript}
 				onSignLanguageTranscript={handleSignLanguageTranscript}
 				remoteTranscript={remoteTranscript}
+				remoteMediaState={remoteMediaState}
 			/>
 			{children}
 		</SocketContext.Provider>
