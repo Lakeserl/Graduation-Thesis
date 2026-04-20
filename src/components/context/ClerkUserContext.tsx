@@ -19,6 +19,7 @@ type AppUserContextValue = {
 				area?: UserArea;
 		  } & ReturnType<typeof useUser>['user'])
 		| null;
+	isPreloadRecognitionLoading: boolean;
 	setIsDeaf: (isDeaf: boolean) => Promise<void>;
 };
 
@@ -28,6 +29,8 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 	const { user } = useUser();
 	const { getToken } = useAuth();
 
+	const [isPreloadRecognitionLoading, setIsPreloadRecognitionLoading] =
+		useState(true);
 	const [preloadRecognition, setPreloadRecognition] = useState<{
 		isCalibrated: boolean | null;
 		isFineTuned: boolean | null;
@@ -62,6 +65,8 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 					'[ClerkUserContext] Failed to fetch user profile preload recognition',
 					error
 				);
+			} finally {
+				setIsPreloadRecognitionLoading(false);
 			}
 		};
 
@@ -102,7 +107,13 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 	);
 
 	return (
-		<UserContext.Provider value={{ user: appUser, setIsDeaf }}>
+		<UserContext.Provider
+			value={{
+				user: appUser,
+				isPreloadRecognitionLoading,
+				setIsDeaf,
+			}}
+		>
 			{children}
 		</UserContext.Provider>
 	);

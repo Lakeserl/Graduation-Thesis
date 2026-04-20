@@ -19,11 +19,17 @@ export const BACKEND_API_URL =
 export function getUserPreloadRecognition({
 	userId,
 	token,
+	timeout = 10000,
 }: {
 	userId: string;
 	token: string;
+	timeout?: number;
 }) {
 	return fetch(
-		`${BACKEND_API_URL}/api/enrollment/profile/${userId}?token=${token}`
+		`${BACKEND_API_URL}/api/enrollment/profile/${userId}?token=${token}`,
+		{
+			method: 'GET',
+			signal: AbortSignal.timeout(timeout), // 10 seconds timeout
+		}
 	);
 }

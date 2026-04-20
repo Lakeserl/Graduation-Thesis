@@ -1,0 +1,31 @@
+1st: Refactor the Holistic Camera that only accept Pose, Hand and Shoulder to keep performance.
+
+2nd: Make prompt as the following:
+
+So in our project, when come to dashboard, it's should ask for AreaPreferences and select region before continue.
+I want you to help me to create a new components that call PreloadRecognitionModal.tsx (It should be show after Area is selected, there's object from ClerkUserContext where handle the data).
+In ClerkUserContext, there's field called isCalibrated and isFineTuned, before continue to those processing parts, the modal will ask user if user is the deaf, and if yes, they will need to do process calibration and fine tuning for precision result from backend when using VSL.
+So here's step:
+1. If the field "isDeaf" is null (meaning user is logged and not asking for this checkpoint yet), it will ask if user is deaf (better to provide some further informations in next step from this current checkpoint). If user choose No, then set the deaf to false and no more further processing. If yes, save it and continue next step.
+And incase the user is "the Deaf" (as true), we will also check step 2 and 3 if those field is true, otherwise we will let user to that step instead.
+2. In here, we will check if the field "isCalibrated" with the following:
++ If it's fetching (base on field isPreloadRecognitionLoading from ClerkUserContext), keep waiting.
++ If it's showing true, skip this step and continue with modal.
++ If it's showing false, continue to the following:
+From here, base on enrollment_ws.py, there's a websocket endpoint where to connect in, so in we will setup to connect to that websocket to process calibration.
+After connected, it will also initialize the Holistic camera for Pose, when all done, show the user camera with draws in the same width (If user is on PC, show as width, if on phone, show as height).
+So when all is initialized (Websocket, Camera), there's a button to do Process or Cancel this step, when click to cancel, it should show confirmation modal (We already have it). If click to do process, it will start sending frames to backend to do recognite.
+If it's done, the websocket should close with code 1000. Then the camera and websocket will complete close and continue next step.
+3. In here, we will check if the field "isFineTuned" with the following:
++ If it's fetching (base on field isPreloadRecognitionLoading from ClerkUserContext), keep waiting.
++ If it's showing true, skip this step and continue with modal.
++ If it's showing false, continue to the following:
+From here, base on enrollment_ws.py, there's a websocket endpoint where to connect in, so in we will setup to connect to that websocket to process fine tuning.
+After connected, it will also initialize the Holistic camera for Pose, hand and shoulder. When all done, show the user camera and the video that keep looping for instruction at the same width (If user is on PC, show as width, if on phone, show Video Instruction then next is User Camera as height).
+So when all is initialized (Websocket, Camera), there's a button to do Process or Cancel this step, when click to cancel, it should show confirmation modal (We already have it). If click to do process, it will start sending frames to backend to do recognite.
+Better to read out the fine tuning structures to do process object, data and instruction.
+If it's done, the websocket should close with code 1000. Then the camera and websocket will complete close.
+So basically, the Calibration and Fine-Tuning should be a separate file and will be called from a "PreloadRecognitionModal" with multiple layer.
+Make sure you have read rules and structures (If anything changes, do update to it) before conitnue.
+
+For the user who will prompt this to AI: Reference ClerkUserContext, AreaPreferencesModal and enrollment_ws.py for notice the AI.
