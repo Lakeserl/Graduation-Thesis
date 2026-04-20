@@ -1,7 +1,15 @@
 'use client';
 
-import { useUser } from '@clerk/nextjs';
-import { createContext, useContext, useMemo } from 'react';
+import { getUserPreloadRecognition } from '@/lib/api/backend.api';
+import { useAuth, useUser } from '@clerk/nextjs';
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useState,
+} from 'react';
 import { UserArea } from '../../../.prisma/generated';
 
 type AppUserContextValue = {
@@ -11,27 +19,90 @@ type AppUserContextValue = {
 				area?: UserArea;
 		  } & ReturnType<typeof useUser>['user'])
 		| null;
+	setIsDeaf: (isDeaf: boolean) => Promise<void>;
 };
 
 const UserContext = createContext<AppUserContextValue | null>(null);
 
 export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 	const { user } = useUser();
+	const { getToken } = useAuth();
+
+	const [preloadRecognition, setPreloadRecognition] = useState<{
+		isCalibrated: boolean | null;
+		isFineTuned: boolean | null;
+	}>({
+		isCalibrated: null,
+		isFineTuned: null,
+	});
+
+	/**
+	 * Fetch user profile data and update preloadRecognition state
+	 */
+	useEffect(() => {
+		const fetchPreloadRecognition = async () => {
+			if (!user) return;
+			const token = await getToken();
+			if (!token) return;
+
+			try {
+				const res = await getUserPreloadRecognition({
+					userId: user.id,
+					token: token,
+				});
+				if (!res.ok) throw new Error(res.statusText || res.status.toString());
+				const data = await res.json();
+
+				setPreloadRecognition({
+					isCalibrated: data.is_calibrated,
+					isFineTuned: data.is_finetuned,
+				});
+			} catch (error) {
+				console.error(
+					'[ClerkUserContext] Failed to fetch user profile preload recognition',
+					error
+				);
+			}
+		};
+
+		fetchPreloadRecognition();
+	}, [user, getToken]);
 
 	const appUser = useMemo(() => {
 		if (!user) return null;
 		const unsafeBio = user.unsafeMetadata?.bio;
 		const publicArea = user.publicMetadata?.area;
+		const unsafeIsDeaf = user.unsafeMetadata?.isDeaf || null;
 
 		return {
 			...user,
 			bio: typeof unsafeBio === 'string' ? unsafeBio : '',
 			area: publicArea as UserArea | undefined,
+			isDeaf: unsafeIsDeaf as boolean | null,
+			isCalibrated: preloadRecognition.isCalibrated,
+			isFineTuned: preloadRecognition.isFineTuned,
 		};
-	}, [user]);
+	}, [user, preloadRecognition]);
+
+	const setIsDeaf = useCallback(
+		async (isDeaf: boolean) => {
+			if (!user) return;
+			try {
+				await user.update({
+					unsafeMetadata: {
+						...user.unsafeMetadata,
+						isDeaf: isDeaf,
+					},
+				});
+			} catch (error) {
+				console.error('[ClerkUserContext] Failed to update isDeaf', error);
+			}
+		},
+		[user]
+	);
 
 	return (
-		<UserContext.Provider value={{ user: appUser }}>
+		<UserContext.Provider value={{ user: appUser, setIsDeaf }}>
 			{children}
 		</UserContext.Provider>
 	);

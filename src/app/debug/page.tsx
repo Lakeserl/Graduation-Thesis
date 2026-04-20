@@ -232,7 +232,7 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 							<Button
 								onClick={async () => {
 									addHandler('getToken:loading');
-									await new Promise((resolve) => setTimeout(resolve, 500)); // Simulate loading delay
+									await new Promise((resolve) => setTimeout(resolve, 100)); // Simulate loading delay
 									const token = await getToken();
 									toast.info(`Current user token: ${token}`);
 									console.info('Current user token:', token);
@@ -242,6 +242,20 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 								isLoading={handler.includes('getToken:loading')}
 							>
 								Get current user token
+							</Button>
+							<Button
+								onClick={async () => {
+									addHandler('getUserId:loading');
+									await new Promise((resolve) => setTimeout(resolve, 10)); // Simulate loading delay
+									const userId = user?.id || 'No user';
+									toast.info(`Current user ID: ${userId}`);
+									console.info('Current user ID:', userId);
+									removeHandler('getUserId:loading');
+								}}
+								size="sm"
+								isLoading={handler.includes('getUserId:loading')}
+							>
+								Get current user ID
 							</Button>
 						</div>
 					</div>
