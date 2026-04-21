@@ -39,7 +39,7 @@ src/
 │   │
 │   ├── messages/                      # Messages section
 │   │   ├── layout.tsx                 # Messages layout
-│   │   ├── layoutWrapper.tsx          # Layout wrapper component
+│   │   ├── layoutWrapper.tsx          # Layout wrapper — AreaPreferencesModal + PreloadRecognitionModal + MessagesHeader
 │   │   ├── page.tsx                   # Conversations list (/messages)
 │   │   └── [userId]/                  # Per-user chat
 │   │       ├── layout.tsx
@@ -149,7 +149,10 @@ src/
 │       │   └── LoadingAnimation.tsx
 │       │
 │       └── informations/
-│           └── AreaPreferencesModal.tsx
+│           ├── AreaPreferencesModal.tsx      # Region dialect selector
+│           ├── CalibrationStep.tsx           # Body calibration WS step (pose landmarks → /ws/enrollment/calibrate)
+│           ├── FineTuningStep.tsx            # Sign sample collection WS step (holistic landmarks → /ws/enrollment/finetune)
+│           └── PreloadRecognitionModal.tsx   # Multi-step orchestrator: deaf-check → calibration → fine-tuning
 │
 ├── hooks/                             # ──── Custom React Hooks ────
 │   ├── useBreakpoint.tsx              # Responsive breakpoint detection

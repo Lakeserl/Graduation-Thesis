@@ -17,6 +17,12 @@ type AppUserContextValue = {
 		| ({
 				bio?: string;
 				area?: UserArea;
+				/** null = not asked yet; true/false = user answered */
+				isDeaf: boolean | null;
+				/** Whether the user has completed body calibration */
+				isCalibrated: boolean | null;
+				/** Whether the user has completed sign-language fine-tuning */
+				isFineTuned: boolean | null;
 		  } & ReturnType<typeof useUser>['user'])
 		| null;
 	isPreloadRecognitionLoading: boolean;
@@ -86,7 +92,7 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 			isDeaf: unsafeIsDeaf as boolean | null,
 			isCalibrated: preloadRecognition.isCalibrated,
 			isFineTuned: preloadRecognition.isFineTuned,
-		};
+		} as NonNullable<AppUserContextValue['user']>;
 	}, [user, preloadRecognition]);
 
 	const setIsDeaf = useCallback(

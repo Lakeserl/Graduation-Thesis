@@ -4,9 +4,12 @@ import { MessageConversations } from '@/components/ui/features/MessageConversati
 import { MessagesHeader } from '@/components/ui/features/MessagesHeader';
 import { LoadingAnimation } from '@/components/ui/feedback/LoadingAnimation';
 import { AreaPreferencesModal } from '@/components/ui/informations/AreaPreferencesModal';
+import { PreloadRecognitionModal } from '@/components/ui/informations/PreloadRecognitionModal';
 import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { useUser } from '@clerk/nextjs';
 import { useParams } from 'next/navigation';
+import { useCallback, useState } from 'react';
+import { UserArea } from '../../../.prisma/generated';
 
 interface LayoutWrapperProps {
 	children: React.ReactNode;
@@ -14,9 +17,33 @@ interface LayoutWrapperProps {
 
 export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 	const { isLoaded } = useUser();
-	const { user } = useClerkUser();
+	const { user, isPreloadRecognitionLoading } = useClerkUser();
 	const params = useParams();
 	const selectedUserId = params.userId as string | undefined;
+
+	// ── Preload recognition modal state ───────────────────────────────────────
+	// Show whenever: area is set AND (isDeaf is null OR isDeaf=true with incomplete steps)
+	const needsPreloadCheck =
+		isLoaded &&
+		!!user &&
+		!!user.area &&
+		!isPreloadRecognitionLoading &&
+		(user.isDeaf === null ||
+			(user.isDeaf === true && (!user.isCalibrated || !user.isFineTuned)));
+
+	const [preloadOpen, setPreloadOpen] = useState(false);
+	const [areaJustSelected, setAreaJustSelected] = useState(false);
+
+	const handleAreaSuccess = useCallback(() => {
+		// After area is saved, open the preload recognition modal
+		setAreaJustSelected(true);
+		setPreloadOpen(true);
+	}, []);
+
+	// Also open automatically when user already has area but hasn't done preload
+	const autoOpenPreload = needsPreloadCheck && !areaJustSelected;
+
+	const isPreloadModalOpen = preloadOpen || autoOpenPreload;
 
 	const needsArea = isLoaded && !!user && !user.area;
 
@@ -33,7 +60,15 @@ export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 			<AreaPreferencesModal
 				isOpen={needsArea}
 				mode="force"
-				onSuccess={() => {}}
+				onSuccess={handleAreaSuccess}
+			/>
+
+			<PreloadRecognitionModal
+				isOpen={isPreloadModalOpen}
+				onClose={() => {
+					setPreloadOpen(false);
+					setAreaJustSelected(false);
+				}}
 			/>
 
 			<MessagesHeader />

@@ -186,7 +186,7 @@ export function CallingSettingsModal({
 					{/* Speech-to-text for hearing users */}
 					<ToggleRow
 						label="Chuyển giọng nói thành văn bản"
-						description="Nhận dạng giọng nói tiếng Việt của bạn và gửi phụ đề thời gian thực đến người dùng điếc ở đầu kia cuộc gọi."
+						description="Nhận dạng giọng nói tiếng Việt của bạn và gửi phụ đề thời gian thực đến người dùng khiếm thính ở đầu kia cuộc gọi."
 						checked={config.speechToTextEnabled}
 						onChange={(v) => setConfig('speechToTextEnabled', v)}
 					/>
