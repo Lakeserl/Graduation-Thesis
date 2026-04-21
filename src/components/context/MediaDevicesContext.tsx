@@ -211,11 +211,35 @@ export function MediaDevicesProvider({
 			setPermissionState('granted');
 			await enumerate();
 			return 'granted';
-		} catch {
-			// todo: Could not start video source then it will be denied.
-			setPermissionState('denied');
+		} catch (err: unknown) {
+			// NotAllowedError / SecurityError = user explicitly denied the browser prompt.
+			// Any other error (e.g. NotReadableError — "Could not start video source")
+			// means the browser prompt was accepted but the device itself failed.
+			// In that case permission IS granted, so we must NOT lock out device selection.
+			const isTrueDenial =
+				err instanceof DOMException &&
+				(err.name === 'NotAllowedError' || err.name === 'SecurityError');
+
+			if (isTrueDenial) {
+				setPermissionState('denied');
+				await enumerate();
+				return 'denied';
+			}
+
+			// Device error — permission was granted. Try audio-only so that
+			// enumerateDevices can return fully-labelled device entries.
+			try {
+				const audioOnly = await navigator.mediaDevices.getUserMedia({
+					audio: true,
+				});
+				audioOnly.getTracks().forEach((t) => t.stop());
+			} catch {
+				// Ignore — audio may also be unavailable, but permission is still granted.
+			}
+
+			setPermissionState('granted');
 			await enumerate();
-			return 'denied';
+			return 'granted';
 		}
 	}, [permissionState, enumerate]);
 
