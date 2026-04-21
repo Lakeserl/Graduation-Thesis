@@ -3,10 +3,12 @@
 import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
 import { Button } from '@/components/ui/atoms/Button';
+import { Modal } from '@/components/ui/atoms/Modal';
 import { toast } from '@/components/ui/display/Toast';
 import { CallingNotification } from '@/components/ui/features/CallingComponents/CallingNotification';
 import { StartCalling } from '@/components/ui/features/CallingComponents/StartCalling';
 import { VideoCalling } from '@/components/ui/features/CallingComponents/VideoCalling';
+import { CalibrationStep } from '@/components/ui/informations/CalibrationStep';
 import {
 	audioMediaConfig,
 	fullNameParser,
@@ -17,7 +19,7 @@ import { useCallback, useRef, useState } from 'react';
 
 export default function DebugPage() {
 	const { getToken } = useAuth();
-	const { user, setIsDeaf } = useClerkUser();
+	const { user, setIsPreloadRecognitionDismissed } = useClerkUser();
 	const {
 		selectedMicId,
 		selectedCamId,
@@ -262,15 +264,34 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 							</Button>
 							<Button
 								onClick={async () => {
-									addHandler('resetIsDeaf:loading');
-									await setIsDeaf(null);
-									toast.success('User isDeaf reset to null');
-									removeHandler('resetIsDeaf:loading');
+									addHandler('resetIsPreloadRecognitionDismissed:loading');
+									await setIsPreloadRecognitionDismissed(null);
+									toast.success(
+										'User isPreloadRecognitionDismissed reset to null'
+									);
+									removeHandler('resetIsPreloadRecognitionDismissed:loading');
 								}}
 								size="sm"
-								isLoading={handler.includes('resetIsDeaf:loading')}
+								isLoading={handler.includes(
+									'resetIsPreloadRecognitionDismissed:loading'
+								)}
 							>
-								Reset IsDeaf to null (for testing PreloadRecognitionModal)
+								Reset PreloadRecognitionDismissed to null (for testing
+								PreloadRecognitionModal)
+							</Button>
+						</div>
+					</div>
+					<div>
+						<p>Backend WS</p>
+						<div className="flex flex-row gap-0.5 flex-wrap">
+							<Button
+								onClick={async () => {
+									addHandler('calibrationStep');
+								}}
+								size="sm"
+								isLoading={handler.includes('calibrationStep')}
+							>
+								Calibration
 							</Button>
 						</div>
 					</div>
@@ -329,6 +350,30 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 					console.log(`Received sign language word:`, word);
 				}}
 			/>
+			<Modal
+				isOpen={handler.includes('calibrationStep')}
+				onClose={() => {
+					removeHandler('calibrationStep');
+					toast.error('Calibration Modal Closed');
+				}}
+				closeOnOutsideClick={false}
+				closeOnEsc={false}
+				showCloseButton={false}
+				className="p-6 w-full max-w-2xl mx-4"
+				zIndex={60}
+			>
+				<CalibrationStep
+					enabled={handler.includes('calibrationStep')}
+					onDone={() => {
+						toast.success('Calibration Done');
+						removeHandler('calibrationStep');
+					}}
+					onCancel={() => {
+						toast.error('Calibration Cancelled');
+						removeHandler('calibrationStep');
+					}}
+				/>
+			</Modal>
 		</>
 	);
 }

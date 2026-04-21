@@ -260,7 +260,7 @@ export function useVSLLandmarks({
 
 	const sendLandmarks = useCallback(
 		(landmarks: SerializedLandmarks[]) => {
-			if (wsRef.current?.readyState !== WebSocket.OPEN && status !== 'ready')
+			if (wsRef.current?.readyState !== WebSocket.OPEN || status !== 'ready')
 				return;
 
 			wsRef.current?.send(JSON.stringify(landmarks));

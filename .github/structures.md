@@ -116,6 +116,7 @@ src/
 │       │   ├── Button.tsx
 │       │   ├── ConfirmationModal.tsx
 │       │   ├── Modal.tsx
+│       │   ├── NoticeModal.tsx
 │       │   └── SearchInput.tsx
 │       │
 │       ├── display/

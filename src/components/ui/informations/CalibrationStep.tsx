@@ -1,19 +1,29 @@
 'use client';
 
-import { ConfirmationModal } from '@/components/ui/atoms/ConfirmationModal';
-import { useHolisticCamera } from '@/hooks/useHolisticCamera';
+import { useClerkUser } from '@/components/context/ClerkUserContext';
+import { useMediaDevicesContext } from '@/components/context/MediaDevicesContext';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
+import {
+	SerializedLandmarks,
+	useHolisticCamera,
+} from '@/hooks/useHolisticCamera';
+import { useAuth } from '@clerk/nextjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CameraPicker } from '../atoms/CameraPicker';
+import { ConfirmationModal } from '../atoms/ConfirmationModal';
+import { NoticeModal } from '../atoms/NoticeModal';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type CalibrationPhase =
-	| 'init' // camera + holistic initialising
-	| 'ready' // camera + holistic ready — waiting for user to click Start
-	| 'connecting' // user clicked Start, WS connecting
+	| 'init' // websocket + camera + holistic initialising
+	| 'ready' // all ready — waiting for user to click Start
 	| 'collecting' // WS open, frames being sent, server counting
 	| 'done' // server closed with 1000, onDone() called
 	| 'error'; // fatal error
+
+/** Connection status of the VSL/Calibration AI WebSocket. */
+export type WsStatus = 'idle' | 'connecting' | 'connected' | 'ready';
 
 interface WsReadyPayload {
 	type: 'ready';
@@ -44,24 +54,41 @@ type WsPayload =
 const AI_SERVER_WS = process.env.NEXT_PUBLIC_VSL_AI_WS ?? 'ws://localhost:8000';
 /** Throttle frame sends to ~15 fps. */
 const SEND_INTERVAL_MS = 66;
+/** Send a keep-alive frame every 20 s to avoid the server's 30 s timeout. */
+const KEEP_ALIVE_INTERVAL_MS = 20_000;
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export interface CalibrationStepProps {
-	token: string;
-	/** Backend region string: 'bac' | 'nam' | 'trung' */
-	region: 'bac' | 'nam' | 'trung';
+	enabled: boolean;
 	onDone: () => void;
 	onCancel: () => void;
 }
 
 export function CalibrationStep({
-	token,
-	region,
+	enabled,
 	onDone,
 	onCancel,
 }: CalibrationStepProps) {
 	const { isMobile } = useBreakpoint();
+	const { getToken } = useAuth();
+	const { user } = useClerkUser();
+	const {
+		cameras,
+		selectedCamId,
+		selectCam,
+		requestPermissions,
+		permissionState,
+		isEnumerating,
+	} = useMediaDevicesContext();
+
+	// ── WebSocket (lazy — only created on Start) ──────────────────────────────
+	const wsRef = useRef<WebSocket | null>(null);
+	const [WSStatus, setWSStatus] = useState<WsStatus>('idle');
+	const keepAliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
+	const [progress, setProgress] = useState(0);
+	const [totalFrames, setTotalFrames] = useState(60);
+	const [instruction, setInstruction] = useState<string | null>(null);
 
 	// ── Camera ────────────────────────────────────────────────────────────────
 	const videoRef = useRef<HTMLVideoElement>(null);
@@ -71,73 +98,250 @@ export function CalibrationStep({
 	const lastSendRef = useRef(0);
 	const [cameraReady, setCameraReady] = useState(false);
 
+	// ── UI ────────────────────────────────────────────────────────────────────
+	const [phase, setPhase] = useState<CalibrationPhase>('init');
+	const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+	const [forceCloseOnError, setForceCloseOnError] = useState<string | null>(
+		null
+	);
+
+	// ── After connected to ws, start the camera and Holistic, and send frames ──────────────────────
 	const {
 		status: holisticStatus,
 		detect,
 		drawOnCanvas,
 		destroy,
+		serializeLandmarks,
 	} = useHolisticCamera({
+		enabled: WSStatus === 'ready',
 		includesPose: true,
 		includesHand: false,
 	});
 
-	// ── WebSocket (lazy — only created on Start) ──────────────────────────────
-	const wsRef = useRef<WebSocket | null>(null);
-	const [progress, setProgress] = useState(0);
-	const [totalFrames, setTotalFrames] = useState(60);
+	// ── Teardown helper (only touches refs — no setState) ──────────────────────
 
-	// ── UI ────────────────────────────────────────────────────────────────────
-	const [phase, setPhase] = useState<CalibrationPhase>('init');
-	const [errorMsg, setErrorMsg] = useState<string | null>(null);
-	const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+	const teardown = useCallback(() => {
+		if (keepAliveRef.current) {
+			clearInterval(keepAliveRef.current);
+			keepAliveRef.current = null;
+		}
 
-	// ── Camera initialisation (eager — shows preview while user reads instructions) ──
-	useEffect(() => {
-		let cancelled = false;
-		let stream: MediaStream | null = null;
-
-		const init = async () => {
+		if (wsRef.current) {
 			try {
-				stream = await navigator.mediaDevices.getUserMedia({
-					video: {
-						facingMode: 'user',
-						width: { ideal: 640 },
-						height: { ideal: 480 },
-					},
-				});
+				wsRef.current.close();
+			} catch {
+				// Already closed
+			}
+			wsRef.current = null;
+		}
+
+		setWSStatus('idle');
+		setPhase('init');
+	}, []);
+
+	// ── Main effect — connect / disconnect ─────────────────────────────────────
+
+	useEffect(() => {
+		if (!enabled) {
+			queueMicrotask(() => teardown());
+			queueMicrotask(() => setWSStatus('idle'));
+			return;
+		}
+
+		queueMicrotask(() => setWSStatus('connecting'));
+		let cancelled = false;
+
+		const connect = async () => {
+			if (cancelled) return;
+
+			/** JWT token (Clerk) for authenticating with the AI server. */
+			const token = await getToken();
+			if (!token) {
+				setForceCloseOnError('Authentication token is null');
+				setWSStatus('idle');
+				return;
+			}
+
+			const region = user?.area?.toLowerCase();
+			if (!region) {
+				setForceCloseOnError('User region is undefined');
+				setWSStatus('idle');
+				return;
+			}
+
+			const url = `${AI_SERVER_WS}/ws/enrollment/calibrate?token=${encodeURIComponent(token)}&region=${region}`;
+			const ws = new WebSocket(url);
+			wsRef.current = ws;
+
+			ws.onopen = () => {
+				if (cancelled) {
+					ws.close();
+					return;
+				}
+				setWSStatus('connected');
+				console.log('[VSL/Calibration] WebSocket connected');
+
+				// ── Keep-alive pings (prevents 30 s idle timeout) ──────────
+				keepAliveRef.current = setInterval(() => {
+					if (ws.readyState !== WebSocket.OPEN) return;
+					// Send a minimal empty landmarks frame as heartbeat.
+					ws.send(
+						JSON.stringify({
+							p: null,
+							t: Date.now(),
+						})
+					);
+				}, KEEP_ALIVE_INTERVAL_MS);
+			};
+
+			ws.onmessage = (event) => {
+				try {
+					const payload = JSON.parse(event.data as string);
+
+					switch (payload.type) {
+						case 'ready':
+							setWSStatus('ready');
+							setInstruction(payload.instruction);
+							setTotalFrames(payload.target_frames);
+							console.log(`[VSL/Calibration] Ready | region=${region}`);
+							break;
+
+						case 'progress':
+							setProgress(payload.progress);
+							setTotalFrames(payload.total);
+							break;
+
+						case 'done':
+							ws.close();
+							onDone();
+							break;
+					}
+				} catch (e) {
+					console.error('[VSL/Calibration] Parse error:', e);
+				}
+			};
+
+			ws.onclose = (event) => {
+				if (cancelled) return;
+
+				wsRef.current = null;
+
+				if (keepAliveRef.current) {
+					clearInterval(keepAliveRef.current);
+					keepAliveRef.current = null;
+				}
+
+				console.log(
+					`[VSL/Calibration] WebSocket closed: code=${event.code} reason=${event.reason}`
+				);
+
+				// Application-level close codes (4xxx) — do not reconnect.
+				if (event.code >= 4000) {
+					setForceCloseOnError(
+						`Connection rejected (code ${event.code}): ${event.reason}`
+					);
+					setWSStatus('idle');
+					return;
+				}
+
+				setWSStatus('idle');
+			};
+
+			ws.onerror = () => {
+				// todo: somehow to know if the connection was error then we will forceToClose
+				// The close event will fire after this — reconnect logic lives there.
+				console.error('[VSL/Calibration] WebSocket error');
+			};
+		};
+
+		connect();
+
+		return () => {
+			cancelled = true;
+			teardown();
+			setWSStatus('idle');
+		};
+	}, [enabled, user, teardown, getToken, onDone]);
+
+	// ── Send landmarks — call this every frame (~10 fps) ───────────────────────
+
+	const sendPose = useCallback(
+		(landmarks: Partial<SerializedLandmarks>) => {
+			if (wsRef.current?.readyState !== WebSocket.OPEN || WSStatus !== 'ready')
+				return;
+
+			wsRef.current?.send(JSON.stringify({ p: landmarks.p }));
+		},
+		[WSStatus]
+	);
+
+	// ── Camera acquisition — re-runs when enabled or selectedCamId changes ────
+
+	useEffect(() => {
+		if (!enabled) return;
+
+		let cancelled = false;
+
+		const acquireCamera = async () => {
+			// Stop any previous stream before opening a new one
+			streamRef.current?.getTracks().forEach((t) => t.stop());
+			streamRef.current = null;
+
+			try {
+				const constraints: MediaStreamConstraints = {
+					video: selectedCamId
+						? { deviceId: { exact: selectedCamId } }
+						: {
+								facingMode: 'user',
+								width: { ideal: 640 },
+								height: { ideal: 480 },
+							},
+				};
+				const stream = await navigator.mediaDevices.getUserMedia(constraints);
+
 				if (cancelled) {
 					stream.getTracks().forEach((t) => t.stop());
 					return;
 				}
+
 				streamRef.current = stream;
 				if (videoRef.current) {
 					videoRef.current.srcObject = stream;
 					await videoRef.current.play();
-					setCameraReady(true);
 				}
+				setCameraReady(true);
 			} catch (err) {
-				if (!cancelled) {
-					setPhase('error');
-					setErrorMsg(
-						`Không thể truy cập camera: ${err instanceof Error ? err.message : 'unknown'}`
-					);
-				}
+				if (cancelled) return;
+				const isDenied =
+					err instanceof DOMException &&
+					(err.name === 'NotAllowedError' ||
+						err.name === 'PermissionDeniedError');
+				const msg = err instanceof Error ? err.message : 'unknown';
+				setForceCloseOnError(
+					isDenied
+						? 'Quyền truy cập camera bị từ chối. Vui lòng cho phép trong cài đặt trình duyệt.'
+						: `Không thể truy cập camera: ${msg}`
+				);
 			}
 		};
 
-		init();
+		acquireCamera();
 
 		return () => {
 			cancelled = true;
-			stream?.getTracks().forEach((t) => t.stop());
+			streamRef.current?.getTracks().forEach((t) => t.stop());
 			streamRef.current = null;
+			setCameraReady(false);
 		};
-	}, []);
+	}, [enabled, selectedCamId]);
 
-	// isInitializing: camera + holistic not yet ready. Used to drive overlays without a setState-in-effect.
-	const isInitializing = !cameraReady || holisticStatus !== 'ready';
+	// ── Combined init state — derived, no effect needed ──────────────────────
 
-	// ── RAF frame loop ────────────────────────────────────────────────────────
+	const isInitializing =
+		!cameraReady || holisticStatus !== 'ready' || WSStatus !== 'ready';
+
+	// ── RAF loop ──────────────────────────────────────────────────────────────
+
 	const stopLoop = useCallback(() => {
 		if (rafRef.current !== null) {
 			cancelAnimationFrame(rafRef.current);
@@ -174,101 +378,56 @@ export function CalibrationStep({
 			if (now - lastSendRef.current < SEND_INTERVAL_MS) return;
 			lastSendRef.current = now;
 
-			if (wsRef.current?.readyState === WebSocket.OPEN && result.pose) {
-				const p = result.pose.map((lm) => [
-					lm.x,
-					lm.y,
-					lm.z,
-					lm.visibility ?? 1,
-				]);
-				wsRef.current.send(JSON.stringify({ p }));
-			}
+			if (phase === 'collecting')
+				sendPose(serializeLandmarks(result, performance.now()));
 		};
 
 		rafRef.current = requestAnimationFrame(loop);
-	}, [detect, drawOnCanvas]);
+	}, [detect, drawOnCanvas, serializeLandmarks, sendPose, phase]);
 
 	// Cleanup on unmount
 	useEffect(
 		() => () => {
 			stopLoop();
-			wsRef.current?.close();
+			try {
+				wsRef.current?.close();
+			} catch {
+				// Already closed
+			}
 			destroy();
+			streamRef.current?.getTracks().forEach((t) => t.stop());
 		},
 		[stopLoop, destroy]
 	);
 
 	// ── User actions ──────────────────────────────────────────────────────────
+
 	const handleStart = useCallback(() => {
-		setPhase('connecting');
-
-		const url = `${AI_SERVER_WS}/ws/enrollment/calibrate?token=${encodeURIComponent(token)}&region=${region}`;
-		const ws = new WebSocket(url);
-		wsRef.current = ws;
-
-		ws.onopen = () => {
-			setPhase('collecting');
-			startLoop();
-		};
-
-		ws.onmessage = (ev: MessageEvent<string>) => {
-			let payload: WsPayload;
-			try {
-				payload = JSON.parse(ev.data) as WsPayload;
-			} catch {
-				return;
-			}
-
-			if (payload.type === 'ready') {
-				setTotalFrames(payload.target_frames);
-			} else if (payload.type === 'progress') {
-				setProgress(payload.progress);
-				setTotalFrames(payload.total);
-			} else if (payload.type === 'done') {
-				stopLoop();
-				setPhase('done');
-				ws.close();
-				onDone();
-			} else if (payload.type === 'error') {
-				stopLoop();
-				setPhase('error');
-				setErrorMsg(payload.message);
-			}
-		};
-
-		ws.onerror = () => {
-			stopLoop();
-			setPhase('error');
-			setErrorMsg(
-				'Không thể kết nối đến máy chủ hiệu chỉnh. Vui lòng thử lại.'
-			);
-		};
-
-		ws.onclose = (ev) => {
-			if (ev.code !== 1000) {
-				setPhase((prev) => {
-					if (prev === 'done' || prev === 'error') return prev;
-					setErrorMsg(`Kết nối bị ngắt (${ev.code}). Vui lòng thử lại.`);
-					return 'error';
-				});
-			}
-		};
-	}, [token, region, startLoop, stopLoop, onDone]);
+		setPhase('collecting');
+		startLoop();
+	}, [startLoop]);
 
 	const handleCancelRequest = () => setShowCancelConfirm(true);
+
 	const handleCancelConfirmed = () => {
 		stopLoop();
-		wsRef.current?.close();
+		try {
+			wsRef.current?.close();
+		} catch {
+			// Already closed
+		}
 		onCancel();
 	};
 
 	// ── Layout ────────────────────────────────────────────────────────────────
+
 	const cameraCls = isMobile ? 'w-full aspect-[3/4]' : 'w-full aspect-video';
 
 	// ── Render ────────────────────────────────────────────────────────────────
+
 	return (
 		<div className="flex flex-col gap-4 w-full">
-			{/* Header */}
+			{/* ── Header ── */}
 			<div className="text-center">
 				<div className="text-2xl mb-1">📐</div>
 				<h3 className="text-lg font-bold text-gray-900">
@@ -279,7 +438,7 @@ export function CalibrationStep({
 				</p>
 			</div>
 
-			{/* Camera + canvas */}
+			{/* ── Camera + canvas ── */}
 			<div
 				className={`relative rounded-xl overflow-hidden bg-black ${cameraCls}`}
 			>
@@ -297,31 +456,38 @@ export function CalibrationStep({
 					style={{ transform: 'scaleX(-1)' }}
 				/>
 
-				{/* Loading overlay */}
-				{(isInitializing || phase === 'connecting') && (
+				{/* Initializing overlay */}
+				{isInitializing && (
 					<div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 text-white gap-2">
 						<div className="w-8 h-8 border-4 border-white/30 border-t-white rounded-full animate-spin" />
-						<p className="text-sm text-center px-4">
-							{phase === 'connecting'
-								? 'Đang kết nối máy chủ…'
-								: !cameraReady
-									? 'Đang khởi động camera…'
-									: holisticStatus === 'loading'
-										? 'Đang tải mô hình AI…'
-										: 'Vui lòng chờ…'}
+						<p className="text-sm font-medium">
+							{!cameraReady
+								? 'Đang khởi động camera…'
+								: WSStatus !== 'ready'
+									? 'Đang kết nối máy chủ AI…'
+									: 'Đang tải mô hình AI…'}
 						</p>
-					</div>
-				)}
-
-				{/* Error overlay */}
-				{phase === 'error' && (
-					<div className="absolute inset-0 flex items-center justify-center bg-black/70 text-white p-4">
-						<p className="text-sm text-center text-red-300">{errorMsg}</p>
+						<p className="text-xs text-white/60">Đang khởi tạo, vui lòng chờ</p>
 					</div>
 				)}
 			</div>
 
-			{/* Progress bar */}
+			{/* ── Camera selector + instruction ── */}
+			<div className="flex items-center justify-between gap-3 min-h-7">
+				<p className="text-xs text-gray-400 flex-1 leading-relaxed">
+					{instruction ?? 'Đứng thẳng, giữ vai và tay trong khung hình.'}
+				</p>
+				<CameraPicker
+					cameras={cameras}
+					selectedId={selectedCamId}
+					permissionState={permissionState}
+					isEnumerating={isEnumerating}
+					onSelect={selectCam}
+					onRequestPermissions={requestPermissions}
+				/>
+			</div>
+
+			{/* ── Progress bar (collecting phase only) ── */}
 			{phase === 'collecting' && (
 				<div>
 					<div className="flex justify-between text-xs text-gray-500 mb-1">
@@ -341,49 +507,44 @@ export function CalibrationStep({
 				</div>
 			)}
 
-			{/* Actions */}
-			<div className="flex gap-3 justify-end">
-				<button
-					onClick={handleCancelRequest}
-					disabled={phase === 'done'}
-					className="px-4 py-2 text-sm rounded-xl bg-gray-100 text-gray-700 hover:bg-gray-200 transition disabled:opacity-40"
-				>
-					Hủy
-				</button>
+			{/* ── Actions ── */}
+			<div className="flex gap-3 justify-end items-center">
+				{isInitializing ? (
+					<p className="text-sm text-gray-400 italic">
+						Đang khởi tạo, vui lòng chờ…
+					</p>
+				) : (
+					<>
+						<button
+							onClick={handleCancelRequest}
+							className="px-4 py-2 text-sm rounded-xl bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+						>
+							Hủy bước này
+						</button>
 
-				{phase === 'ready' && !isInitializing && (
-					<button
-						onClick={handleStart}
-						className="px-5 py-2 text-sm rounded-xl bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition"
-					>
-						Bắt đầu hiệu chỉnh
-					</button>
-				)}
+						{(phase === 'init' || phase === 'ready') && (
+							<button
+								onClick={handleStart}
+								disabled={phase !== 'ready'}
+								className="px-5 py-2 text-sm rounded-xl bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition"
+							>
+								Bắt đầu hiệu chỉnh
+							</button>
+						)}
 
-				{(phase === 'connecting' || phase === 'collecting') && (
-					<button
-						disabled
-						className="px-5 py-2 text-sm rounded-xl bg-indigo-400 text-white font-semibold cursor-not-allowed opacity-80"
-					>
-						Đang xử lý…
-					</button>
-				)}
-
-				{phase === 'error' && (
-					<button
-						onClick={() => {
-							setPhase('ready');
-							setErrorMsg(null);
-							setProgress(0);
-						}}
-						className="px-5 py-2 text-sm rounded-xl bg-red-500 text-white font-semibold hover:bg-red-600 transition"
-					>
-						Thử lại
-					</button>
+						{phase === 'collecting' && (
+							<button
+								disabled
+								className="px-5 py-2 text-sm rounded-xl bg-indigo-400 text-white font-semibold cursor-not-allowed opacity-80"
+							>
+								Đang xử lý…
+							</button>
+						)}
+					</>
 				)}
 			</div>
 
-			{/* Cancel confirmation */}
+			{/* ── Cancel confirmation modal ── */}
 			<ConfirmationModal
 				isOpen={showCancelConfirm}
 				onClose={() => setShowCancelConfirm(false)}
@@ -395,6 +556,21 @@ export function CalibrationStep({
 				onConfirm={handleCancelConfirmed}
 				onCancel={() => setShowCancelConfirm(false)}
 				zIndex={70}
+			/>
+			<NoticeModal
+				isOpen={forceCloseOnError !== null}
+				onClose={() => {
+					setForceCloseOnError(null);
+					onDone();
+				}}
+				title="Lỗi hiệu chỉnh"
+				description={
+					forceCloseOnError ??
+					'Đã có lỗi xảy ra trong quá trình hiệu chỉnh. Vui lòng thử lại.'
+				}
+				okText="Đóng"
+				variant="error"
+				zIndex={71}
 			/>
 		</div>
 	);

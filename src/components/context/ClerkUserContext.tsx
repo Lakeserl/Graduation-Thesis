@@ -18,7 +18,7 @@ type AppUserContextValue = {
 				bio?: string;
 				area?: UserArea;
 				/** null = not asked yet; true/false = user answered */
-				isDeaf: boolean | null;
+				isPreloadRecognitionDismissed: boolean | null;
 				/** Whether the user has completed body calibration */
 				isCalibrated: boolean | null;
 				/** Whether the user has completed sign-language fine-tuning */
@@ -26,7 +26,9 @@ type AppUserContextValue = {
 		  } & ReturnType<typeof useUser>['user'])
 		| null;
 	isPreloadRecognitionLoading: boolean;
-	setIsDeaf: (isDeaf: boolean | null) => Promise<void>;
+	setIsPreloadRecognitionDismissed: (
+		isDismissed: boolean | null
+	) => Promise<void>;
 };
 
 const UserContext = createContext<AppUserContextValue | null>(null);
@@ -83,30 +85,36 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 		if (!user) return null;
 		const unsafeBio = user.unsafeMetadata?.bio;
 		const publicArea = user.publicMetadata?.area;
-		const unsafeIsDeaf = user.unsafeMetadata?.isDeaf ?? null;
+		const unsafeIsPreloadRecognitionDismissed =
+			user.unsafeMetadata?.isPreloadRecognitionDismissed ?? null;
 
 		return {
 			...user,
 			bio: typeof unsafeBio === 'string' ? unsafeBio : '',
 			area: publicArea as UserArea | undefined,
-			isDeaf: unsafeIsDeaf as boolean | null,
+			isPreloadRecognitionDismissed: unsafeIsPreloadRecognitionDismissed as
+				| boolean
+				| null,
 			isCalibrated: preloadRecognition.isCalibrated,
 			isFineTuned: preloadRecognition.isFineTuned,
 		} as NonNullable<AppUserContextValue['user']>;
 	}, [user, preloadRecognition]);
 
-	const setIsDeaf = useCallback(
-		async (isDeaf: boolean | null) => {
+	const setIsPreloadRecognitionDismissed = useCallback(
+		async (isDismissed: boolean | null) => {
 			if (!user) return;
 			try {
 				await user.update({
 					unsafeMetadata: {
 						...user.unsafeMetadata,
-						isDeaf: isDeaf,
+						isPreloadRecognitionDismissed: isDismissed,
 					},
 				});
 			} catch (error) {
-				console.error('[ClerkUserContext] Failed to update isDeaf', error);
+				console.error(
+					'[ClerkUserContext] Failed to update isPreloadRecognitionDismissed',
+					error
+				);
 			}
 		},
 		[user]
@@ -117,7 +125,7 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 			value={{
 				user: appUser,
 				isPreloadRecognitionLoading,
-				setIsDeaf,
+				setIsPreloadRecognitionDismissed,
 			}}
 		>
 			{children}
