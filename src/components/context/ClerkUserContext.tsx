@@ -26,7 +26,7 @@ type AppUserContextValue = {
 		  } & ReturnType<typeof useUser>['user'])
 		| null;
 	isPreloadRecognitionLoading: boolean;
-	setIsDeaf: (isDeaf: boolean) => Promise<void>;
+	setIsDeaf: (isDeaf: boolean | null) => Promise<void>;
 };
 
 const UserContext = createContext<AppUserContextValue | null>(null);
@@ -83,7 +83,7 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 		if (!user) return null;
 		const unsafeBio = user.unsafeMetadata?.bio;
 		const publicArea = user.publicMetadata?.area;
-		const unsafeIsDeaf = user.unsafeMetadata?.isDeaf || null;
+		const unsafeIsDeaf = user.unsafeMetadata?.isDeaf ?? null;
 
 		return {
 			...user,
@@ -96,7 +96,7 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 	}, [user, preloadRecognition]);
 
 	const setIsDeaf = useCallback(
-		async (isDeaf: boolean) => {
+		async (isDeaf: boolean | null) => {
 			if (!user) return;
 			try {
 				await user.update({

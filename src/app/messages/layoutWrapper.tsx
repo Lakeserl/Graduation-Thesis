@@ -1,15 +1,14 @@
 'use client';
 
+import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { MessageConversations } from '@/components/ui/features/MessageConversations';
 import { MessagesHeader } from '@/components/ui/features/MessagesHeader';
 import { LoadingAnimation } from '@/components/ui/feedback/LoadingAnimation';
 import { AreaPreferencesModal } from '@/components/ui/informations/AreaPreferencesModal';
 import { PreloadRecognitionModal } from '@/components/ui/informations/PreloadRecognitionModal';
-import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { useUser } from '@clerk/nextjs';
 import { useParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
-import { UserArea } from '../../../.prisma/generated';
 
 interface LayoutWrapperProps {
 	children: React.ReactNode;

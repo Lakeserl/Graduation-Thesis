@@ -17,7 +17,7 @@ import { useCallback, useRef, useState } from 'react';
 
 export default function DebugPage() {
 	const { getToken } = useAuth();
-	const { user } = useClerkUser();
+	const { user, setIsDeaf } = useClerkUser();
 	const {
 		selectedMicId,
 		selectedCamId,
@@ -259,6 +259,18 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 								isLoading={handler.includes('getUserId:loading')}
 							>
 								Get current user ID
+							</Button>
+							<Button
+								onClick={async () => {
+									addHandler('resetIsDeaf:loading');
+									await setIsDeaf(null);
+									toast.success('User isDeaf reset to null');
+									removeHandler('resetIsDeaf:loading');
+								}}
+								size="sm"
+								isLoading={handler.includes('resetIsDeaf:loading')}
+							>
+								Reset IsDeaf to null (for testing PreloadRecognitionModal)
 							</Button>
 						</div>
 					</div>
