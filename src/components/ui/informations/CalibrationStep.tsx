@@ -394,6 +394,7 @@ export function CalibrationStep({
 				variant="danger"
 				onConfirm={handleCancelConfirmed}
 				onCancel={() => setShowCancelConfirm(false)}
+				zIndex={70}
 			/>
 		</div>
 	);

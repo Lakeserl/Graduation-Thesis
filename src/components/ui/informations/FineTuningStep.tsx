@@ -603,6 +603,7 @@ export function FineTuningStep({
 				variant="danger"
 				onConfirm={handleCancelConfirmed}
 				onCancel={() => setShowCancelConfirm(false)}
+				zIndex={70}
 			/>
 		</div>
 	);

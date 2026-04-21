@@ -17,6 +17,8 @@ export interface ConfirmationModalProps {
 	variant?: 'default' | 'danger';
 	/** Disable buttons while an async action is in progress */
 	isLoading?: boolean;
+	/** Override the modal stack order. Defaults to Modal's built-in default. */
+	zIndex?: number;
 }
 
 export function ConfirmationModal({
@@ -30,6 +32,7 @@ export function ConfirmationModal({
 	onCancel,
 	variant = 'default',
 	isLoading = false,
+	zIndex,
 }: ConfirmationModalProps) {
 	const handleCancel = () => {
 		onCancel?.();
@@ -48,6 +51,7 @@ export function ConfirmationModal({
 			closeOnOutsideClick={!isLoading}
 			closeOnEsc={!isLoading}
 			className="p-6 w-full max-w-sm mx-4"
+			zIndex={zIndex}
 		>
 			<h2 className="text-base font-semibold text-gray-900 mb-1">{title}</h2>
 			{description && (
