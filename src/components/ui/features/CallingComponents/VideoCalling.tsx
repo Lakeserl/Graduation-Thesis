@@ -238,6 +238,8 @@ export function VideoCalling({
 		// Only load WASM + model when the call is actually open AND the user has
 		// enabled detection — prevents heavy startup cost on page load.
 		enabled: isOpen && config.landmarkDetectionEnabled && vslStatus === 'ready',
+		includesHand: true,
+		includesPose: true,
 	});
 	// Buffer landmarks and only send every time as we set
 	const { push } = useSignBuffer({

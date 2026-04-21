@@ -212,6 +212,7 @@ export function MediaDevicesProvider({
 			await enumerate();
 			return 'granted';
 		} catch {
+			// todo: Could not start video source then it will be denied.
 			setPermissionState('denied');
 			await enumerate();
 			return 'denied';

@@ -217,10 +217,13 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 							</Button>
 							<Button
 								onClick={async () => {
+									addHandler('videoCalling:loading');
 									const stream = await acquireLocalStream();
 									if (stream) addHandler('videoCalling');
+									removeHandler('videoCalling:loading');
 								}}
 								size="sm"
+								isLoading={handler.includes('videoCalling:loading')}
 							>
 								Video Calling
 							</Button>
