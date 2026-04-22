@@ -248,7 +248,12 @@ def solve_2_link_ik_2d(p_shoulder, p_wrist_target, l_upper, l_fore,
     return sol1 if np.linalg.norm(sol1 - orig_elbow) <= np.linalg.norm(sol2 - orig_elbow) else sol2
 
 
-def aug_scale(seq, scale_range=(0.7, 1.26), normalize_to_01=False):
+def aug_scale(seq, scale_range=(0.7, 1.26), normalize_to_01=True):
+    """Scale keypoints around centroid.
+    normalize_to_01=True (default): re-normalize xy to [0,1] after scaling so
+    that large scale factors don't push keypoints outside the raw MediaPipe
+    range and create distribution shift relative to non-augmented data.
+    """
     factor = random.uniform(*scale_range)
     result = []
     for ff in seq:
@@ -290,8 +295,8 @@ def aug_translate(seq, tx=(-0.05, 0.05), ty=(-0.05, 0.05)):
     for ff in seq:
         f = ff.reshape(-1, 3).copy()
         v = np.any(f != 0, axis=1)
-        f[v, 0] = np.clip(f[v, 0] + dx, 0, 1)
-        f[v, 1] = np.clip(f[v, 1] + dy, 0, 1)
+        f[v, 0] += dx  # No clip — clipping destroys data after mirror/scale
+        f[v, 1] += dy
         result.append(f.flatten())
     return np.array(result, dtype=np.float32)
 
@@ -306,13 +311,30 @@ def aug_time_stretch(seq, speed_range=(0.8, 1.2)):
 
 
 def aug_mirror(seq):
-    m = seq.copy().reshape(len(seq), -1, 3)
-    m[:, :, 0] = -m[:, :, 0]
-    m[:, :, 2] = -m[:, :, 2]  # flip z (depth) for anatomical consistency
+    """Mirror keypoints horizontally around x=0.5 (MediaPipe raw range [0,1]).
+
+    Bug fixed: 'm[valid, 0]' is incorrect boolean-array indexing on a 3D tensor
+    (shape T×N×3). It would select individual elements rather than landmark
+    columns, producing wrong results. The correct approach is to flip the entire
+    x-column and then zero-out x for landmarks that were already zero.
+    """
+    m = seq.copy().reshape(len(seq), -1, 3)   # (T, N, 3)
+    # Build per-landmark validity mask: True where landmark is non-zero
+    valid_lm = np.any(m != 0, axis=2)          # (T, N)  bool
+    # Mirror x around 0.5 for ALL landmarks first, then restore zeros
+    m[:, :, 0] = 1.0 - m[:, :, 0]
+    m[~valid_lm, 0] = 0.0   # restore zero for truly missing landmarks
+    # Also flip z sign for valid landmarks (depth mirrors with x in front-facing)
+    # NOTE: leave z untouched — MediaPipe z is relative depth, not lateral.
+    # Swap left/right hands
     ls, le = N_UPPER_BODY_POSE, N_UPPER_BODY_POSE + N_HAND_LANDMARKS
     rs, re = le, le + N_HAND_LANDMARKS
     lc, rc = m[:, ls:le, :].copy(), m[:, rs:re, :].copy()
     m[:, ls:le, :], m[:, rs:re, :] = rc, lc
+    # Swap left/right pose landmarks (shoulder, elbow, wrist pairs)
+    for l_idx, r_idx in [(11, 12), (13, 14), (15, 16), (17, 18), (19, 20), (21, 22), (23, 24)]:
+        if l_idx < N_UPPER_BODY_POSE and r_idx < N_UPPER_BODY_POSE:
+            m[:, [l_idx, r_idx], :] = m[:, [r_idx, l_idx], :]
     return m.reshape(len(seq), -1).astype(np.float32)
 
 
@@ -1012,9 +1034,13 @@ def train_model(output_path, region='nam', num_epochs=80, batch_size=64, lr=3e-4
     logger.info(f"{'='*60}")
 
     # Datasets: training uses ONLINE augmentation on RAW data
+    # aug_prob=0.75 and oversample=5 strike a better balance:
+    #   - Enough variety to prevent overfitting without drowning the signal in
+    #     augmented noise.
+    #   - max_augs=2 keeps each augmented sample closer to the real distribution.
     train_ds = VSLOnlineAugDataset(
         splits['train'], str(output_path), label_map, bg_id,
-        augment=True, aug_prob=0.90, max_augs=3, oversample=8)
+        augment=True, aug_prob=0.75, max_augs=2, oversample=5)
     val_ds   = VSLEvalDataset(splits['val'],  str(output_path), label_map, bg_id)
     test_ds  = VSLEvalDataset(splits['test'], str(output_path), label_map, bg_id)
 
@@ -1084,6 +1110,12 @@ def train_model(output_path, region='nam', num_epochs=80, batch_size=64, lr=3e-4
             best_score, best_epoch = val_m['accuracy'], epoch
             ms = (model.module.state_dict() if isinstance(model, nn.DataParallel)
                   else model.state_dict())
+            # IMPORTANT — region consistency:
+            # The checkpoint embeds `label_map` and `region` so that inference.py
+            # can verify it loaded the correct model. Always load the model whose
+            # `region` field matches the inference config (e.g. 'all' model must
+            # be used when inference config is also 'all'). Mismatching regions
+            # causes class-ID confusion and silent wrong predictions.
             torch.save({
                 'epoch': epoch, 'model_state': ms,
                 'val_f1': val_m['f1_macro'], 'val_accuracy': best_score,

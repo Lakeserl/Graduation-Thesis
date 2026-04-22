@@ -337,19 +337,6 @@ class LandmarkExtractor:
 # ══════════════════════════════════════════════════════════════════════════════
 
 class SlidingWindowBuffer:
-    """
-    v5: Motion-based sign boundary detection.
-
-    Instead of relying on "both hands zero" background check,
-    uses motion detection to automatically segment signs:
-      1. Detect sign start: hand/arm movement begins
-      2. Collect frames during sign
-      3. Detect sign end: motion stops for idle_timeout
-      4. Emit the complete sign segment → preprocessed to (TARGET_FRAMES, 201)
-
-    This dramatically improves accuracy because the model sees COMPLETE signs
-    instead of random window snippets from stride-based emission.
-    """
 
     def __init__(self, window_size: int = 120, stride: int = 6,
                  landmark_dim: int = 201, min_sign_frames: int = 12,
@@ -392,7 +379,6 @@ class SlidingWindowBuffer:
 
         has_motion = motion > self.motion_threshold
 
-        # Check hand presence
         hand_data  = landmark[N_UPPER_BODY_POSE * 3:]
         left_hand  = hand_data[:N_HAND_LANDMARKS * 3]
         right_hand = hand_data[N_HAND_LANDMARKS * 3:]
@@ -402,7 +388,6 @@ class SlidingWindowBuffer:
         if has_motion:
             self._last_motion_time = now
 
-        # --- Sign start detection ---
         if not self.signing and has_motion and has_hand:
             self.signing          = True
             self._sign_start_time = now
@@ -417,22 +402,18 @@ class SlidingWindowBuffer:
             if has_motion:
                 self.sign_frames += 1
 
-        # --- Sign end / emit logic ---
         if self.signing:
             time_idle    = now - self._last_motion_time
             sign_dur     = now - self._sign_start_time
 
-            # Case 1: Motion stopped → sign ended
             if time_idle > self.idle_timeout_s and \
                     self.sign_frames >= self.min_sign_frames:
                 return self._emit_sign_segment()
 
-            # Case 2: Sign too long → force emit
             if sign_dur > self.max_sign_duration_s and \
                     self.sign_frames >= self.min_sign_frames:
                 return self._emit_sign_segment()
 
-            # Case 3: Periodic emit during very long continuous signing
             if (self.sign_frames >= self.min_sign_frames * 3 and
                     self.frame_count % self.stride == 0 and
                     now - self._last_emit_time > 1.5):
