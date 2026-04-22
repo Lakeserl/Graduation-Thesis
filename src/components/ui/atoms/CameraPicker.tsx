@@ -15,6 +15,7 @@ interface CameraPickerProps {
 	isEnumerating: boolean;
 	onSelect: (deviceId: string) => void;
 	onRequestPermissions: () => Promise<'granted' | 'denied'>;
+	isDisabled?: boolean;
 }
 
 export function CameraPicker({
@@ -24,6 +25,7 @@ export function CameraPicker({
 	isEnumerating,
 	onSelect,
 	onRequestPermissions,
+	isDisabled = false,
 }: CameraPickerProps) {
 	const [open, setOpen] = useState(false);
 	const containerRef = useRef<HTMLDivElement>(null);
@@ -42,6 +44,10 @@ export function CameraPicker({
 		return () => document.removeEventListener('mousedown', handler);
 	}, [open]);
 
+	useEffect(() => {
+		if (isDisabled && open) queueMicrotask(() => setOpen(false));
+	}, [isDisabled, open, setOpen]);
+
 	const handleOpen = async () => {
 		if (permissionState === 'denied' || permissionState === 'idle') {
 			await onRequestPermissions();
@@ -58,10 +64,11 @@ export function CameraPicker({
 				onClick={handleOpen}
 				aria-expanded={open}
 				aria-label="Chọn thiết bị camera"
-				className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition"
+				className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 transition disabled:bg-gray-50"
+				disabled={isDisabled}
 			>
 				<VideoCallSVG className="h-3.5 w-3.5 text-gray-500 shrink-0" />
-				<span className="max-w-35 truncate">{selectedLabel}</span>
+				<span className="max-w-20 sm:max-w-45 truncate">{selectedLabel}</span>
 				<ChevronDownSVG
 					className={`h-3 w-3 text-gray-400 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
 				/>

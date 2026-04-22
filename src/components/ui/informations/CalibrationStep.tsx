@@ -12,12 +12,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CameraPicker } from '../atoms/CameraPicker';
 import { ConfirmationModal } from '../atoms/ConfirmationModal';
 import { NoticeModal } from '../atoms/NoticeModal';
+import { toast } from '../display/Toast';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type CalibrationPhase =
 	| 'init' // websocket + camera + holistic initialising
-	| 'ready' // all ready — waiting for user to click Start
 	| 'collecting' // WS open, frames being sent, server counting
 	| 'done' // server closed with 1000, onDone() called
 	| 'error'; // fatal error
@@ -82,6 +82,8 @@ export function CalibrationStep({
 		isEnumerating,
 	} = useMediaDevicesContext();
 
+	const onDoneRef = useRef(onDone);
+
 	// ── WebSocket (lazy — only created on Start) ──────────────────────────────
 	const wsRef = useRef<WebSocket | null>(null);
 	const [WSStatus, setWSStatus] = useState<WsStatus>('idle');
@@ -100,10 +102,34 @@ export function CalibrationStep({
 
 	// ── UI ────────────────────────────────────────────────────────────────────
 	const [phase, setPhase] = useState<CalibrationPhase>('init');
+	const phaseRef = useRef<CalibrationPhase>('init');
 	const [showCancelConfirm, setShowCancelConfirm] = useState(false);
-	const [forceCloseOnError, setForceCloseOnError] = useState<string | null>(
-		null
-	);
+	const [noticeModal, setNoticeModal] = useState<{
+		title: string;
+		description: string;
+		variant: 'error' | 'info';
+	} | null>(null);
+
+	const forceCloseOnError = useCallback((message: string) => {
+		setNoticeModal({
+			title: 'Lỗi hiệu chỉnh',
+			description: message,
+			variant: 'error',
+		});
+	}, []);
+	const forceCloseOnSuccess = useCallback((message: string) => {
+		setNoticeModal({
+			title: 'Hiệu chỉnh hoàn tất',
+			description: message,
+			variant: 'info',
+		});
+	}, []);
+
+	// ── Stable callback refs (avoid re-triggering the WS effect on parent re-renders) ──
+	useEffect(() => {
+		onDoneRef.current = onDone;
+		phaseRef.current = phase;
+	}, [onDone, phase]);
 
 	// ── After connected to ws, start the camera and Holistic, and send frames ──────────────────────
 	const {
@@ -152,19 +178,20 @@ export function CalibrationStep({
 		let cancelled = false;
 
 		const connect = async () => {
-			if (cancelled) return;
-
 			/** JWT token (Clerk) for authenticating with the AI server. */
 			const token = await getToken();
+
+			if (cancelled) return;
+
 			if (!token) {
-				setForceCloseOnError('Authentication token is null');
+				forceCloseOnError('Authentication token is null');
 				setWSStatus('idle');
 				return;
 			}
 
 			const region = user?.area?.toLowerCase();
 			if (!region) {
-				setForceCloseOnError('User region is undefined');
+				forceCloseOnError('User region is undefined');
 				setWSStatus('idle');
 				return;
 			}
@@ -173,11 +200,14 @@ export function CalibrationStep({
 			const ws = new WebSocket(url);
 			wsRef.current = ws;
 
+			let didOpen = false;
+
 			ws.onopen = () => {
 				if (cancelled) {
 					ws.close();
 					return;
 				}
+				didOpen = true;
 				setWSStatus('connected');
 				console.log('[VSL/Calibration] WebSocket connected');
 
@@ -196,7 +226,7 @@ export function CalibrationStep({
 
 			ws.onmessage = (event) => {
 				try {
-					const payload = JSON.parse(event.data as string);
+					const payload = JSON.parse(event.data as string) as WsPayload;
 
 					switch (payload.type) {
 						case 'ready':
@@ -212,8 +242,12 @@ export function CalibrationStep({
 							break;
 
 						case 'done':
+							forceCloseOnSuccess(payload.message);
+							break;
+
+						case 'error':
+							forceCloseOnError(payload.message);
 							ws.close();
-							onDone();
 							break;
 					}
 				} catch (e) {
@@ -235,9 +269,18 @@ export function CalibrationStep({
 					`[VSL/Calibration] WebSocket closed: code=${event.code} reason=${event.reason}`
 				);
 
+				// Connection failed before it was ever established (onerror → onclose).
+				if (!didOpen) {
+					forceCloseOnError(
+						'Không thể kết nối đến máy chủ AI. Vui lòng kiểm tra kết nối và thử lại.'
+					);
+					setWSStatus('idle');
+					return;
+				}
+
 				// Application-level close codes (4xxx) — do not reconnect.
 				if (event.code >= 4000) {
-					setForceCloseOnError(
+					forceCloseOnError(
 						`Connection rejected (code ${event.code}): ${event.reason}`
 					);
 					setWSStatus('idle');
@@ -248,9 +291,8 @@ export function CalibrationStep({
 			};
 
 			ws.onerror = () => {
-				// todo: somehow to know if the connection was error then we will forceToClose
-				// The close event will fire after this — reconnect logic lives there.
-				console.error('[VSL/Calibration] WebSocket error');
+				// onerror fires when the connection cannot be established or drops unexpectedly.
+				// onclose always follows — the !didOpen check there handles the force-close.
 			};
 		};
 
@@ -261,13 +303,24 @@ export function CalibrationStep({
 			teardown();
 			setWSStatus('idle');
 		};
-	}, [enabled, user, teardown, getToken, onDone]);
+	}, [
+		enabled,
+		user,
+		teardown,
+		getToken,
+		forceCloseOnError,
+		forceCloseOnSuccess,
+	]);
 
 	// ── Send landmarks — call this every frame (~10 fps) ───────────────────────
 
 	const sendPose = useCallback(
 		(landmarks: Partial<SerializedLandmarks>) => {
-			if (wsRef.current?.readyState !== WebSocket.OPEN || WSStatus !== 'ready')
+			if (
+				wsRef.current?.readyState !== WebSocket.OPEN ||
+				WSStatus !== 'ready' ||
+				phaseRef.current !== 'collecting'
+			)
 				return;
 
 			wsRef.current?.send(JSON.stringify({ p: landmarks.p }));
@@ -278,7 +331,7 @@ export function CalibrationStep({
 	// ── Camera acquisition — re-runs when enabled or selectedCamId changes ────
 
 	useEffect(() => {
-		if (!enabled) return;
+		if (!enabled || WSStatus !== 'ready') return;
 
 		let cancelled = false;
 
@@ -312,16 +365,17 @@ export function CalibrationStep({
 				setCameraReady(true);
 			} catch (err) {
 				if (cancelled) return;
-				const isDenied =
+
+				const isTrueDenial =
 					err instanceof DOMException &&
-					(err.name === 'NotAllowedError' ||
-						err.name === 'PermissionDeniedError');
-				const msg = err instanceof Error ? err.message : 'unknown';
-				setForceCloseOnError(
-					isDenied
-						? 'Quyền truy cập camera bị từ chối. Vui lòng cho phép trong cài đặt trình duyệt.'
-						: `Không thể truy cập camera: ${msg}`
-				);
+					(err.name === 'NotAllowedError' || err.name === 'SecurityError');
+				if (isTrueDenial) {
+					forceCloseOnError(
+						'Quyền truy cập camera bị từ chối. Vui lòng cho phép trong cài đặt trình duyệt.'
+					);
+				} else {
+					toast.error('Không thể khởi động camera. Vui lòng thử lại.');
+				}
 			}
 		};
 
@@ -333,7 +387,7 @@ export function CalibrationStep({
 			streamRef.current = null;
 			setCameraReady(false);
 		};
-	}, [enabled, selectedCamId]);
+	}, [enabled, selectedCamId, WSStatus, forceCloseOnError]);
 
 	// ── Combined init state — derived, no effect needed ──────────────────────
 
@@ -378,26 +432,22 @@ export function CalibrationStep({
 			if (now - lastSendRef.current < SEND_INTERVAL_MS) return;
 			lastSendRef.current = now;
 
-			if (phase === 'collecting')
-				sendPose(serializeLandmarks(result, performance.now()));
+			const serialized = serializeLandmarks(result, performance.now());
+			sendPose(serialized);
 		};
 
 		rafRef.current = requestAnimationFrame(loop);
-	}, [detect, drawOnCanvas, serializeLandmarks, sendPose, phase]);
+	}, [detect, drawOnCanvas, serializeLandmarks, sendPose]);
 
 	// Cleanup on unmount
 	useEffect(
 		() => () => {
 			stopLoop();
-			try {
-				wsRef.current?.close();
-			} catch {
-				// Already closed
-			}
 			destroy();
+			teardown();
 			streamRef.current?.getTracks().forEach((t) => t.stop());
 		},
-		[stopLoop, destroy]
+		[stopLoop, destroy, teardown]
 	);
 
 	// ── User actions ──────────────────────────────────────────────────────────
@@ -429,12 +479,11 @@ export function CalibrationStep({
 		<div className="flex flex-col gap-4 w-full">
 			{/* ── Header ── */}
 			<div className="text-center">
-				<div className="text-2xl mb-1">📐</div>
 				<h3 className="text-lg font-bold text-gray-900">
 					Bước 1 — Hiệu chỉnh cơ thể
 				</h3>
 				<p className="text-sm text-gray-500 mt-0.5">
-					Đứng tự nhiên để camera thấy rõ toàn bộ phần vai và tay của bạn.
+					Giữ người thẳng để camera thấy rõ toàn bộ phần vai và tay của bạn.
 				</p>
 			</div>
 
@@ -484,6 +533,7 @@ export function CalibrationStep({
 					isEnumerating={isEnumerating}
 					onSelect={selectCam}
 					onRequestPermissions={requestPermissions}
+					isDisabled={phase === 'collecting' || phase == 'done'}
 				/>
 			</div>
 
@@ -522,11 +572,11 @@ export function CalibrationStep({
 							Hủy bước này
 						</button>
 
-						{(phase === 'init' || phase === 'ready') && (
+						{phase === 'init' && (
 							<button
 								onClick={handleStart}
-								disabled={phase !== 'ready'}
-								className="px-5 py-2 text-sm rounded-xl bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition"
+								disabled={isInitializing}
+								className="px-4 py-2 text-sm rounded-xl bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition"
 							>
 								Bắt đầu hiệu chỉnh
 							</button>
@@ -535,7 +585,7 @@ export function CalibrationStep({
 						{phase === 'collecting' && (
 							<button
 								disabled
-								className="px-5 py-2 text-sm rounded-xl bg-indigo-400 text-white font-semibold cursor-not-allowed opacity-80"
+								className="px-4 py-2 text-sm rounded-xl bg-indigo-400 text-white font-semibold cursor-not-allowed opacity-80"
 							>
 								Đang xử lý…
 							</button>
@@ -558,18 +608,19 @@ export function CalibrationStep({
 				zIndex={70}
 			/>
 			<NoticeModal
-				isOpen={forceCloseOnError !== null}
+				isOpen={noticeModal !== null}
 				onClose={() => {
-					setForceCloseOnError(null);
-					onDone();
+					setNoticeModal(null);
+					onDoneRef.current();
+					teardown();
 				}}
-				title="Lỗi hiệu chỉnh"
+				title={noticeModal?.title ?? 'Nhắc nhở'}
 				description={
-					forceCloseOnError ??
-					'Đã có lỗi xảy ra trong quá trình hiệu chỉnh. Vui lòng thử lại.'
+					noticeModal?.description ??
+					'Nhắc nhở: đây là nhắc nhở, vui lòng đọc kỹ nhắc nhở trước khi bị tiếp tục nhắc nhở.'
 				}
 				okText="Đóng"
-				variant="error"
+				variant={noticeModal?.variant ?? 'info'}
 				zIndex={71}
 			/>
 		</div>
