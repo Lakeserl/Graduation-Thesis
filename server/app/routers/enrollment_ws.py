@@ -131,18 +131,22 @@ async def ws_calibrate(
     FE stream liên tục {p: [33 điểm pose]}.
     Server thu đủ 60 frames hợp lệ → tính shoulder_width_mean → đóng 1000.
     """
+    # PHẢI accept() trước – close() khi chưa accept sẽ bị reject HTTP 403
+    await websocket.accept()
+
     try:
-        payload = await verify_clerk_token(token)
+        payload = verify_clerk_token(token)
         user_id = extract_user_id(payload)
     except Exception as e:
-        await websocket.close(code=4001, reason=str(e))
+        await websocket.send_json({'type': 'error', 'message': str(e)})
+        await websocket.close(code=4001, reason=str(e)[:123])
         return
 
     if region not in ('bac', 'nam', 'trung'):
+        await websocket.send_json({'type': 'error', 'message': f'Invalid region: {region}'})
         await websocket.close(code=4002, reason=f'Invalid region: {region}')
         return
 
-    await websocket.accept()
     await websocket.send_json({
         'type'          : 'ready',
         'instruction'   : 'Hãy đứng tự nhiên, để camera thấy rõ vai và tay của bạn.',
@@ -219,21 +223,23 @@ async def ws_finetune(
       Server → {type:"finetuning"}
       Server → {type:"done"} + close(1000)
     """
+    await websocket.accept()
+
     try:
-        payload = await verify_clerk_token(token)
+        payload = verify_clerk_token(token)
         user_id = extract_user_id(payload)
     except Exception as e:
-        await websocket.close(code=4001, reason=str(e))
+        await websocket.send_json({'type': 'error', 'message': str(e)})
+        await websocket.close(code=4001, reason=str(e)[:123])
         return
 
     manager = get_enrollment_manager()
     profile = manager.get_profile(user_id)
 
     if not profile or not profile.is_calibrated:
-        await websocket.close(code=4003, reason='User chưa calibrate. Chạy /ws/enrollment/calibrate trước.')
+        await websocket.send_json({'type': 'error', 'message': 'User chưa calibrate. Chạy /ws/enrollment/calibrate trước.'})
+        await websocket.close(code=4003, reason='User chua calibrate')
         return
-
-    await websocket.accept()
 
     words = EnrollmentConfig().sample_words
     total = len(words) * ATTEMPTS_PER_WORD
