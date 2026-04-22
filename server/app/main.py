@@ -11,6 +11,7 @@ load_dotenv(Path(__file__).parent.parent / '.env')
 from app.routers.vsl_ws import router as vsl_router
 from app.routers.vsl_ws_skeleton import router as vsl_skeleton_router
 from app.routers.enrollment import router as enrollment_router
+from app.routers.enrollment_ws import router as enrollment_ws_router
  
 logging.basicConfig(
     level   = logging.INFO,
@@ -38,6 +39,7 @@ app.add_middleware(
 app.include_router(vsl_router)
 app.include_router(vsl_skeleton_router)
 app.include_router(enrollment_router)
+app.include_router(enrollment_ws_router)
 
 @app.get('/health')
 def health():
