@@ -337,133 +337,43 @@ class LandmarkExtractor:
 # ══════════════════════════════════════════════════════════════════════════════
 
 class SlidingWindowBuffer:
-
     def __init__(self, window_size: int = 120, stride: int = 6,
-                 landmark_dim: int = 201, min_sign_frames: int = 12,
-                 motion_threshold: float = 0.003, idle_timeout_s: float = 0.6,
-                 max_sign_duration_s: float = 8.0):
+                 landmark_dim: int = 201, **kwargs):
         self.window_size         = window_size
         self.stride              = stride
         self.landmark_dim        = landmark_dim
-        self.min_sign_frames     = min_sign_frames
-        self.motion_threshold    = motion_threshold
-        self.idle_timeout_s      = idle_timeout_s
-        self.max_sign_duration_s = max_sign_duration_s
 
-        self.buffer      = collections.deque(maxlen=window_size * 2)
+        self.buffer      = collections.deque(maxlen=window_size)
         self.frame_count = 0
-        self.signing     = False
-        self.sign_frames = 0
-
-        # Motion detection state
-        self._prev_lm          = None
-        self._last_motion_time = 0.0
-        self._sign_start_time  = 0.0
-        self._last_emit_time   = 0.0
+        self._last_emit_time = 0.0
 
     def push(self, landmark: np.ndarray,
              is_background: bool = False) -> Optional[np.ndarray]:
         """
-        Push 1 frame of RAW landmarks.
-        Uses motion detection for sign boundary detection.
-        Returns: preprocessed window if sign segment ready, else None.
+        Continuous sliding window.
         """
         if len(landmark) != self.landmark_dim:
             landmark = landmark[:self.landmark_dim] if len(landmark) > self.landmark_dim \
                 else np.pad(landmark, (0, self.landmark_dim - len(landmark)))
         landmark = landmark.astype(np.float32)
 
-        now    = time.time()
-        motion = self._compute_motion(landmark)
-        self._prev_lm = landmark.copy()
+        self.buffer.append(landmark)
+        self.frame_count += 1
 
-        has_motion = motion > self.motion_threshold
+        if len(self.buffer) < self.window_size // 4:
+            return None
 
-        hand_data  = landmark[N_UPPER_BODY_POSE * 3:]
-        left_hand  = hand_data[:N_HAND_LANDMARKS * 3]
-        right_hand = hand_data[N_HAND_LANDMARKS * 3:]
-        has_hand   = (np.abs(left_hand).max() > 1e-4) or \
-                     (np.abs(right_hand).max() > 1e-4)
+        now = time.time()
+        if self.frame_count % self.stride == 0 and (now - self._last_emit_time > 0.3):
+            hand_data  = landmark[N_UPPER_BODY_POSE * 3:]
+            has_hand   = (np.abs(hand_data).max() > 1e-4)
 
-        if has_motion:
-            self._last_motion_time = now
-
-        if not self.signing and has_motion and has_hand:
-            self.signing          = True
-            self._sign_start_time = now
-            self._last_motion_time = now
-            self.sign_frames      = 0
-            logger.debug("Sign started")
-
-        # --- Collect frames ---
-        if self.signing:
-            self.buffer.append(landmark)
-            self.frame_count += 1
-            if has_motion:
-                self.sign_frames += 1
-
-        if self.signing:
-            time_idle    = now - self._last_motion_time
-            sign_dur     = now - self._sign_start_time
-
-            if time_idle > self.idle_timeout_s and \
-                    self.sign_frames >= self.min_sign_frames:
-                return self._emit_sign_segment()
-
-            if sign_dur > self.max_sign_duration_s and \
-                    self.sign_frames >= self.min_sign_frames:
-                return self._emit_sign_segment()
-
-            if (self.sign_frames >= self.min_sign_frames * 3 and
-                    self.frame_count % self.stride == 0 and
-                    now - self._last_emit_time > 1.5):
+            if has_hand:
                 self._last_emit_time = now
-                n = min(len(self.buffer), self.window_size)
-                window = np.array(list(self.buffer)[-n:], dtype=np.float32)
+                window = np.array(list(self.buffer), dtype=np.float32)
                 return self._prepare_window(window)
 
-            # Case 4: Too few motion frames & idle too long → discard
-            if time_idle > self.idle_timeout_s * 2 and \
-                    self.sign_frames < self.min_sign_frames:
-                self._reset_sign_state()
-
         return None
-
-    # ── helpers ────────────────────────────────────────────────────────────
-
-    def _emit_sign_segment(self) -> np.ndarray:
-        """Trim idle tail, preprocess, emit."""
-        frames = list(self.buffer)
-        # Trim trailing idle frames (keep 2 for context)
-        if len(frames) > self.min_sign_frames + 5:
-            trim = 0
-            for i in range(len(frames) - 1, max(self.min_sign_frames, len(frames) - 20), -1):
-                if i > 0:
-                    diff = float(np.mean(np.abs(frames[i] - frames[i - 1])))
-                    if diff > self.motion_threshold * 0.5:
-                        break
-                    trim += 1
-            if trim > 3:
-                frames = frames[:-(trim - 2)]
-        window = np.array(frames, dtype=np.float32)
-        result = self._prepare_window(window)
-        self._last_emit_time = time.time()
-        self._reset_sign_state()
-        return result
-
-    def _compute_motion(self, landmark: np.ndarray) -> float:
-        """Motion between consecutive frames, focused on arms+hands."""
-        if self._prev_lm is None:
-            return 0.0
-        arm_s  = 11 * 3            # shoulder landmarks start
-        arm_e  = 17 * 3            # through wrist landmarks
-        hand_s = N_UPPER_BODY_POSE * 3
-        curr = np.concatenate([landmark[arm_s:arm_e], landmark[hand_s:]])
-        prev = np.concatenate([self._prev_lm[arm_s:arm_e], self._prev_lm[hand_s:]])
-        valid = (np.abs(curr) > 1e-4) & (np.abs(prev) > 1e-4)
-        if valid.sum() < 6:
-            return 0.0
-        return float(np.mean(np.abs(curr[valid] - prev[valid])))
 
     def _prepare_window(self, window: np.ndarray) -> np.ndarray:
         """EXACT same preprocessing as training pipeline."""
@@ -473,18 +383,10 @@ class SlidingWindowBuffer:
         interpolated = interpolate_to_target_frames(cleaned, TARGET_FRAMES)
         return interpolated
 
-    def _reset_sign_state(self):
-        self.signing     = False
-        self.sign_frames = 0
+    def reset(self):
         self.buffer.clear()
         self.frame_count = 0
-
-    def reset(self):
-        self._reset_sign_state()
-        self._prev_lm          = None
-        self._last_motion_time = 0.0
-        self._sign_start_time  = 0.0
-        self._last_emit_time   = 0.0
+        self._last_emit_time = 0.0
 
 
 # ══════════════════════════════════════════════════════════════════════════════

@@ -283,14 +283,20 @@ def _finetune_from_landmarks(manager: UserEnrollmentManager,
 
 def _landmarks_seq_to_numpy_sequence(landmarks_seq: list, profile: UserProfile):
     """
-    Convert list of {p, l, r} dicts → numpy (60, 201).
+    Convert list of {p, l, r} dicts → numpy (120, 201).
     Dùng normalize per-frame (match training pipeline).
     """
-    from scipy.interpolate import interp1d
+    from app.pipelines.inference import (
+        repair_missing_hand_landmarks,
+        normalize_landmarks,
+        clean_sequence,
+        interpolate_to_target_frames,
+        MAX_SHORT_GAP_FRAMES,
+        TARGET_FRAMES
+    )
 
     N_UPPER = 25
     N_HAND  = 21
-    TARGET  = 60
     LS_IDX  = 11
     RS_IDX  = 12
 
@@ -320,15 +326,6 @@ def _landmarks_seq_to_numpy_sequence(landmarks_seq: list, profile: UserProfile):
             continue  # skip frame không có shoulder
 
         frame_data = np.concatenate([pose, left, right], axis=0)  # (67, 3)
-
-        # Normalize per-frame (match training pipeline)
-        ls     = frame_data[LS_IDX, :3]
-        rs     = frame_data[RS_IDX, :3]
-        center = (ls + rs) / 2.0
-        sw     = np.linalg.norm(ls - rs)
-        if sw < 1e-6:
-            sw = 1.0
-        frame_data = (frame_data - center) / sw
         raw.append(frame_data.flatten())
 
     if len(raw) < 5:
@@ -336,13 +333,13 @@ def _landmarks_seq_to_numpy_sequence(landmarks_seq: list, profile: UserProfile):
 
     sequence = np.array(raw, dtype=np.float32)
 
-    if len(sequence) != TARGET:
-        x_old = np.linspace(0, 1, len(sequence))
-        x_new = np.linspace(0, 1, TARGET)
-        f = interp1d(x_old, sequence, axis=0, kind='cubic')
-        sequence = f(x_new).astype(np.float32)
+    # Apply EXACT preprocessing steps as inference/training pipeline
+    repaired     = repair_missing_hand_landmarks(sequence, MAX_SHORT_GAP_FRAMES)
+    normalized   = normalize_landmarks(repaired)
+    cleaned      = clean_sequence(normalized)
+    interpolated = interpolate_to_target_frames(cleaned, TARGET_FRAMES)
 
-    return sequence  # (60, 201)
+    return interpolated  # (120, 201)
 
 
 @router.get('/profile/{user_id}')

@@ -383,7 +383,7 @@ async def ws_finetune(
                         })
                         attempt    += 1
                         retry_count = 0
-                    else:
+                        await asyncio.sleep(0.5)
                         await websocket.send_json({
                             'type'        : 'retry',
                             'word'        : word,
@@ -393,6 +393,7 @@ async def ws_finetune(
                             'reason'      : reason,
                             'message'     : f'Mẫu chưa đạt: {reason}. Còn {MAX_RETRIES_PER_ATTEMPT - retry_count} lần thử.',
                         })
+                        await asyncio.sleep(0.5)
                     continue
 
                 # 5. Accept → lưu sample
@@ -413,6 +414,8 @@ async def ws_finetune(
                     'words_done': words_with_data + (1 if word_saved else 0),
                     'message'   : f'✅ Mẫu "{word}" lần {attempt} đã lưu.',
                 })
+                
+                await asyncio.sleep(0.5)
 
             if word_saved:
                 words_with_data += 1
