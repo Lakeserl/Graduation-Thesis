@@ -197,7 +197,8 @@ class SampleCollector:
     Dùng sign-triggered recording: bắt đầu ghi khi phát hiện tay chuyển động.
     """
 
-    TARGET_FRAMES = 60    # PHẢI match training pipeline (kaggle_train.py TARGET_FRAMES=60)
+    TARGET_FRAMES = 120   # PHẢI match training pipeline (data_processer.py TARGET_FRAMES=120)
+
 
     def __init__(self, user_profile: UserProfile):
         self.user_profile = user_profile
@@ -279,14 +280,14 @@ class SampleCollector:
 
         sequence = np.array(raw_sequence, dtype=np.float32)
 
-        # Interpolate về TARGET_FRAMES bằng cubic (match kaggle_train.py)
+        # Interpolate về TARGET_FRAMES bằng linear (match data_processer.py)
         if len(sequence) != self.TARGET_FRAMES:
             x_old = np.linspace(0, 1, len(sequence))
             x_new = np.linspace(0, 1, self.TARGET_FRAMES)
-            f     = interp1d(x_old, sequence, axis=0, kind='cubic')
+            f     = interp1d(x_old, sequence, axis=0, kind='linear')
             sequence = f(x_new).astype(np.float32)
 
-        return sequence  # (60, 201)
+        return sequence  # (120, 201)
 
     def close(self):
         if self.available:

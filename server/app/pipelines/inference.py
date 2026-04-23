@@ -22,7 +22,7 @@ N_UPPER_BODY_POSE     = 25
 N_HAND_LANDMARKS      = 21
 N_TOTAL_LANDMARKS     = N_UPPER_BODY_POSE + N_HAND_LANDMARKS * 2   # 67
 LANDMARKS_DIM         = N_TOTAL_LANDMARKS * 3                       # 201
-TARGET_FRAMES         = 60
+TARGET_FRAMES         = 120
 LEFT_SHOULDER_IDX     = 11
 RIGHT_SHOULDER_IDX    = 12
 OUTLIER_CLIP_THRESHOLD = 5.0
@@ -191,7 +191,7 @@ def interpolate_to_target_frames(sequence: np.ndarray,
         return sequence.astype(np.float32)
     x_old = np.linspace(0, 1, len(sequence))
     x_new = np.linspace(0, 1, target_len)
-    f = interp1d(x_old, sequence, axis=0, kind='cubic')
+    f = interp1d(x_old, sequence, axis=0, kind='linear')
     return f(x_new).astype(np.float32)
 
 
