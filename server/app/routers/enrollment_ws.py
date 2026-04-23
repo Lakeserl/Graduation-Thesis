@@ -1,3 +1,28 @@
+"""
+Enrollment WebSocket Endpoints
+================================
+Server-driven enrollment flow. FE chỉ cần stream landmarks + hiển thị hướng dẫn.
+
+Flow Calibrate:
+  Server → ready
+  FE     → {type:"start"} khi user sẵn sàng
+  FE     ← stream {p} liên tục (chỉ cần pose)
+  Server   thu đủ frames → lưu shoulder_width
+  Server → "done" + close(1000)
+
+Flow Fine-tune:
+  Server → instruction (word + attempt + video_url)
+  FE     → hiển thị video mẫu, user xem xong ấn "bắt đầu"
+  FE     → {type:"start"}
+  FE     ← stream {p,l,r,t} liên tục
+  Server   thu đủ COLLECT_TARGET_FRAMES → validate quality
+  Server → "next"   (nếu OK) hoặc "retry" (nếu kém)
+  ...
+  Server → "finetuning" → "done" + close(1000)
+
+Keepalive: Mọi message FE gửi (kể cả landmark khi chưa "start") đều reset timeout.
+"""
+
 import json
 import time
 import asyncio
@@ -18,13 +43,38 @@ router = APIRouter()
 # ── Constants ─────────────────────────────────────────────────────────────────
 CALIBRATE_TARGET_FRAMES = 60   # frames để đo shoulder width
 
-COLLECT_TARGET_FRAMES   = 60   # frames thu mỗi lần ký (~2-4s @ 15-30fps)
+COLLECT_TARGET_FRAMES   = 60   # frames thu mỗi lần ký
 ATTEMPTS_PER_WORD       = 3    # số lần ký mỗi từ
 MIN_VALID_HAND_FRAMES   = 20   # tối thiểu frames phải thấy tay để accept
-MAX_RETRIES_PER_ATTEMPT = 3    # retry quá số này → tự skip sang từ tiếp theo
-MIN_WORDS_REQUIRED      = 3    # số từ tối thiểu cần có sample hợp lệ
-MAX_WORDS               = 5    # giới hạn số từ tối đa
+MAX_RETRIES_PER_ATTEMPT = 3    # retry quá số này → tự skip
+MIN_WORDS_REQUIRED      = 3    # cần ít nhất 3 từ có sample hợp lệ
+MAX_WORDS               = 5    # giới hạn tối đa (fallback khi từ fail)
+
+MSG_TIMEOUT             = 30.0 # timeout per-message (giây). Bất kỳ message nào cũng reset.
+
+# HuggingFace video URL base
+HF_VIDEO_BASE = 'https://huggingface.co/datasets/Lakeserl/SignConnect/resolve/main/Videos'
+
+# Mapping: word (key trong label_map, không dấu cách) → video filename trên HF
+WORD_VIDEO_MAP = {
+    'chào'      : 'W00489.mp4',
+    'chàomừng'  : 'W00492.mp4',
+    'xinlỗi'    : 'W03990.mp4',
+    'bạn'       : 'W00110B.mp4',
+    'giúpđỡ'    : 'W01497B.mp4',
+    'cha'       : 'W00481.mp4',
+    'ănuống'    : 'W00042.mp4',
+    'bạntrai'   : 'W00112B.mp4',
+    'bạngái'    : 'W00111B.mp4',
+    'chamẹ'     : 'W00482.mp4',
+}
 # ──────────────────────────────────────────────────────────────────────────────
+
+
+def _video_url(word: str) -> str:
+    """Trả URL video mẫu trên HuggingFace cho từ."""
+    filename = WORD_VIDEO_MAP.get(word, '')
+    return f'{HF_VIDEO_BASE}/{filename}' if filename else ''
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -52,10 +102,7 @@ def _has_hand(frame: dict) -> bool:
 
 
 def _validate_sample(frames: list) -> tuple:
-    """
-    Kiểm tra chất lượng sample.
-    Returns: (accepted: bool, reason: str)
-    """
+    """Kiểm tra chất lượng sample. Returns: (accepted, reason)."""
     if len(frames) < COLLECT_TARGET_FRAMES // 2:
         return False, f'Quá ít frame ({len(frames)}). Hãy ký chậm và rõ hơn.'
     hand_count = sum(1 for f in frames if _has_hand(f))
@@ -64,7 +111,7 @@ def _validate_sample(frames: list) -> tuple:
     return True, 'OK'
 
 
-async def _recv(ws: WebSocket, timeout: float = 10.0) -> Optional[dict]:
+async def _recv(ws: WebSocket, timeout: float = MSG_TIMEOUT) -> Optional[dict]:
     """Nhận 1 JSON message. Trả None nếu timeout hoặc parse lỗi."""
     try:
         data = await asyncio.wait_for(ws.receive_text(), timeout=timeout)
@@ -74,45 +121,50 @@ async def _recv(ws: WebSocket, timeout: float = 10.0) -> Optional[dict]:
 
 
 def _cleanup_samples(manager: UserEnrollmentManager, user_id: str):
-    """Xóa toàn bộ samples đã thu trong phiên này. Profile vẫn giữ nguyên."""
     import shutil
     from pathlib import Path
     samples_dir = Path(manager.cfg.user_profile_dir) / user_id / 'samples'
     if samples_dir.exists():
         shutil.rmtree(samples_dir)
-        logger.info(f'  ᾟ9 Cleaned samples for {user_id} (session aborted)')
+        logger.info(f'  🧹 Cleaned samples for {user_id} (session aborted)')
 
 
-async def _collect_frames(ws: WebSocket, target: int, timeout: float = 30.0):
+async def _wait_for_start(ws: WebSocket):
     """
-    Thu `target` frames từ FE. FE stream liên tục, server gom đủ thì dừng.
+    Chờ FE gửi {type:"start"}. Mọi message khác đều reset timeout (keepalive).
+    Returns: 'start' | 'next' | 'stop' | None (timeout)
+    """
+    while True:
+        msg = await _recv(ws, timeout=MSG_TIMEOUT)
+        if msg is None:
+            return None  # timeout
+        ctrl = msg.get('type')
+        if ctrl in ('start', 'next', 'stop'):
+            return ctrl
+        # Bất kỳ message nào khác (landmark, keepalive) → reset timeout, tiếp tục chờ
 
-    FE có thể gửi control message bất cứ lúc nào:
-      {type:"next"}  → bỏ qua từ hiện tại
-      {type:"stop"}  → dừng toàn bộ session
 
-    Returns:
-      (frames: list, control: None | 'next' | 'stop')
-      frames=None nếu timeout
+async def _collect_frames(ws: WebSocket, target: int):
+    """
+    Thu `target` frames từ FE. Per-message timeout — mỗi message reset timer.
+    FE có thể gửi {type:"next"} hoặc {type:"stop"} bất cứ lúc nào.
+
+    Returns: (frames: list | None, control: None | 'next' | 'stop')
     """
     frames = []
-    deadline = asyncio.get_event_loop().time() + timeout
 
     while len(frames) < target:
-        remaining = deadline - asyncio.get_event_loop().time()
-        if remaining <= 0:
-            return None, None
-        msg = await _recv(ws, timeout=min(remaining, 5.0))
+        msg = await _recv(ws, timeout=MSG_TIMEOUT)
         if msg is None:
-            return None, None  # timeout
+            return None, None  # timeout — không nhận được gì trong MSG_TIMEOUT giây
 
-        # Kiểm tra control message từ FE
         ctrl = msg.get('type')
         if ctrl in ('next', 'stop'):
-            return frames, ctrl  # trả về frames đã gom được + lệnh điều khiển
+            return frames, ctrl
 
         if msg.get('p'):  # landmark frame hợp lệ
             frames.append(msg)
+        # Nếu không có 'p' (keepalive) → vẫn reset timeout, tiếp tục vòng lặp
 
     return frames, None
 
@@ -131,7 +183,6 @@ async def ws_calibrate(
     FE stream liên tục {p: [33 điểm pose]}.
     Server thu đủ 60 frames hợp lệ → tính shoulder_width_mean → đóng 1000.
     """
-    # PHẢI accept() trước – close() khi chưa accept sẽ bị reject HTTP 403
     await websocket.accept()
 
     try:
@@ -157,11 +208,12 @@ async def ws_calibrate(
 
     try:
         while len(shoulder_widths) < CALIBRATE_TARGET_FRAMES:
-            msg = await _recv(websocket, timeout=30.0)
+            msg = await _recv(websocket, timeout=MSG_TIMEOUT)
             if msg is None:
                 await websocket.close(code=4008, reason='Timeout')
                 return
 
+            # Mọi message đều reset timeout (keepalive)
             sw = _shoulder_width(msg.get('p'))
             if sw is None:
                 continue
@@ -214,14 +266,18 @@ async def ws_finetune(
     Step 2: Thu mẫu ký từng từ + fine-tune.
 
     Protocol:
-      Server → {type:"instruction", word, attempt, ...}
+      Server → {type:"instruction", word, attempt, video_url, ...}
+      FE     → hiển thị video mẫu, user xem xong ấn nút
+      FE     → {type:"start"}  (bắt đầu gửi landmarks)
       FE     ← stream {p,l,r,t} liên tục
       Server   thu đủ COLLECT_TARGET_FRAMES → validate
       Server → {type:"next", accepted:true}   → FE chuyển sang từ tiếp
-           hoặc {type:"retry", reason: "..."}  → FE ký lại
+           hoặc {type:"retry", reason:"..."}  → FE ký lại
       ...
       Server → {type:"finetuning"}
       Server → {type:"done"} + close(1000)
+
+    Keepalive: Mọi message đều reset timeout. FE gửi bất kỳ gì đều giữ connection sống.
     """
     await websocket.accept()
 
@@ -242,23 +298,23 @@ async def ws_finetune(
         return
 
     words = EnrollmentConfig().sample_words
-    total = len(words) * ATTEMPTS_PER_WORD
 
     await websocket.send_json({
         'type'              : 'ready',
-        'words'             : words,
+        'words'             : words[:MAX_WORDS],
         'attempts_per_word' : ATTEMPTS_PER_WORD,
-        'total_instructions': total,
+        'min_words_required': MIN_WORDS_REQUIRED,
     })
 
-    completed      = 0
-    words_with_data = 0  # số từ có ít nhất 1 sample hợp lệ
-    stop_requested  = False
+    completed       = 0   # tổng samples đã lưu
+    words_with_data = 0   # số từ có ít nhất 1 sample hợp lệ
 
     try:
         for word_idx, word in enumerate(words):
-            if stop_requested:
+            # Đã đủ 3 từ → dừng
+            if words_with_data >= MIN_WORDS_REQUIRED:
                 break
+            # Đã thử tối đa 5 từ → dừng
             if word_idx >= MAX_WORDS:
                 break
 
@@ -268,19 +324,35 @@ async def ws_finetune(
 
             while attempt < ATTEMPTS_PER_WORD:
 
-                # 1. Gửi instruction cho FE
+                # 1. Gửi instruction + video URL cho FE
                 await websocket.send_json({
                     'type'          : 'instruction',
                     'word'          : word,
                     'attempt'       : attempt + 1,
                     'total_attempts': ATTEMPTS_PER_WORD,
                     'completed'     : completed,
-                    'total'         : total,
+                    'words_done'    : words_with_data,
+                    'words_needed'  : MIN_WORDS_REQUIRED,
+                    'video_url'     : _video_url(word),
                     'message'       : f"Hãy ký từ '{word.upper()}' (lần {attempt + 1}/{ATTEMPTS_PER_WORD})",
                 })
 
-                # 2. Thu frames — FE có thể gửi {type:"next"} hoặc {type:"stop"} bất cứ lúc nào
-                frames, ctrl = await _collect_frames(websocket, target=COLLECT_TARGET_FRAMES, timeout=30.0)
+                # 2. Chờ FE gửi {type:"start"} — keepalive giữ connection sống
+                ctrl = await _wait_for_start(websocket)
+                if ctrl is None:
+                    await websocket.send_json({'type': 'error', 'message': 'Timeout.'})
+                    await websocket.close(code=4008, reason='Timeout')
+                    return
+                if ctrl == 'stop':
+                    # FE muốn dừng → nhảy thẳng sang fine-tune
+                    words_with_data = MIN_WORDS_REQUIRED  # force break outer loop
+                    break
+                if ctrl == 'next':
+                    logger.info(f'  ⏭️  FE skipped {word}')
+                    break  # sang từ tiếp
+
+                # 3. Thu frames — per-message timeout, keepalive reset
+                frames, ctrl = await _collect_frames(websocket, target=COLLECT_TARGET_FRAMES)
 
                 if frames is None:
                     await websocket.send_json({'type': 'error', 'message': 'Timeout.'})
@@ -288,13 +360,13 @@ async def ws_finetune(
                     return
 
                 if ctrl == 'stop':
-                    stop_requested = True
+                    words_with_data = MIN_WORDS_REQUIRED
                     break
                 if ctrl == 'next':
                     logger.info(f'  ⏭️  FE skipped {word} attempt {attempt+1}')
-                    break  # thoát while → sang từ tiếp
+                    break
 
-                # 3. Validate chất lượng
+                # 4. Validate chất lượng
                 accepted, reason = _validate_sample(frames)
 
                 if not accepted:
@@ -323,7 +395,7 @@ async def ws_finetune(
                         })
                     continue
 
-                # 4. Accept
+                # 5. Accept → lưu sample
                 manager.save_sample(user_id, word, frames)
                 completed  += 1
                 attempt    += 1
@@ -333,27 +405,30 @@ async def ws_finetune(
                 logger.info(f'  ✅ Saved: {user_id}/{word} attempt {attempt}')
 
                 await websocket.send_json({
-                    'type'     : 'next',
-                    'accepted' : True,
-                    'word'     : word,
-                    'attempt'  : attempt,
-                    'completed': completed,
-                    'total'    : total,
-                    'message'  : f'✅ Mẫu "{word}" lần {attempt} đã lưu.',
+                    'type'      : 'next',
+                    'accepted'  : True,
+                    'word'      : word,
+                    'attempt'   : attempt,
+                    'completed' : completed,
+                    'words_done': words_with_data + (1 if word_saved else 0),
+                    'message'   : f'✅ Mẫu "{word}" lần {attempt} đã lưu.',
                 })
 
             if word_saved:
                 words_with_data += 1
 
-            if stop_requested:
-                break
+        # ── Fine-tune ────────────────────────────────────────────────────────
+        all_samples = manager.get_collected_samples(user_id)
+        if not all_samples:
+            await websocket.send_json({'type': 'error', 'message': 'Không có mẫu nào hợp lệ.'})
+            await websocket.close(code=4009, reason='No samples')
+            return
 
         await websocket.send_json({
             'type'   : 'finetuning',
             'message': 'Đang học mô hình cá nhân hoá... (~1-3 phút)',
         })
 
-        all_samples = manager.get_collected_samples(user_id)
         word_frames: dict = {}
         for w, sample_path in all_samples:
             with open(sample_path, encoding='utf-8') as f:
@@ -375,14 +450,12 @@ async def ws_finetune(
             'type'         : 'done',
             'user_id'      : user_id,
             'model_path'   : model_path,
-            'words_trained': words,
+            'words_trained': list(word_frames.keys()),
             'message'      : f'Fine-tune hoàn tất! Model sẵn sàng.',
         })
         await websocket.close(code=1000)
 
     except WebSocketDisconnect:
-        # Xóa samples chưa hoàn thành → user có thể bắt đầu lại fine-tune từ đầu
-        # (profile/calibration vẫn giữ nguyên, k hỏi calibrate lại)
         _cleanup_samples(manager, user_id)
         logger.info(f'Finetune disconnected mid-session: {user_id} — samples cleared')
 
