@@ -27,7 +27,9 @@ type AppUserContextValue = {
 		| null;
 	isPreloadRecognitionLoading: boolean;
 	setIsPreloadRecognitionDismissed: (
-		isDismissed: boolean | null
+		isDismissed: boolean | null,
+		/** When false, only updates local state — does NOT persist to Clerk. Default: true */
+		save?: boolean
 	) => Promise<void>;
 };
 
@@ -39,6 +41,11 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 
 	const [isPreloadRecognitionLoading, setIsPreloadRecognitionLoading] =
 		useState(true);
+	/** Temporary in-memory override for isPreloadRecognitionDismissed.
+	 *  `undefined` = no override (use Clerk value); `null | boolean` = local-only override. */
+	const [localDismissedOverride, setLocalDismissedOverride] = useState<
+		boolean | null | undefined
+	>(undefined);
 	const [preloadRecognition, setPreloadRecognition] = useState<{
 		isCalibrated: boolean | null;
 		isFineTuned: boolean | null;
@@ -92,16 +99,21 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 			...user,
 			bio: typeof unsafeBio === 'string' ? unsafeBio : '',
 			area: publicArea as UserArea | undefined,
-			isPreloadRecognitionDismissed: unsafeIsPreloadRecognitionDismissed as
-				| boolean
-				| null,
+			isPreloadRecognitionDismissed: (localDismissedOverride !== undefined
+				? localDismissedOverride
+				: unsafeIsPreloadRecognitionDismissed) as boolean | null,
 			isCalibrated: preloadRecognition.isCalibrated,
 			isFineTuned: preloadRecognition.isFineTuned,
 		} as NonNullable<AppUserContextValue['user']>;
-	}, [user, preloadRecognition]);
+	}, [user, preloadRecognition, localDismissedOverride]);
 
 	const setIsPreloadRecognitionDismissed = useCallback(
-		async (isDismissed: boolean | null) => {
+		async (isDismissed: boolean | null, save = false) => {
+			// Always update local state immediately for instant UI response
+			setLocalDismissedOverride(isDismissed);
+
+			if (!save) return;
+
 			if (!user) return;
 			try {
 				await user.update({
@@ -110,11 +122,15 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 						isPreloadRecognitionDismissed: isDismissed,
 					},
 				});
+				// Clear override — Clerk user object now carries the persisted value
+				setLocalDismissedOverride(undefined);
 			} catch (error) {
 				console.error(
 					'[ClerkUserContext] Failed to update isPreloadRecognitionDismissed',
 					error
 				);
+				// Revert on failure
+				setLocalDismissedOverride(undefined);
 			}
 		},
 		[user]

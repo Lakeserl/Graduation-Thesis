@@ -4,16 +4,15 @@ import { useClerkUser } from '@/components/context/ClerkUserContext';
 import { Modal } from '@/components/ui/atoms/Modal';
 import { CalibrationStep } from '@/components/ui/informations/CalibrationStep';
 import { useEffect, useState } from 'react';
-import { NoticeModal } from '../atoms/NoticeModal';
+import { FineTuningStep } from './FineTuningStep';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type ModalStep =
-	| 'deaf-new' // Step 1: ask user want to calibrate for better recognition when isPreloadRecognitionDismissed is null
-	| 'deaf-status' // Step 1: this is for user when isPreloadRecognitionDismissed is false
-	| 'calibration' // Step 2: body calibration
-	| 'finetuning' // Step 3: sign-language sample collection + fine-tune
-	| 'complete'; // all done — modal self-closes
+	| 'menu' // Status board: shown when isDismissed is null or false
+	| 'calibration' // Body calibration
+	| 'finetuning' // Sign-language sample collection + fine-tune
+	| 'complete'; // All done — modal self-closes
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -32,82 +31,48 @@ export function PreloadRecognitionModal({
 		setIsPreloadRecognitionDismissed,
 	} = useClerkUser();
 
-	/**
-	 * When this is false, meaning user is in "deaf-status" step,
-	 * and in deaf-status, user free to choose which step to continue
-	 * without close the modal until user want to close it
-	 */
 	const isDismissed = user?.isPreloadRecognitionDismissed as boolean | null;
+	/**
+	 * null means the fetch to the server failed.
+	 * Both action buttons are disabled when either value is null.
+	 */
+	const fetchFailed = user?.isCalibrated === null || user?.isFineTuned === null;
 
 	const [step, setStep] = useState<ModalStep | null>(null);
 	const [savingDismiss, setSavingDismiss] = useState(false);
 	const [dismissError, setDismissError] = useState<string | null>(null);
-	const [forceCloseOnNotice, setForceCloseOnNotice] = useState<string | null>(
-		null
-	);
 
 	// ── Determine which step to start at ──────────────────────────────────────
 	useEffect(() => {
 		if (!isOpen || !user) return;
-
-		// Still fetching preload data — wait
 		if (isPreloadRecognitionLoading) return;
 
-		if (
-			user.isCalibrated === null ||
-			user.isFineTuned === null ||
-			isDismissed === true
-		) {
-			// Server not responding with expected data — just skip the flow to avoid blocking the user
-			// or Incase user has already dismissed before, we won't ask again and just check calibration + fine-tuning status
-			return;
-		}
+		if (isDismissed === true) return; // Already dismissed — skip
 
-		if (isDismissed === null) {
-			// Haven't been asked yet → show preload recognition benefits + ask if they want to calibrate
-			setStep('deaf-new');
-			return;
-		}
-
-		if (isDismissed === false) {
-			// This will be called to change value to show modal temporaryly when user click "Hiệu chỉnh lại" in profile setting
-			setStep('deaf-status');
-			return;
-		}
-
-		// Everything done
-		setStep('complete');
+		// null = first-time user, false = opted in → show status board
+		setStep('menu');
 	}, [isOpen, user, isPreloadRecognitionLoading, isDismissed]);
 
 	// Auto-close when complete
 	useEffect(() => {
 		if (step === 'complete') {
 			onClose();
-			setStep(null); // Reset step for next time modal opens
+			setStep(null);
 		}
 	}, [step, onClose]);
 
 	// ── Handlers ──────────────────────────────────────────────────────────────
 
-	const handleDeafNewYes = async () => {
-		setSavingDismiss(true);
-		setDismissError(null);
-		try {
-			await setIsPreloadRecognitionDismissed(false);
-			// After saving, check next required step
-			setStep('calibration');
-		} catch {
-			setDismissError('Không thể lưu thông tin. Vui lòng thử lại.');
-		} finally {
-			setSavingDismiss(false);
+	/** Bottom-of-menu button: saves true if null (dismiss), closes if false */
+	const handleSave = async () => {
+		if (isDismissed === false) {
+			onClose();
+			return;
 		}
-	};
-
-	const handleDeafNewNo = async () => {
 		setSavingDismiss(true);
 		setDismissError(null);
 		try {
-			await setIsPreloadRecognitionDismissed(true);
+			await setIsPreloadRecognitionDismissed(true, true);
 			setStep('complete');
 		} catch {
 			setDismissError('Không thể lưu thông tin. Vui lòng thử lại.');
@@ -116,14 +81,9 @@ export function PreloadRecognitionModal({
 		}
 	};
 
-	const handleCalibrationDone = () => {
-		if (isDismissed === false) setStep('deaf-status');
-		else if (user?.isFineTuned === false) setStep('finetuning');
-		else setStep('complete');
-	};
+	const handleCalibrationDone = () => setStep('menu');
 
-	const handleFineTuneDone = () => setStep('complete');
-	const handleFineTuneCancel = () => onClose();
+	const handleFineTuneDone = () => setStep('menu');
 
 	// ── Derived ───────────────────────────────────────────────────────────────
 
@@ -132,109 +92,139 @@ export function PreloadRecognitionModal({
 	// ── Render ────────────────────────────────────────────────────────────────
 
 	return (
-		<>
-			<Modal
-				isOpen={isOpen}
-				onClose={() => {}}
-				closeOnOutsideClick={false}
-				closeOnEsc={false}
-				showCloseButton={false}
-				className={`p-6 w-full mx-4 max-w-4xl`}
-				zIndex={60}
-			>
-				{/* Global loading state */}
-				{isLoadingState && (
-					<div className="flex flex-col items-center gap-3 py-10">
-						<div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
-						<p className="text-sm text-gray-500">Đang khởi tạo…</p>
+		<Modal
+			isOpen={isOpen}
+			onClose={() => {}}
+			closeOnOutsideClick={false}
+			closeOnEsc={false}
+			showCloseButton={false}
+			className={`p-6 w-full mx-4 max-w-4xl`}
+			zIndex={60}
+		>
+			{/* Global loading state */}
+			{isLoadingState && (
+				<div className="flex flex-col items-center gap-3 py-10">
+					<div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+					<p className="text-sm text-gray-500">Đang khởi tạo…</p>
+				</div>
+			)}
+
+			{/* Menu — status board */}
+			{step === 'menu' && !isLoadingState && (
+				<div className="flex flex-col gap-5">
+					<div className="text-center">
+						<div className="text-3xl mb-2">⚙️</div>
+						<h2 className="text-xl font-bold text-gray-900">
+							Hiệu chỉnh nhận diện ký hiệu
+						</h2>
+						<p className="text-sm text-gray-500 mt-1">
+							Thực hiện các bước bên dưới để tối ưu hoá độ chính xác nhận diện
+							cho bạn.
+						</p>
 					</div>
-				)}
 
-				{/* Step 1 — Deaf check */}
-				{step === 'deaf-new' && !isLoadingState && (
-					<div className="flex flex-col gap-5">
-						<div className="text-center">
-							<div className="text-3xl mb-2">👋</div>
-							<h2 className="text-xl font-bold text-gray-900">
-								Bạn có phải người Khiếm Thính không?
-							</h2>
-							<p className="text-sm text-gray-500 mt-1">
-								Ứng dụng Sign Connect hỗ trợ nhận diện ngôn ngữ ký hiệu Việt Nam
-								(VSL) theo thời gian thực. Để tối ưu hoá độ chính xác cho{' '}
-								<strong>phong cách ký hiệu cá nhân</strong> của bạn, chúng tôi
-								cần thực hiện hai bước hiệu chỉnh.
-							</p>
+					{/* Server fetch failed warning */}
+					{fetchFailed && (
+						<div className="bg-yellow-50 border border-yellow-200 rounded-xl p-3 text-sm text-yellow-800">
+							Không thể tải trạng thái từ máy chủ. Các bước hiệu chỉnh tạm thời
+							không khả dụng.
 						</div>
+					)}
 
-						<div className="bg-indigo-50 rounded-xl p-4 text-sm text-indigo-800 space-y-1">
-							<p className="font-semibold">
-								Nếu bạn chọn &ldquo;Có&rdquo;, ứng dụng sẽ:
-							</p>
-							<ul className="list-disc list-inside space-y-0.5 text-indigo-700">
-								<li>Đo tỷ lệ cơ thể để hiệu chỉnh nhận diện (≈ 30 giây)</li>
-								<li>
-									Thu thập mẫu ký hiệu để học mô hình cá nhân (≈ 3–5 phút)
-								</li>
-							</ul>
-							<p className="text-xs text-indigo-600 mt-1">
-								Bạn có thể bỏ qua và thực hiện lại bất kỳ lúc nào trong phần cài
-								đặt hồ sơ.
-							</p>
+					{/* Calibration row */}
+					<div className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 p-4">
+						<div className="flex items-center gap-3">
+							<span className="text-2xl">
+								{user?.isCalibrated === null
+									? '⚠️'
+									: user?.isCalibrated
+										? '✅'
+										: '⏳'}
+							</span>
+							<div>
+								<p className="font-semibold text-gray-800">Hiệu chỉnh cơ thể</p>
+								<p className="text-xs text-gray-500">
+									{user?.isCalibrated === null
+										? 'Không thể tải trạng thái'
+										: user?.isCalibrated
+											? 'Đã hoàn thành'
+											: 'Chưa thực hiện'}
+								</p>
+							</div>
 						</div>
-
-						{dismissError && (
-							<p className="text-sm text-center text-red-500">{dismissError}</p>
-						)}
-
-						<div className="flex gap-3 justify-center">
-							<button
-								onClick={handleDeafNewNo}
-								disabled={savingDismiss}
-								className="flex-1 py-3 rounded-xl border-2 border-gray-200 text-gray-700 font-semibold hover:border-gray-300 hover:bg-gray-50 transition disabled:opacity-40"
-							>
-								Bỏ qua và thực hiện hiệu chỉnh sau
-							</button>
-							<button
-								onClick={handleDeafNewYes}
-								disabled={savingDismiss}
-								className="flex-1 py-3 rounded-xl border-2 border-indigo-500 bg-indigo-50 text-indigo-700 font-semibold hover:bg-indigo-100 transition disabled:opacity-40"
-							>
-								Hiệu chỉnh ngay bây giờ!
-							</button>
-						</div>
+						<button
+							onClick={() => setStep('calibration')}
+							disabled={fetchFailed}
+							className="shrink-0 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition disabled:opacity-40 disabled:cursor-not-allowed"
+						>
+							{user?.isCalibrated ? 'Hiệu chỉnh lại' : 'Bắt đầu'}
+						</button>
 					</div>
-				)}
 
-				{/* Step 2 — Calibration */}
-				{step === 'calibration' && !isLoadingState && (
-					<CalibrationStep
-						enabled={step === 'calibration'}
-						onDone={handleCalibrationDone}
-						onCancel={handleCalibrationDone}
-					/>
-				)}
+					{/* Fine-tuning row */}
+					<div className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 p-4">
+						<div className="flex items-center gap-3">
+							<span className="text-2xl">
+								{user?.isFineTuned === null
+									? '⚠️'
+									: user?.isFineTuned
+										? '✅'
+										: '⏳'}
+							</span>
+							<div>
+								<p className="font-semibold text-gray-800">
+									Thu thập mẫu ký hiệu
+								</p>
+								<p className="text-xs text-gray-500">
+									{user?.isFineTuned === null
+										? 'Không thể tải trạng thái'
+										: user?.isFineTuned
+											? 'Đã hoàn thành'
+											: 'Chưa thực hiện'}
+								</p>
+							</div>
+						</div>
+						<button
+							onClick={() => setStep('finetuning')}
+							disabled={fetchFailed}
+							className="shrink-0 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition disabled:opacity-40 disabled:cursor-not-allowed"
+						>
+							{user?.isFineTuned ? 'Thu thập lại' : 'Bắt đầu'}
+						</button>
+					</div>
 
-				{/* Step 3 — Fine-tuning */}
-				{step === 'finetuning' && !isLoadingState && (
-					// <FineTuningStep
-					// 	onDone={handleFineTuneDone}
-					// 	onCancel={handleFineTuneCancel}
-					// />
-					<></>
-				)}
-			</Modal>
-			<NoticeModal
-				isOpen={forceCloseOnNotice !== null}
-				onClose={() => {
-					setForceCloseOnNotice(null);
-					setStep('complete');
-				}}
-				title="Nhắc nhở"
-				description={forceCloseOnNotice ?? 'Không có nhắc nhở nào cụ thể.'}
-				okText="Đóng"
-				variant="info"
-				zIndex={71}
-			/>
-		</>
+					{dismissError && (
+						<p className="text-sm text-center text-red-500">{dismissError}</p>
+					)}
+
+					{/* Save / Close */}
+					<button
+						onClick={handleSave}
+						disabled={savingDismiss}
+						className="w-full py-3 rounded-xl border-2 border-gray-200 text-gray-700 font-semibold hover:border-gray-300 hover:bg-gray-50 transition disabled:opacity-40"
+					>
+						{isDismissed === null ? 'Bỏ qua và làm sau' : 'Đóng'}
+					</button>
+				</div>
+			)}
+
+			{/* Calibration step */}
+			{step === 'calibration' && !isLoadingState && (
+				<CalibrationStep
+					enabled={step === 'calibration'}
+					onDone={handleCalibrationDone}
+					onCancel={handleCalibrationDone}
+				/>
+			)}
+
+			{/* Fine-tuning step */}
+			{step === 'finetuning' && !isLoadingState && (
+				<FineTuningStep
+					enabled={step === 'finetuning'}
+					onDone={handleFineTuneDone}
+					onCancel={handleFineTuneDone}
+				/>
+			)}
+		</Modal>
 	);
 }

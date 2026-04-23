@@ -266,7 +266,7 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 							<Button
 								onClick={async () => {
 									addHandler('resetIsPreloadRecognitionDismissed:loading');
-									await setIsPreloadRecognitionDismissed(null);
+									await setIsPreloadRecognitionDismissed(null, true);
 									toast.success(
 										'User isPreloadRecognitionDismissed reset to null'
 									);
