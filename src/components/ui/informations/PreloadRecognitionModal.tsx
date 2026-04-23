@@ -29,6 +29,8 @@ export function PreloadRecognitionModal({
 		user,
 		isPreloadRecognitionLoading,
 		setIsPreloadRecognitionDismissed,
+		preloadRecognition,
+		fetchUserPreloadRecognition,
 	} = useClerkUser();
 
 	const isDismissed = user?.isPreloadRecognitionDismissed as boolean | null;
@@ -65,15 +67,14 @@ export function PreloadRecognitionModal({
 
 	/** Bottom-of-menu button: saves true if null (dismiss), closes if false */
 	const handleSave = async () => {
-		if (isDismissed === false) {
-			onClose();
-			return;
-		}
 		setSavingDismiss(true);
 		setDismissError(null);
 		try {
-			await setIsPreloadRecognitionDismissed(true, true);
+			if (isDismissed === null)
+				await setIsPreloadRecognitionDismissed(true, true);
+			else await setIsPreloadRecognitionDismissed(true);
 			setStep('complete');
+			onClose();
 		} catch {
 			setDismissError('Không thể lưu thông tin. Vui lòng thử lại.');
 		} finally {
@@ -81,9 +82,19 @@ export function PreloadRecognitionModal({
 		}
 	};
 
-	const handleCalibrationDone = () => setStep('menu');
+	const handleCalibrationDone = (success: boolean) => {
+		if (success && !preloadRecognition.isCalibrated) {
+			fetchUserPreloadRecognition();
+		}
+		setStep('menu');
+	};
 
-	const handleFineTuneDone = () => setStep('menu');
+	const handleFineTuneDone = (success: boolean) => {
+		if (success && !preloadRecognition.isFineTuned) {
+			fetchUserPreloadRecognition();
+		}
+		setStep('menu');
+	};
 
 	// ── Derived ───────────────────────────────────────────────────────────────
 
@@ -212,8 +223,8 @@ export function PreloadRecognitionModal({
 			{step === 'calibration' && !isLoadingState && (
 				<CalibrationStep
 					enabled={step === 'calibration'}
-					onDone={handleCalibrationDone}
-					onCancel={handleCalibrationDone}
+					onDone={() => handleCalibrationDone(true)}
+					onCancel={() => handleCalibrationDone(false)}
 				/>
 			)}
 
@@ -221,8 +232,8 @@ export function PreloadRecognitionModal({
 			{step === 'finetuning' && !isLoadingState && (
 				<FineTuningStep
 					enabled={step === 'finetuning'}
-					onDone={handleFineTuneDone}
-					onCancel={handleFineTuneDone}
+					onDone={() => handleFineTuneDone(true)}
+					onCancel={() => handleFineTuneDone(false)}
 				/>
 			)}
 		</Modal>

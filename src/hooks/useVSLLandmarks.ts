@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useClerkUser } from '@/components/context/ClerkUserContext';
+import { toast } from '@/components/ui/display/Toast';
 import type { SerializedLandmarks } from '@/hooks/useHolisticCamera';
 import { useAuth } from '@clerk/nextjs';
 
@@ -81,13 +82,19 @@ export function useVSLLandmarks({
 	const onWordRef = useRef(onWord);
 	const onErrorRef = useRef(onError);
 
-	useEffect(() => {
-		onWordRef.current = onWord;
-	}, [onWord]);
+	const userPreloadRecognitionRef = useRef({
+		isCalibrated: user?.isCalibrated ?? null,
+		isFineTuned: user?.isFineTuned ?? null,
+	});
 
 	useEffect(() => {
+		onWordRef.current = onWord;
 		onErrorRef.current = onError;
-	}, [onError]);
+		userPreloadRecognitionRef.current = {
+			isCalibrated: user?.isCalibrated ?? null,
+			isFineTuned: user?.isFineTuned ?? null,
+		};
+	}, [onWord, onError, user]);
 
 	// ── Teardown helper (only touches refs — no setState) ──────────────────────
 
@@ -180,6 +187,15 @@ export function useVSLLandmarks({
 								console.log(
 									`[VSL] Ready | region=${msg.region} mode=${msg.mode}`
 								);
+								if (
+									userPreloadRecognitionRef.current.isCalibrated === false ||
+									userPreloadRecognitionRef.current.isFineTuned === false
+								) {
+									toast.warning(
+										'Bạn chưa hoàn tất hiệu chỉnh cá nhân hóa. Kết quả khi sử dụng "cử chỉ bằng máy học" có thể không chính xác.',
+										7000
+									);
+								}
 							}
 							break;
 
@@ -254,7 +270,7 @@ export function useVSLLandmarks({
 			teardown();
 			setStatus('idle');
 		};
-	}, [enabled, user, teardown, getToken]);
+	}, [enabled, user, teardown, getToken, toast]);
 
 	// ── Send landmarks — call this every frame (~10 fps) ───────────────────────
 

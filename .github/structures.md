@@ -104,12 +104,12 @@ src/
 │   │   ├── LinearPurpleBackground.tsx
 │   │   └── MessagesBackground.tsx
 │   │
-│   ├── svg/                           # SVG icon components (19 icons)
+│   ├── svg/                           # SVG icon components (21 icons)
 │   │   ├── AcceptCallSVG.tsx, BackSVG.tsx, ChevronDownSVG.tsx, CommunitySVG.tsx,
 │   │   ├── CrossSignSVG.tsx, DotsVerticalSVG.tsx, EndCallSVG.tsx, EyeSVG.tsx,
-│   │   ├── InfoSVG.tsx, MessageSVG.tsx, MicrophoneOffSVG.tsx, MicrophoneSVG.tsx,
+│   │   ├── InfoSVG.tsx, LogoutSVG.tsx, MessageSVG.tsx, MicrophoneOffSVG.tsx, MicrophoneSVG.tsx,
 │   │   ├── RejectCallSVG.tsx, ResizeHandleSVG.tsx, SettingsSVG.tsx, SignLanguageSVG.tsx,
-│   │   ├── SpinnerSVG.tsx, VideoCallSVG.tsx, VideoOffSVG.tsx
+│   │   ├── SpinnerSVG.tsx, UserSVG.tsx, VideoCallSVG.tsx, VideoOffSVG.tsx
 │   │
 │   └── ui/
 │       ├── atoms/                      # Primitive UI components

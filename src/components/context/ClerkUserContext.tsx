@@ -31,6 +31,12 @@ type AppUserContextValue = {
 		/** When false, only updates local state — does NOT persist to Clerk. Default: true */
 		save?: boolean
 	) => Promise<void>;
+	setLocalDismissedOverride: (value: boolean | null | undefined) => void;
+	preloadRecognition: {
+		isCalibrated: boolean | null;
+		isFineTuned: boolean | null;
+	};
+	fetchUserPreloadRecognition: () => Promise<void>;
 };
 
 const UserContext = createContext<AppUserContextValue | null>(null);
@@ -54,39 +60,39 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 		isFineTuned: null,
 	});
 
+	const fetchUserPreloadRecognition = useCallback(async () => {
+		if (!user) return;
+		const token = await getToken();
+		if (!token) return;
+
+		try {
+			const res = await getUserPreloadRecognition({
+				userId: user.id,
+				token: token,
+			});
+			if (!res.ok) throw new Error(res.statusText || res.status.toString());
+			const data = await res.json();
+
+			setPreloadRecognition({
+				isCalibrated: data.is_calibrated,
+				isFineTuned: data.is_finetuned,
+			});
+		} catch (error) {
+			console.error(
+				'[ClerkUserContext] Failed to fetch user profile preload recognition',
+				error
+			);
+		} finally {
+			setIsPreloadRecognitionLoading(false);
+		}
+	}, [getToken, user]);
+
 	/**
 	 * Fetch user profile data and update preloadRecognition state
 	 */
 	useEffect(() => {
-		const fetchPreloadRecognition = async () => {
-			if (!user) return;
-			const token = await getToken();
-			if (!token) return;
-
-			try {
-				const res = await getUserPreloadRecognition({
-					userId: user.id,
-					token: token,
-				});
-				if (!res.ok) throw new Error(res.statusText || res.status.toString());
-				const data = await res.json();
-
-				setPreloadRecognition({
-					isCalibrated: data.is_calibrated,
-					isFineTuned: data.is_finetuned,
-				});
-			} catch (error) {
-				console.error(
-					'[ClerkUserContext] Failed to fetch user profile preload recognition',
-					error
-				);
-			} finally {
-				setIsPreloadRecognitionLoading(false);
-			}
-		};
-
-		fetchPreloadRecognition();
-	}, [user, getToken]);
+		fetchUserPreloadRecognition();
+	}, [fetchUserPreloadRecognition]);
 
 	const appUser = useMemo(() => {
 		if (!user) return null;
@@ -142,6 +148,9 @@ export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
 				user: appUser,
 				isPreloadRecognitionLoading,
 				setIsPreloadRecognitionDismissed,
+				setLocalDismissedOverride,
+				preloadRecognition,
+				fetchUserPreloadRecognition,
 			}}
 		>
 			{children}
