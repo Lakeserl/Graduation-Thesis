@@ -45,7 +45,7 @@ CALIBRATE_TARGET_FRAMES = 60   # frames để đo shoulder width
 
 COLLECT_TARGET_FRAMES   = 60   # frames thu mỗi lần ký
 ATTEMPTS_PER_WORD       = 3    # số lần ký mỗi từ
-MIN_VALID_HAND_FRAMES   = 20   # tối thiểu frames phải thấy tay để accept
+MIN_VALID_HAND_FRAMES   = 10   # tối thiểu frames phải thấy tay để accept
 MAX_RETRIES_PER_ATTEMPT = 3    # retry quá số này → tự skip
 MIN_WORDS_REQUIRED      = 3    # cần ít nhất 3 từ có sample hợp lệ
 MAX_WORDS               = 5    # giới hạn tối đa (fallback khi từ fail)
