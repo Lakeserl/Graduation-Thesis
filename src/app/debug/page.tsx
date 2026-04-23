@@ -9,6 +9,7 @@ import { CallingNotification } from '@/components/ui/features/CallingComponents/
 import { StartCalling } from '@/components/ui/features/CallingComponents/StartCalling';
 import { VideoCalling } from '@/components/ui/features/CallingComponents/VideoCalling';
 import { CalibrationStep } from '@/components/ui/informations/CalibrationStep';
+import { FineTuningStep } from '@/components/ui/informations/FineTuningStep';
 import {
 	audioMediaConfig,
 	fullNameParser,
@@ -293,6 +294,15 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 							>
 								Calibration
 							</Button>
+							<Button
+								onClick={() => {
+									addHandler('fineTuningStep');
+								}}
+								size="sm"
+								isLoading={handler.includes('fineTuningStep')}
+							>
+								Fine Tuning
+							</Button>
 						</div>
 					</div>
 				</div>
@@ -359,7 +369,7 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 				closeOnOutsideClick={false}
 				closeOnEsc={false}
 				showCloseButton={false}
-				className="p-6 w-full max-w-2xl mx-4"
+				className={`p-6 w-full mx-4 max-w-4xl`}
 				zIndex={60}
 			>
 				<CalibrationStep
@@ -371,6 +381,30 @@ deserunt mollit anim id est laborum. Count: ${count}`);
 					onCancel={() => {
 						toast.error('Calibration Cancelled');
 						removeHandler('calibrationStep');
+					}}
+				/>
+			</Modal>
+			<Modal
+				isOpen={handler.includes('fineTuningStep')}
+				onClose={() => {
+					removeHandler('fineTuningStep');
+					toast.error('Fine-tuning Modal Closed');
+				}}
+				closeOnOutsideClick={false}
+				closeOnEsc={false}
+				showCloseButton={false}
+				className={`p-6 w-full mx-4 max-w-4xl`}
+				zIndex={60}
+			>
+				<FineTuningStep
+					enabled={handler.includes('fineTuningStep')}
+					onDone={() => {
+						toast.success('Fine-tuning Done');
+						removeHandler('fineTuningStep');
+					}}
+					onCancel={() => {
+						toast.error('Fine-tuning Cancelled');
+						removeHandler('fineTuningStep');
 					}}
 				/>
 			</Modal>

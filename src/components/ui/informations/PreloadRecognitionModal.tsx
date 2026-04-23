@@ -139,7 +139,7 @@ export function PreloadRecognitionModal({
 				closeOnOutsideClick={false}
 				closeOnEsc={false}
 				showCloseButton={false}
-				className="p-6 w-full max-w-2xl mx-4"
+				className={`p-6 w-full mx-4 max-w-4xl`}
 				zIndex={60}
 			>
 				{/* Global loading state */}

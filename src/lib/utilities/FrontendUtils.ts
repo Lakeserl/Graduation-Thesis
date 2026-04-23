@@ -100,7 +100,7 @@ export function videoMediaConfig(deviceId?: string | null) {
 		deviceId: deviceId ? { exact: deviceId } : undefined,
 		width: { ideal: 1280 },
 		height: { ideal: 720 },
-		frameRate: { ideal: 16, max: 30 },
+		frameRate: { ideal: 24, max: 60 },
 		facingMode: 'user',
 	};
 }

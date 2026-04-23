@@ -7,6 +7,7 @@ import {
 	SerializedLandmarks,
 	useHolisticCamera,
 } from '@/hooks/useHolisticCamera';
+import { videoMediaConfig } from '@/lib/utilities';
 import { useAuth } from '@clerk/nextjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CameraPicker } from '../atoms/CameraPicker';
@@ -160,6 +161,9 @@ export function CalibrationStep({
 			}
 			wsRef.current = null;
 		}
+
+		streamRef.current?.getTracks().forEach((t) => t.stop());
+		streamRef.current = null;
 
 		setWSStatus('idle');
 		setPhase('init');
@@ -342,13 +346,7 @@ export function CalibrationStep({
 
 			try {
 				const constraints: MediaStreamConstraints = {
-					video: selectedCamId
-						? { deviceId: { exact: selectedCamId } }
-						: {
-								facingMode: 'user',
-								width: { ideal: 640 },
-								height: { ideal: 480 },
-							},
+					video: videoMediaConfig(selectedCamId),
 				};
 				const stream = await navigator.mediaDevices.getUserMedia(constraints);
 
@@ -445,7 +443,6 @@ export function CalibrationStep({
 			stopLoop();
 			destroy();
 			teardown();
-			streamRef.current?.getTracks().forEach((t) => t.stop());
 		},
 		[stopLoop, destroy, teardown]
 	);
@@ -461,11 +458,7 @@ export function CalibrationStep({
 
 	const handleCancelConfirmed = () => {
 		stopLoop();
-		try {
-			wsRef.current?.close();
-		} catch {
-			// Already closed
-		}
+		teardown();
 		onCancel();
 	};
 
@@ -600,7 +593,7 @@ export function CalibrationStep({
 				onClose={() => setShowCancelConfirm(false)}
 				title="Bỏ qua hiệu chỉnh?"
 				description="Nếu bỏ qua, độ chính xác nhận diện ngôn ngữ ký hiệu sẽ thấp hơn. Bạn có thể thực hiện lại sau trong phần cài đặt."
-				confirmText="Bỏ qua"
+				confirmText="Xác nhận hủy"
 				cancelText="Tiếp tục hiệu chỉnh"
 				variant="danger"
 				onConfirm={handleCancelConfirmed}

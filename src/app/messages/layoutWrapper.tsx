@@ -27,8 +27,7 @@ export default function LayoutWrapper({ children }: LayoutWrapperProps) {
 		!!user &&
 		!!user.area &&
 		!isPreloadRecognitionLoading &&
-		(user.isDeaf === null ||
-			(user.isDeaf === true && (!user.isCalibrated || !user.isFineTuned)));
+		!user.isPreloadRecognitionDismissed;
 
 	const [preloadOpen, setPreloadOpen] = useState(false);
 	const [areaJustSelected, setAreaJustSelected] = useState(false);
