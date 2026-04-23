@@ -294,6 +294,11 @@ export function FineTuningStep({
 									wordsRef.current
 								);
 								setPhase('collecting');
+							} else if (payload.attempt > 1) {
+								// Tự động start cho các lần 2, 3 của cùng một từ
+								console.log(`[VSL/FineTune] Auto-starting attempt ${payload.attempt}`);
+								ws.send(JSON.stringify({ type: 'start' }));
+								setPhase('learning');
 							}
 							break;
 
@@ -309,6 +314,7 @@ export function FineTuningStep({
 						case 'retry':
 							console.log('[VSL/FineTune] Retry instruction:', payload);
 							setRetryReason(payload.reason);
+							setPhase('collecting');
 							break;
 
 						case 'finetuning':
@@ -543,6 +549,13 @@ export function FineTuningStep({
 
 		wsRef.current.send(JSON.stringify({ type: 'next' }));
 	}, [WSStatus]);
+
+	const handleStartLearning = useCallback(() => {
+		if (wsRef.current?.readyState === WebSocket.OPEN) {
+			wsRef.current.send(JSON.stringify({ type: 'start' }));
+			setPhase('learning');
+		}
+	}, []);
 
 	const handleCancelRequest = () => setShowCancelConfirm(true);
 
@@ -848,7 +861,7 @@ export function FineTuningStep({
 								<button
 									className="px-4 py-2 text-sm rounded-xl bg-indigo-600 hover:bg-indigo-700 transition text-white font-semibold cursor-not-allowed opacity-80 disabled:bg-indigo-600 disabled:hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-70"
 									disabled={phase === 'learning'}
-									onClick={() => setPhase('learning')}
+									onClick={handleStartLearning}
 								>
 									{phase === 'learning' ? 'Đang nhận diện…' : 'Bắt đầu học'}
 								</button>

@@ -45,7 +45,7 @@ CALIBRATE_TARGET_FRAMES = 60   # frames để đo shoulder width
 
 COLLECT_TARGET_FRAMES   = 60   # frames thu mỗi lần ký
 ATTEMPTS_PER_WORD       = 3    # số lần ký mỗi từ
-MIN_VALID_HAND_FRAMES   = 20   # tối thiểu frames phải thấy tay để accept
+MIN_VALID_HAND_FRAMES   = 10   # tối thiểu frames phải thấy tay để accept
 MAX_RETRIES_PER_ATTEMPT = 3    # retry quá số này → tự skip
 MIN_WORDS_REQUIRED      = 3    # cần ít nhất 3 từ có sample hợp lệ
 MAX_WORDS               = 5    # giới hạn tối đa (fallback khi từ fail)
@@ -383,7 +383,7 @@ async def ws_finetune(
                         })
                         attempt    += 1
                         retry_count = 0
-                    else:
+                        await asyncio.sleep(0.5)
                         await websocket.send_json({
                             'type'        : 'retry',
                             'word'        : word,
@@ -393,6 +393,7 @@ async def ws_finetune(
                             'reason'      : reason,
                             'message'     : f'Mẫu chưa đạt: {reason}. Còn {MAX_RETRIES_PER_ATTEMPT - retry_count} lần thử.',
                         })
+                        await asyncio.sleep(0.5)
                     continue
 
                 # 5. Accept → lưu sample
@@ -413,6 +414,8 @@ async def ws_finetune(
                     'words_done': words_with_data + (1 if word_saved else 0),
                     'message'   : f'✅ Mẫu "{word}" lần {attempt} đã lưu.',
                 })
+                
+                await asyncio.sleep(0.5)
 
             if word_saved:
                 words_with_data += 1
