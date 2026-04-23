@@ -36,6 +36,7 @@ websockets
 asyncpg
 pydantic[email]
 asyncpg
+clerk_backend_api
 
 absl-py==2.1.0
 attrs==23.2.0
@@ -77,3 +78,4 @@ tzdata==2024.1
 urllib3==2.2.2
 opencv-python
 pytest
+python-multipart

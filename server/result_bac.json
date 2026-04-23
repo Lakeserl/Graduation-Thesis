@@ -1,0 +1,1809 @@
+{
+	"total": 100,
+	"correct": 93,
+	"top5_correct": 99,
+	"accuracy": 0.93,
+	"top5_accuracy": 0.99,
+	"results": [
+		{
+			"filename": "W02903.mp4",
+			"label": "sanhô",
+			"region": "All",
+			"true_id": 2235,
+			"pred_id": 2235,
+			"pred_word": "sanhô",
+			"confidence": 0.9461772441864014,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["sanhô", 0.9462],
+				["tómcổ", 0.0015],
+				["phântích", 0.0012],
+				["TâyNguyên", 0.001],
+				["chùaYênTử", 0.0007]
+			]
+		},
+		{
+			"filename": "D0464T.mp4",
+			"label": "trẻcon/connít",
+			"region": "T",
+			"true_id": 2595,
+			"pred_id": 2595,
+			"pred_word": "trẻcon/connít",
+			"confidence": 0.4174642562866211,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["trẻcon/connít", 0.4175],
+				["thựchiện", 0.0249],
+				["đứngđầu(hàngđầu)", 0.0116],
+				["trảlời", 0.0069],
+				["tòasoạn", 0.0044]
+			]
+		},
+		{
+			"filename": "D0107.mp4",
+			"label": "rựcrỡ",
+			"region": "All",
+			"true_id": 2232,
+			"pred_id": 2232,
+			"pred_word": "rựcrỡ",
+			"confidence": 0.987676739692688,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["rựcrỡ", 0.9877],
+				["tỏahương", 0.0005],
+				["thuộcđịa", 0.0003],
+				["mía", 0.0001],
+				["KimĐồng", 0.0001]
+			]
+		},
+		{
+			"filename": "W03666.mp4",
+			"label": "trưngbày",
+			"region": "All",
+			"true_id": 2576,
+			"pred_id": 2576,
+			"pred_word": "trưngbày",
+			"confidence": 0.9607523083686829,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["trưngbày", 0.9608],
+				["khoảngcách", 0.0007],
+				["tượngđài", 0.0005],
+				["ruộtnon", 0.0003],
+				["bánhcốm", 0.0003]
+			]
+		},
+		{
+			"filename": "W00752.mp4",
+			"label": "condâu",
+			"region": "All",
+			"true_id": 647,
+			"pred_id": 647,
+			"pred_word": "condâu",
+			"confidence": 0.8462620973587036,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["condâu", 0.8463],
+				["giámđốc", 0.0103],
+				["emrể", 0.0027],
+				["cổ", 0.002],
+				["consố", 0.0019]
+			]
+		},
+		{
+			"filename": "W00604.mp4",
+			"label": "chimchíchchòe",
+			"region": "All",
+			"true_id": 447,
+			"pred_id": 447,
+			"pred_word": "chimchíchchòe",
+			"confidence": 0.8205300569534302,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["chimchíchchòe", 0.8205],
+				["dặndò", 0.0311],
+				["p", 0.0027],
+				["chúrể", 0.0017],
+				["chósói", 0.0014]
+			]
+		},
+		{
+			"filename": "W00486.mp4",
+			"label": "chainước",
+			"region": "All",
+			"true_id": 425,
+			"pred_id": 425,
+			"pred_word": "chainước",
+			"confidence": 0.9598726034164429,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["chainước", 0.9599],
+				["chùmhoa", 0.0007],
+				["chínhxác", 0.0006],
+				["chèđỗđỏ", 0.0002],
+				["dũngcảm", 0.0002]
+			]
+		},
+		{
+			"filename": "W00052.mp4",
+			"label": "ấmđunnước",
+			"region": "All",
+			"true_id": 3241,
+			"pred_id": 3241,
+			"pred_word": "ấmđunnước",
+			"confidence": 0.929855227470398,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["ấmđunnước", 0.9299],
+				["trungbình", 0.0017],
+				["hệbàitiết", 0.0016],
+				["bêntrái", 0.0014],
+				["bựcmình", 0.0012]
+			]
+		},
+		{
+			"filename": "W03632.mp4",
+			"label": "trúmưa",
+			"region": "All",
+			"true_id": 2572,
+			"pred_id": 2572,
+			"pred_word": "trúmưa",
+			"confidence": 0.877914309501648,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["trúmưa", 0.8779],
+				["2<5(Toánhọc)", 0.0016],
+				["UNICEF", 0.0015],
+				["sốliềntrước", 0.0014],
+				["bónphân", 0.0011]
+			]
+		},
+		{
+			"filename": "D0428.mp4",
+			"label": "tócdài",
+			"region": "All",
+			"true_id": 2670,
+			"pred_id": 2670,
+			"pred_word": "tócdài",
+			"confidence": 0.9196406602859497,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["tócdài", 0.9196],
+				["khôngnghelời", 0.0037],
+				["nổsúng", 0.0034],
+				["VõThịSáu", 0.0028],
+				["lượtvề(trongthểthao)", 0.001]
+			]
+		},
+		{
+			"filename": "W03175.mp4",
+			"label": "thànhlập",
+			"region": "All",
+			"true_id": 2390,
+			"pred_id": 2390,
+			"pred_word": "thànhlập",
+			"confidence": 0.964598536491394,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["thànhlập", 0.9646],
+				["phao", 0.0006],
+				["dépquaihậu", 0.0004],
+				["rènsắt", 0.0003],
+				["siêngnăng", 0.0002]
+			]
+		},
+		{
+			"filename": "W03657.mp4",
+			"label": "trựcnhật",
+			"region": "All",
+			"true_id": 2611,
+			"pred_id": 2611,
+			"pred_word": "trựcnhật",
+			"confidence": 0.9496356844902039,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["trựcnhật", 0.9496],
+				["luậtlệ", 0.0007],
+				["liênkết", 0.0005],
+				["KimĐồng", 0.0004],
+				["địachỉ", 0.0003]
+			]
+		},
+		{
+			"filename": "W02348.mp4",
+			"label": "ngânhàng",
+			"region": "All",
+			"true_id": 1810,
+			"pred_id": 1810,
+			"pred_word": "ngânhàng",
+			"confidence": 0.9069644808769226,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["ngânhàng", 0.907],
+				["laophổi", 0.0012],
+				["địachỉ", 0.001],
+				["đọcsách", 0.0007],
+				["lĩnhvực", 0.0007]
+			]
+		},
+		{
+			"filename": "D0364.mp4",
+			"label": "phẫuthuậtcổ",
+			"region": "All",
+			"true_id": 2067,
+			"pred_id": 2067,
+			"pred_word": "phẫuthuậtcổ",
+			"confidence": 0.8994231820106506,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["phẫuthuậtcổ", 0.8994],
+				["thiu", 0.013],
+				["phụhuynh", 0.0018],
+				["sốchín", 0.0017],
+				["dịudàng", 0.0017]
+			]
+		},
+		{
+			"filename": "W02615.mp4",
+			"label": "phânloại",
+			"region": "All",
+			"true_id": 2024,
+			"pred_id": 2024,
+			"pred_word": "phânloại",
+			"confidence": 0.9363247156143188,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["phânloại", 0.9363],
+				["thắpđèn", 0.0007],
+				["cảnhgiác", 0.0006],
+				["xửlý", 0.0005],
+				["cungtên", 0.0005]
+			]
+		},
+		{
+			"filename": "W01567.mp4",
+			"label": "hạtlúa",
+			"region": "All",
+			"true_id": 1269,
+			"pred_id": 1269,
+			"pred_word": "hạtlúa",
+			"confidence": 0.666831374168396,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["hạtlúa", 0.6668],
+				["ngẩngđầu", 0.0027],
+				["luyệntừvàcâu", 0.0022],
+				["đồuống", 0.0021],
+				["khícầu", 0.002]
+			]
+		},
+		{
+			"filename": "D0136.mp4",
+			"label": "họ(2người)(đạitừ)",
+			"region": "All",
+			"true_id": 1281,
+			"pred_id": 238,
+			"pred_word": "bétrai",
+			"confidence": 0.0837400034070015,
+			"is_correct": false,
+			"is_top5": false,
+			"top5": [
+				["bétrai", 0.0837],
+				["chúngtôi(đạitừ)", 0.022],
+				["nóngtính", 0.0189],
+				["mặcquầnáo", 0.0153],
+				["hàihước", 0.0117]
+			]
+		},
+		{
+			"filename": "D0128T.mp4",
+			"label": "đẹpkhông?(người)",
+			"region": "T",
+			"true_id": 3174,
+			"pred_id": 3174,
+			"pred_word": "đẹpkhông?(người)",
+			"confidence": 0.7221416234970093,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["đẹpkhông?(người)", 0.7221],
+				["tínhnhẩm", 0.0171],
+				["máhồng", 0.013],
+				["tờtiền", 0.0036],
+				["phépmầu", 0.0022]
+			]
+		},
+		{
+			"filename": "D0392.mp4",
+			"label": "bánhsandwich",
+			"region": "All",
+			"true_id": 215,
+			"pred_id": 215,
+			"pred_word": "bánhsandwich",
+			"confidence": 0.19877558946609497,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["bánhsandwich", 0.1988],
+				["chiađôi", 0.0303],
+				["máyxúc", 0.0249],
+				["sợidây", 0.0232],
+				["đấtnướcbịchiacắt(ViệtNam)", 0.013]
+			]
+		},
+		{
+			"filename": "W00459T.mp4",
+			"label": "câycổthụ",
+			"region": "T",
+			"true_id": 744,
+			"pred_id": 744,
+			"pred_word": "câycổthụ",
+			"confidence": 0.6826043128967285,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["câycổthụ", 0.6826],
+				["nhổcủcải", 0.0044],
+				["nhàthơ", 0.0032],
+				["cỗ", 0.0027],
+				["câythângỗ", 0.0027]
+			]
+		},
+		{
+			"filename": "W00537.mp4",
+			"label": "chấtlượng",
+			"region": "All",
+			"true_id": 568,
+			"pred_id": 568,
+			"pred_word": "chấtlượng",
+			"confidence": 0.6751149296760559,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["chấtlượng", 0.6751],
+				["chấtdẻo", 0.0066],
+				["nghệthuật", 0.0041],
+				["hìnhelip", 0.0037],
+				["nộidung", 0.0036]
+			]
+		},
+		{
+			"filename": "W02113.mp4",
+			"label": "mạchmáu",
+			"region": "All",
+			"true_id": 1689,
+			"pred_id": 1689,
+			"pred_word": "mạchmáu",
+			"confidence": 0.9523219466209412,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["mạchmáu", 0.9523],
+				["mèocào", 0.0011],
+				["nén", 0.0007],
+				["máichèo", 0.0003],
+				["bìnhan", 0.0003]
+			]
+		},
+		{
+			"filename": "W02696T.mp4",
+			"label": "phở",
+			"region": "T",
+			"true_id": 2078,
+			"pred_id": 2078,
+			"pred_word": "phở",
+			"confidence": 0.902900755405426,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["phở", 0.9029],
+				["chậmchạp", 0.0013],
+				["phởcuốn", 0.0009],
+				["vượttrội", 0.0008],
+				["bănggiá", 0.0007]
+			]
+		},
+		{
+			"filename": "D0114.mp4",
+			"label": "dânchủ",
+			"region": "All",
+			"true_id": 954,
+			"pred_id": 954,
+			"pred_word": "dânchủ",
+			"confidence": 0.42172107100486755,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["dânchủ", 0.4217],
+				["chúngtôi(2người)(đạitừ)", 0.03],
+				["hàihước", 0.017],
+				["bétrai", 0.0104],
+				["cõng", 0.0098]
+			]
+		},
+		{
+			"filename": "W02447.mp4",
+			"label": "nhàsàn",
+			"region": "All",
+			"true_id": 1865,
+			"pred_id": 1865,
+			"pred_word": "nhàsàn",
+			"confidence": 0.835973858833313,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["nhàsàn", 0.836],
+				["đôichân", 0.0039],
+				["UNICEF", 0.0032],
+				["cổtruyền", 0.0026],
+				["cùichỏ", 0.0017]
+			]
+		},
+		{
+			"filename": "W00369T.mp4",
+			"label": "buổitối",
+			"region": "T",
+			"true_id": 187,
+			"pred_id": 187,
+			"pred_word": "buổitối",
+			"confidence": 0.8518125414848328,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["buổitối", 0.8518],
+				["nhảydù", 0.0037],
+				["uám(trờiuám)", 0.0012],
+				["banđêm", 0.0012],
+				["thợkimhoàn", 0.0011]
+			]
+		},
+		{
+			"filename": "W03457.mp4",
+			"label": "tínhchấtcơbảncủaphânsố",
+			"region": "All",
+			"true_id": 2661,
+			"pred_id": 2661,
+			"pred_word": "tínhchấtcơbảncủaphânsố",
+			"confidence": 0.9306343793869019,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["tínhchấtcơbảncủaphânsố", 0.9306],
+				["tínhchấtbằngnhau", 0.0013],
+				["đỏthắm", 0.0009],
+				["pháosáng", 0.0008],
+				["tốngtiền", 0.0007]
+			]
+		},
+		{
+			"filename": "W02965.mp4",
+			"label": "songsong",
+			"region": "All",
+			"true_id": 2256,
+			"pred_id": 2256,
+			"pred_word": "songsong",
+			"confidence": 0.8879083395004272,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["songsong", 0.8879],
+				["quảmít", 0.0019],
+				["giã", 0.0019],
+				["rongbiển", 0.0011],
+				["theodõi", 0.001]
+			]
+		},
+		{
+			"filename": "W03352.mp4",
+			"label": "thuyếttrình",
+			"region": "All",
+			"true_id": 2377,
+			"pred_id": 2377,
+			"pred_word": "thuyếttrình",
+			"confidence": 0.8348767757415771,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["thuyếttrình", 0.8349],
+				["chiềucao", 0.0024],
+				["vợtcầulông", 0.0018],
+				["câytrồng", 0.0014],
+				["đườngNguyễnHuệ", 0.0011]
+			]
+		},
+		{
+			"filename": "W02346.mp4",
+			"label": "ngâmhạt",
+			"region": "All",
+			"true_id": 1809,
+			"pred_id": 1809,
+			"pred_word": "ngâmhạt",
+			"confidence": 0.9388400316238403,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["ngâmhạt", 0.9388],
+				["hộpsữa", 0.001],
+				["ghichú", 0.001],
+				["ngồi", 0.0007],
+				["vàngbạc", 0.0004]
+			]
+		},
+		{
+			"filename": "W01552.mp4",
+			"label": "hàngxóm",
+			"region": "All",
+			"true_id": 1214,
+			"pred_id": 1214,
+			"pred_word": "hàngxóm",
+			"confidence": 0.904969334602356,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["hàngxóm", 0.905],
+				["củcảitrắng", 0.0014],
+				["AnGiang", 0.0008],
+				["cơthể", 0.0008],
+				["xelu", 0.0008]
+			]
+		},
+		{
+			"filename": "W00470T.mp4",
+			"label": "câyphượng",
+			"region": "T",
+			"true_id": 749,
+			"pred_id": 749,
+			"pred_word": "câyphượng",
+			"confidence": 0.9572610855102539,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["câyphượng", 0.9573],
+				["Albania(nướcAlbania)", 0.0007],
+				["bờrào", 0.0003],
+				["quảchuối", 0.0003],
+				["lựu", 0.0003]
+			]
+		},
+		{
+			"filename": "W01739.mp4",
+			"label": "keokiệt",
+			"region": "All",
+			"true_id": 1323,
+			"pred_id": 543,
+			"pred_word": "chúngtôi(2người)(đạitừ)",
+			"confidence": 0.0976635217666626,
+			"is_correct": false,
+			"is_top5": true,
+			"top5": [
+				["chúngtôi(2người)(đạitừ)", 0.0977],
+				["tríthức", 0.0292],
+				["keokiệt", 0.0259],
+				["xẻng", 0.0103],
+				["khótiêu", 0.0101]
+			]
+		},
+		{
+			"filename": "W02608.mp4",
+			"label": "phátbiểu",
+			"region": "All",
+			"true_id": 2019,
+			"pred_id": 2019,
+			"pred_word": "phátbiểu",
+			"confidence": 0.7923415303230286,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["phátbiểu", 0.7923],
+				["thề", 0.016],
+				["làmđược", 0.0067],
+				["thắcmắc", 0.0055],
+				["phêbình", 0.0033]
+			]
+		},
+		{
+			"filename": "W00764.mp4",
+			"label": "conhoẵng",
+			"region": "All",
+			"true_id": 656,
+			"pred_id": 1589,
+			"pred_word": "maquỷ",
+			"confidence": 0.060821548104286194,
+			"is_correct": false,
+			"is_top5": true,
+			"top5": [
+				["maquỷ", 0.0608],
+				["chiếnthắng", 0.051],
+				["trưởngthành", 0.0278],
+				["conhoẵng", 0.0267],
+				["tócdựngđứng", 0.0257]
+			]
+		},
+		{
+			"filename": "D0028.mp4",
+			"label": "đứngđầu(hàngđầu)",
+			"region": "All",
+			"true_id": 3232,
+			"pred_id": 3232,
+			"pred_word": "đứngđầu(hàngđầu)",
+			"confidence": 0.951637864112854,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["đứngđầu(hàngđầu)", 0.9516],
+				["rưỡi", 0.0006],
+				["quảmướp", 0.0006],
+				["hộichứngĐao-Down", 0.0004],
+				["raumùngtơi", 0.0003]
+			]
+		},
+		{
+			"filename": "W03784.mp4",
+			"label": "váxe",
+			"region": "All",
+			"true_id": 2783,
+			"pred_id": 2783,
+			"pred_word": "váxe",
+			"confidence": 0.32130974531173706,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["váxe", 0.3213],
+				["đặcbiệt", 0.0285],
+				["đồdùnghọctập", 0.018],
+				["gàrừng", 0.0175],
+				["bêntrong", 0.0155]
+			]
+		},
+		{
+			"filename": "W00160T.mp4",
+			"label": "báo(conbáo)",
+			"region": "T",
+			"true_id": 223,
+			"pred_id": 223,
+			"pred_word": "báo(conbáo)",
+			"confidence": 0.7798780798912048,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["báo(conbáo)", 0.7799],
+				["lĩnhvực", 0.0048],
+				["thôngqua", 0.0035],
+				["chèothuyền", 0.0027],
+				["HậuGiang", 0.0018]
+			]
+		},
+		{
+			"filename": "W03333.mp4",
+			"label": "thuốcbắc",
+			"region": "All",
+			"true_id": 2382,
+			"pred_id": 2382,
+			"pred_word": "thuốcbắc",
+			"confidence": 0.9568715691566467,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["thuốcbắc", 0.9569],
+				["mách", 0.0019],
+				["kính", 0.0009],
+				["MaCao", 0.0008],
+				["ănvừa", 0.0005]
+			]
+		},
+		{
+			"filename": "W01569.mp4",
+			"label": "hănghái",
+			"region": "All",
+			"true_id": 1263,
+			"pred_id": 1263,
+			"pred_word": "hănghái",
+			"confidence": 0.9503195881843567,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["hănghái", 0.9503],
+				["mônĐịalý", 0.0009],
+				["VĩnhLong", 0.0005],
+				["đànxêlôđạivĩcầm", 0.0005],
+				["tựvệ", 0.0004]
+			]
+		},
+		{
+			"filename": "W01094.mp4",
+			"label": "đámmây",
+			"region": "All",
+			"true_id": 3076,
+			"pred_id": 3076,
+			"pred_word": "đámmây",
+			"confidence": 0.8689088821411133,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["đámmây", 0.8689],
+				["lĩnhhội", 0.0055],
+				["giấytờ", 0.001],
+				["tócdựngđứng", 0.0009],
+				["trùmchăn", 0.0008]
+			]
+		},
+		{
+			"filename": "W00763.mp4",
+			"label": "congián",
+			"region": "All",
+			"true_id": 652,
+			"pred_id": 652,
+			"pred_word": "congián",
+			"confidence": 0.4614282250404358,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["congián", 0.4614],
+				["trưởngthành", 0.0258],
+				["conchó", 0.0087],
+				["conbê", 0.0074],
+				["tócdựngđứng", 0.0063]
+			]
+		},
+		{
+			"filename": "W00137T.mp4",
+			"label": "bánhmì",
+			"region": "T",
+			"true_id": 212,
+			"pred_id": 212,
+			"pred_word": "bánhmì",
+			"confidence": 0.9461560249328613,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["bánhmì", 0.9462],
+				["truyềndịch", 0.0026],
+				["toàán", 0.0008],
+				["BìnhĐịnh", 0.0008],
+				["baotay(dùngchotrẻsơsinh)", 0.0005]
+			]
+		},
+		{
+			"filename": "W00444T.mp4",
+			"label": "câuthơ",
+			"region": "T",
+			"true_id": 736,
+			"pred_id": 736,
+			"pred_word": "câuthơ",
+			"confidence": 0.7819132804870605,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["câuthơ", 0.7819],
+				["câuvăn", 0.0051],
+				["hàngđơnvị", 0.0021],
+				["bệnhthủyđậu", 0.0019],
+				["cầuthang", 0.0018]
+			]
+		},
+		{
+			"filename": "W03813.mp4",
+			"label": "vẫyvùng(cá)",
+			"region": "All",
+			"true_id": 2827,
+			"pred_id": 2827,
+			"pred_word": "vẫyvùng(cá)",
+			"confidence": 0.958739697933197,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["vẫyvùng(cá)", 0.9587],
+				["gan", 0.0009],
+				["vìsao?", 0.0006],
+				["ÊĐê", 0.0006],
+				["cáibè", 0.0005]
+			]
+		},
+		{
+			"filename": "W01070.mp4",
+			"label": "duyêndáng",
+			"region": "All",
+			"true_id": 942,
+			"pred_id": 942,
+			"pred_word": "duyêndáng",
+			"confidence": 0.8530083894729614,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["duyêndáng", 0.853],
+				["cao(núi)", 0.0018],
+				["LạngSơn", 0.0015],
+				["thẳngtắp", 0.001],
+				["buộctóc", 0.001]
+			]
+		},
+		{
+			"filename": "D0427.mp4",
+			"label": "mũmmĩm",
+			"region": "All",
+			"true_id": 1684,
+			"pred_id": 1684,
+			"pred_word": "mũmmĩm",
+			"confidence": 0.9007134437561035,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["mũmmĩm", 0.9007],
+				["riamép", 0.0016],
+				["longlanh(mắt)", 0.0014],
+				["phễu", 0.0012],
+				["đilạc(đường,rừng..)", 0.001]
+			]
+		},
+		{
+			"filename": "D0387.mp4",
+			"label": "conhàu",
+			"region": "All",
+			"true_id": 657,
+			"pred_id": 657,
+			"pred_word": "conhàu",
+			"confidence": 0.8290561437606812,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["conhàu", 0.8291],
+				["tìmhiểu", 0.0108],
+				["tríkhôn", 0.0076],
+				["tìnhcảm", 0.0052],
+				["máhồng", 0.0038]
+			]
+		},
+		{
+			"filename": "W01323.mp4",
+			"label": "đuôi",
+			"region": "All",
+			"true_id": 3059,
+			"pred_id": 3059,
+			"pred_word": "đuôi",
+			"confidence": 0.9166408777236938,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["đuôi", 0.9166],
+				["muộn", 0.0023],
+				["vạtáo", 0.0008],
+				["xuống", 0.0008],
+				["ănxin", 0.0007]
+			]
+		},
+		{
+			"filename": "D0402.mp4",
+			"label": "chanhmuối",
+			"region": "All",
+			"true_id": 427,
+			"pred_id": 427,
+			"pred_word": "chanhmuối",
+			"confidence": 0.9452953934669495,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["chanhmuối", 0.9453],
+				["phéptính", 0.0064],
+				["sinhtố", 0.0012],
+				["lạnhlùng", 0.0007],
+				["tăm", 0.0005]
+			]
+		},
+		{
+			"filename": "W01196.mp4",
+			"label": "địađạoCủChi",
+			"region": "All",
+			"true_id": 3196,
+			"pred_id": 3196,
+			"pred_word": "địađạoCủChi",
+			"confidence": 0.9246100783348083,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["địađạoCủChi", 0.9246],
+				["yênngựa", 0.001],
+				["chứngcớ", 0.0005],
+				["láitàuhỏa", 0.0005],
+				["đườnghầm", 0.0004]
+			]
+		},
+		{
+			"filename": "W01113.mp4",
+			"label": "đánhtrống",
+			"region": "All",
+			"true_id": 3083,
+			"pred_id": 3083,
+			"pred_word": "đánhtrống",
+			"confidence": 0.8981031179428101,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["đánhtrống", 0.8981],
+				["nghiêmkhắc", 0.004],
+				["làmviệc", 0.0032],
+				["côngnhận", 0.0027],
+				["béo", 0.0013]
+			]
+		},
+		{
+			"filename": "W02707.mp4",
+			"label": "phụchồi",
+			"region": "All",
+			"true_id": 2080,
+			"pred_id": 2080,
+			"pred_word": "phụchồi",
+			"confidence": 0.9233750104904175,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["phụchồi", 0.9234],
+				["sốđo", 0.0041],
+				["thậpthò", 0.0012],
+				["quảbầu", 0.0009],
+				["phachế", 0.0008]
+			]
+		},
+		{
+			"filename": "W00700.mp4",
+			"label": "chuyểngiao",
+			"region": "All",
+			"true_id": 479,
+			"pred_id": 479,
+			"pred_word": "chuyểngiao",
+			"confidence": 0.9046075940132141,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["chuyểngiao", 0.9046],
+				["nhảydù", 0.0024],
+				["khoan", 0.0013],
+				["đườngtròn", 0.0011],
+				["gánh", 0.0011]
+			]
+		},
+		{
+			"filename": "D0183.mp4",
+			"label": "dừnglại",
+			"region": "All",
+			"true_id": 1020,
+			"pred_id": 1979,
+			"pred_word": "nồi",
+			"confidence": 0.2373727560043335,
+			"is_correct": false,
+			"is_top5": true,
+			"top5": [
+				["nồi", 0.2374],
+				["dừnglại", 0.0959],
+				["phâncông", 0.0514],
+				["ungthư", 0.0295],
+				["phongcách", 0.0207]
+			]
+		},
+		{
+			"filename": "W03571T.mp4",
+			"label": "tre",
+			"region": "T",
+			"true_id": 2531,
+			"pred_id": 2531,
+			"pred_word": "tre",
+			"confidence": 0.26865461468696594,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["tre", 0.2687],
+				["câycối", 0.21],
+				["xungphong", 0.0122],
+				["thuyếttrình", 0.0083],
+				["câytrồng", 0.0074]
+			]
+		},
+		{
+			"filename": "W01806.mp4",
+			"label": "khóaquần",
+			"region": "All",
+			"true_id": 1372,
+			"pred_id": 1372,
+			"pred_word": "khóaquần",
+			"confidence": 0.9381911158561707,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["khóaquần", 0.9382],
+				["chủnghĩaxãhội", 0.0007],
+				["ưutiên", 0.0005],
+				["đọcsách", 0.0004],
+				["đồngphục", 0.0004]
+			]
+		},
+		{
+			"filename": "W02285.mp4",
+			"label": "NamĐịnh",
+			"region": "All",
+			"true_id": 94,
+			"pred_id": 94,
+			"pred_word": "NamĐịnh",
+			"confidence": 0.44690924882888794,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["NamĐịnh", 0.4469],
+				["xảrác", 0.0092],
+				["nấunướng", 0.0076],
+				["nhẹnhàng", 0.0061],
+				["tựvệ", 0.0049]
+			]
+		},
+		{
+			"filename": "D0529.mp4",
+			"label": "0(sốkhông)",
+			"region": "All",
+			"true_id": 0,
+			"pred_id": 931,
+			"pred_word": "diễnthuyết",
+			"confidence": 0.06976234912872314,
+			"is_correct": false,
+			"is_top5": true,
+			"top5": [
+				["diễnthuyết", 0.0698],
+				["0(sốkhông)", 0.0487],
+				["6", 0.0336],
+				["đánh", 0.0266],
+				["b", 0.0221]
+			]
+		},
+		{
+			"filename": "W01316.mp4",
+			"label": "đuathuyền",
+			"region": "All",
+			"true_id": 3055,
+			"pred_id": 3055,
+			"pred_word": "đuathuyền",
+			"confidence": 0.2793026566505432,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["đuathuyền", 0.2793],
+				["đôthị", 0.0419],
+				["KiênGiang", 0.0141],
+				["khurừng", 0.0087],
+				["tùgiam", 0.0077]
+			]
+		},
+		{
+			"filename": "D0330.mp4",
+			"label": "raungò/raumùi",
+			"region": "All",
+			"true_id": 2179,
+			"pred_id": 2179,
+			"pred_word": "raungò/raumùi",
+			"confidence": 0.9345765709877014,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["raungò/raumùi", 0.9346],
+				["tổchim", 0.0015],
+				["hoadâmbụt", 0.0014],
+				["sữarửamặt", 0.0012],
+				["quanđiểm", 0.001]
+			]
+		},
+		{
+			"filename": "W02383.mp4",
+			"label": "ngoặcđơn",
+			"region": "All",
+			"true_id": 1779,
+			"pred_id": 1779,
+			"pred_word": "ngoặcđơn",
+			"confidence": 0.489427775144577,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["ngoặcđơn", 0.4894],
+				["ngoặckép", 0.0113],
+				["chimchuyềncành", 0.0077],
+				["bốirối", 0.0069],
+				["lưới", 0.0058]
+			]
+		},
+		{
+			"filename": "W00833.mp4",
+			"label": "cốigiã",
+			"region": "All",
+			"true_id": 851,
+			"pred_id": 851,
+			"pred_word": "cốigiã",
+			"confidence": 0.0752372220158577,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["cốigiã", 0.0752],
+				["chợBếnThành", 0.0299],
+				["chiêng", 0.0226],
+				["cờtướng", 0.022],
+				["củcảitrắng", 0.0148]
+			]
+		},
+		{
+			"filename": "W02847T.mp4",
+			"label": "rằmtrungthu",
+			"region": "T",
+			"true_id": 2215,
+			"pred_id": 2215,
+			"pred_word": "rằmtrungthu",
+			"confidence": 0.9292476773262024,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["rằmtrungthu", 0.9292],
+				["sântrường", 0.0008],
+				["quảbầu", 0.0008],
+				["tàitrợ", 0.0006],
+				["rènsắt", 0.0003]
+			]
+		},
+		{
+			"filename": "W02786.mp4",
+			"label": "quầnâu",
+			"region": "All",
+			"true_id": 2160,
+			"pred_id": 2160,
+			"pred_word": "quầnâu",
+			"confidence": 0.7278256416320801,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["quầnâu", 0.7278],
+				["hôi", 0.0096],
+				["bạnấyyêutôi", 0.0068],
+				["cắtlôngmũi", 0.0055],
+				["giandối", 0.0038]
+			]
+		},
+		{
+			"filename": "W01214.mp4",
+			"label": "điềukhiển",
+			"region": "All",
+			"true_id": 3039,
+			"pred_id": 3039,
+			"pred_word": "điềukhiển",
+			"confidence": 0.7973593473434448,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["điềukhiển", 0.7974],
+				["đônglạnh", 0.0032],
+				["đuathuyền", 0.0021],
+				["đổimới", 0.0017],
+				["đỉnh", 0.0016]
+			]
+		},
+		{
+			"filename": "W02535.mp4",
+			"label": "nổibật",
+			"region": "All",
+			"true_id": 1981,
+			"pred_id": 1981,
+			"pred_word": "nổibật",
+			"confidence": 0.6871673464775085,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["nổibật", 0.6872],
+				["tàitrợ", 0.0041],
+				["quảlê", 0.0037],
+				["trà", 0.0035],
+				["rongbiển", 0.0024]
+			]
+		},
+		{
+			"filename": "W00340.mp4",
+			"label": "bộtgiặt",
+			"region": "All",
+			"true_id": 390,
+			"pred_id": 390,
+			"pred_word": "bộtgiặt",
+			"confidence": 0.4734676480293274,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["bộtgiặt", 0.4735],
+				["bêntrên", 0.0153],
+				["bánhgiầy", 0.0129],
+				["rangoài", 0.0121],
+				["giảivôđịch", 0.0075]
+			]
+		},
+		{
+			"filename": "W03371.mp4",
+			"label": "bùngbinh",
+			"region": "All",
+			"true_id": 269,
+			"pred_id": 269,
+			"pred_word": "bùngbinh",
+			"confidence": 0.7470993399620056,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["bùngbinh", 0.7471],
+				["cụctẩy", 0.0175],
+				["mời", 0.0037],
+				["phíchnước", 0.002],
+				["náonức", 0.0019]
+			]
+		},
+		{
+			"filename": "D0292.mp4",
+			"label": "nhảybaobố",
+			"region": "All",
+			"true_id": 1895,
+			"pred_id": 1895,
+			"pred_word": "nhảybaobố",
+			"confidence": 0.9550216197967529,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["nhảybaobố", 0.955],
+				["phòngthínghiệm", 0.001],
+				["phẫuthuậtchân", 0.0007],
+				["óc", 0.0006],
+				["xuyênViệt", 0.0006]
+			]
+		},
+		{
+			"filename": "D0194.mp4",
+			"label": "núithấp",
+			"region": "All",
+			"true_id": 1946,
+			"pred_id": 1946,
+			"pred_word": "núithấp",
+			"confidence": 0.893831729888916,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["núithấp", 0.8938],
+				["núicao", 0.0039],
+				["pháosáng", 0.002],
+				["thề", 0.0014],
+				["nướcmắm", 0.0014]
+			]
+		},
+		{
+			"filename": "W03059.mp4",
+			"label": "tách",
+			"region": "All",
+			"true_id": 2639,
+			"pred_id": 2639,
+			"pred_word": "tách",
+			"confidence": 0.9132299423217773,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["tách", 0.9132],
+				["rau", 0.0016],
+				["đòihỏi", 0.0013],
+				["rách", 0.0011],
+				["quảsầuriêng", 0.0008]
+			]
+		},
+		{
+			"filename": "W00509T.mp4",
+			"label": "chăn(cáichăn)",
+			"region": "T",
+			"true_id": 553,
+			"pred_id": 553,
+			"pred_word": "chăn(cáichăn)",
+			"confidence": 0.14656029641628265,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["chăn(cáichăn)", 0.1466],
+				["mâmcơm", 0.0866],
+				["cao(núi)", 0.0221],
+				["câytre", 0.0123],
+				["buộctóc", 0.0114]
+			]
+		},
+		{
+			"filename": "W03871.mp4",
+			"label": "vôý",
+			"region": "All",
+			"true_id": 2804,
+			"pred_id": 2740,
+			"pred_word": "tự(tựlàm)",
+			"confidence": 0.07121879607439041,
+			"is_correct": false,
+			"is_top5": true,
+			"top5": [
+				["tự(tựlàm)", 0.0712],
+				["vôý", 0.0303],
+				["họ(2người)(đạitừ)", 0.0272],
+				["chủnhiệm", 0.027],
+				["loàivật", 0.0233]
+			]
+		},
+		{
+			"filename": "W00816.mp4",
+			"label": "cổchân",
+			"region": "All",
+			"true_id": 860,
+			"pred_id": 860,
+			"pred_word": "cổchân",
+			"confidence": 0.9617393612861633,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["cổchân", 0.9617],
+				["khúckhuỷu", 0.0007],
+				["đầytớ", 0.0003],
+				["chócắn", 0.0003],
+				["anninh", 0.0003]
+			]
+		},
+		{
+			"filename": "D0334.mp4",
+			"label": "quyêngóp",
+			"region": "All",
+			"true_id": 2101,
+			"pred_id": 2101,
+			"pred_word": "quyêngóp",
+			"confidence": 0.41872209310531616,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["quyêngóp", 0.4187],
+				["QuảngTrị", 0.0118],
+				["raudền", 0.005],
+				["tháogỡ", 0.0048],
+				["rongbiển", 0.0039]
+			]
+		},
+		{
+			"filename": "W00539.mp4",
+			"label": "chấtthải",
+			"region": "All",
+			"true_id": 571,
+			"pred_id": 571,
+			"pred_word": "chấtthải",
+			"confidence": 0.9087163805961609,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["chấtthải", 0.9087],
+				["xíchđạo", 0.0013],
+				["hỗnsố", 0.0011],
+				["tạothành", 0.0007],
+				["mặc", 0.0007]
+			]
+		},
+		{
+			"filename": "D0422.mp4",
+			"label": "mụctiêu",
+			"region": "All",
+			"true_id": 1745,
+			"pred_id": 1745,
+			"pred_word": "mụctiêu",
+			"confidence": 0.9081960320472717,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["mụctiêu", 0.9082],
+				["cuốinăm", 0.0026],
+				["nguồngốc", 0.002],
+				["giấy", 0.0015],
+				["cungcấp", 0.0009]
+			]
+		},
+		{
+			"filename": "W01770.mp4",
+			"label": "khángcự",
+			"region": "All",
+			"true_id": 1361,
+			"pred_id": 1361,
+			"pred_word": "khángcự",
+			"confidence": 0.6180145144462585,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["khángcự", 0.618],
+				["lốcxoáy", 0.0086],
+				["chiahết", 0.0039],
+				["rìu", 0.0033],
+				["đènbáogiaothông", 0.0031]
+			]
+		},
+		{
+			"filename": "W02883.mp4",
+			"label": "rútgọn",
+			"region": "All",
+			"true_id": 2200,
+			"pred_id": 2200,
+			"pred_word": "rútgọn",
+			"confidence": 0.8729047179222107,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["rútgọn", 0.8729],
+				["kia", 0.0058],
+				["thựcsự", 0.0021],
+				["sốchín", 0.0017],
+				["rơi", 0.0013]
+			]
+		},
+		{
+			"filename": "W01234.mp4",
+			"label": "đoán",
+			"region": "All",
+			"true_id": 3050,
+			"pred_id": 3050,
+			"pred_word": "đoán",
+			"confidence": 0.25743263959884644,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["đoán", 0.2574],
+				["bạngái", 0.0763],
+				["vôýthức", 0.0667],
+				["vikhuẩn", 0.0229],
+				["đihọc", 0.0086]
+			]
+		},
+		{
+			"filename": "W00182.mp4",
+			"label": "BắcGiang",
+			"region": "All",
+			"true_id": 42,
+			"pred_id": 42,
+			"pred_word": "BắcGiang",
+			"confidence": 0.9501605033874512,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["BắcGiang", 0.9502],
+				["đènđỏ", 0.0006],
+				["ẩmmốc", 0.0006],
+				["vòngcung", 0.0006],
+				["lẫnlộn", 0.0005]
+			]
+		},
+		{
+			"filename": "W01262.mp4",
+			"label": "ĐôngNam",
+			"region": "All",
+			"true_id": 3011,
+			"pred_id": 3011,
+			"pred_word": "ĐôngNam",
+			"confidence": 0.8832177519798279,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["ĐôngNam", 0.8832],
+				["vikhuẩn", 0.0051],
+				["bắcnam", 0.0026],
+				["bànchảiđánhrăng", 0.0019],
+				["100", 0.0011]
+			]
+		},
+		{
+			"filename": "W01175.mp4",
+			"label": "đề-ca-mét(dam)",
+			"region": "All",
+			"true_id": 3178,
+			"pred_id": 3178,
+			"pred_word": "đề-ca-mét(dam)",
+			"confidence": 0.5818662047386169,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["đề-ca-mét(dam)", 0.5819],
+				["c", 0.0735],
+				["b", 0.014],
+				["đề-xi-mét(dm)", 0.0128],
+				["ĐôngNam", 0.0051]
+			]
+		},
+		{
+			"filename": "W00420.mp4",
+			"label": "caoquý",
+			"region": "All",
+			"true_id": 417,
+			"pred_id": 417,
+			"pred_word": "caoquý",
+			"confidence": 0.8802922964096069,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["caoquý", 0.8803],
+				["j", 0.0039],
+				["đồngtiền", 0.003],
+				["ngộnghĩnh", 0.0022],
+				["trungbình", 0.0008]
+			]
+		},
+		{
+			"filename": "W03124.mp4",
+			"label": "TâyNinh",
+			"region": "All",
+			"true_id": 128,
+			"pred_id": 128,
+			"pred_word": "TâyNinh",
+			"confidence": 0.86594557762146,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["TâyNinh", 0.8659],
+				["thấpnhất", 0.0129],
+				["pháosáng", 0.0027],
+				["TâyBắc", 0.0024],
+				["côgiáo", 0.0016]
+			]
+		},
+		{
+			"filename": "W00713.mp4",
+			"label": "chươngtrình",
+			"region": "All",
+			"true_id": 556,
+			"pred_id": 556,
+			"pred_word": "chươngtrình",
+			"confidence": 0.9220861792564392,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["chươngtrình", 0.9221],
+				["xươngrồng", 0.0018],
+				["đàngtrong", 0.001],
+				["câycổthụ", 0.0008],
+				["cuộngiấyvệsinh", 0.0007]
+			]
+		},
+		{
+			"filename": "W03355.mp4",
+			"label": "mụcđích",
+			"region": "All",
+			"true_id": 1746,
+			"pred_id": 1748,
+			"pred_word": "mỳtôm",
+			"confidence": 0.2989715039730072,
+			"is_correct": false,
+			"is_top5": true,
+			"top5": [
+				["mỳtôm", 0.299],
+				["mụcđích", 0.0422],
+				["hàngtrămnghìn", 0.0091],
+				["uốntóc", 0.0062],
+				["chuẩnbị", 0.0062]
+			]
+		},
+		{
+			"filename": "W03215.mp4",
+			"label": "thấphơn",
+			"region": "All",
+			"true_id": 2442,
+			"pred_id": 2442,
+			"pred_word": "thấphơn",
+			"confidence": 0.9754133224487305,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["thấphơn", 0.9754],
+				["sinhtố", 0.0013],
+				["thấpnhất", 0.0004],
+				["xăng-ti-mét-khối(cm3)", 0.0003],
+				["quận", 0.0003]
+			]
+		},
+		{
+			"filename": "W02956T.mp4",
+			"label": "sinhsản",
+			"region": "T",
+			"true_id": 2243,
+			"pred_id": 2243,
+			"pred_word": "sinhsản",
+			"confidence": 0.93192458152771,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["sinhsản", 0.9319],
+				["sinhđẻ", 0.0062],
+				["thamlam", 0.0011],
+				["thận", 0.0008],
+				["keokiệt", 0.0006]
+			]
+		},
+		{
+			"filename": "D0300.mp4",
+			"label": "tỉnhtáo",
+			"region": "All",
+			"true_id": 2715,
+			"pred_id": 2715,
+			"pred_word": "tỉnhtáo",
+			"confidence": 0.835560142993927,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["tỉnhtáo", 0.8356],
+				["đilạc(đường,rừng..)", 0.0066],
+				["riamép", 0.0031],
+				["chớpmắt", 0.0026],
+				["lạcquan", 0.0019]
+			]
+		},
+		{
+			"filename": "W02740.mp4",
+			"label": "quảhồng",
+			"region": "All",
+			"true_id": 2134,
+			"pred_id": 2134,
+			"pred_word": "quảhồng",
+			"confidence": 0.9430081248283386,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["quảhồng", 0.943],
+				["đạidiện", 0.0017],
+				["phẫuthuậtmũi", 0.0013],
+				["tâmthần", 0.0007],
+				["ngàyNgônngữkíhiệuQuốctế23/9", 0.0006]
+			]
+		},
+		{
+			"filename": "W02878.mp4",
+			"label": "ruộngbậcthang",
+			"region": "All",
+			"true_id": 2188,
+			"pred_id": 2188,
+			"pred_word": "ruộngbậcthang",
+			"confidence": 0.8203566670417786,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["ruộngbậcthang", 0.8204],
+				["sânnhà", 0.0066],
+				["ốmđau", 0.0055],
+				["chữacháy", 0.0015],
+				["sâu", 0.0013]
+			]
+		},
+		{
+			"filename": "W00225.mp4",
+			"label": "béo",
+			"region": "All",
+			"true_id": 237,
+			"pred_id": 237,
+			"pred_word": "béo",
+			"confidence": 0.9487320184707642,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["béo", 0.9487],
+				["ngoặcđơn", 0.001],
+				["hiệnnay", 0.0006],
+				["nhanhnhẹn", 0.0006],
+				["khoảngcách", 0.0006]
+			]
+		},
+		{
+			"filename": "W02276.mp4",
+			"label": "múa",
+			"region": "All",
+			"true_id": 1675,
+			"pred_id": 1675,
+			"pred_word": "múa",
+			"confidence": 0.933883011341095,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["múa", 0.9339],
+				["câytre", 0.0007],
+				["contrăn", 0.0006],
+				["héo", 0.0005],
+				["rễcọc", 0.0005]
+			]
+		},
+		{
+			"filename": "W03562.mp4",
+			"label": "trầnnhà",
+			"region": "All",
+			"true_id": 2592,
+			"pred_id": 2592,
+			"pred_word": "trầnnhà",
+			"confidence": 0.8038429617881775,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["trầnnhà", 0.8038],
+				["thiệpsinhnhật", 0.0036],
+				["bảnghọcsinh", 0.0031],
+				["vườnthú", 0.0021],
+				["hìnhvuông", 0.002]
+			]
+		},
+		{
+			"filename": "W00603.mp4",
+			"label": "chimchàomào",
+			"region": "All",
+			"true_id": 446,
+			"pred_id": 446,
+			"pred_word": "chimchàomào",
+			"confidence": 0.8352320790290833,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["chimchàomào", 0.8352],
+				["lồngchim", 0.0016],
+				["sừngtrâu", 0.0014],
+				["bắnsúng", 0.0013],
+				["BếnTre", 0.0011]
+			]
+		},
+		{
+			"filename": "W00186T.mp4",
+			"label": "bắnbi",
+			"region": "T",
+			"true_id": 333,
+			"pred_id": 333,
+			"pred_word": "bắnbi",
+			"confidence": 0.9469619989395142,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["bắnbi", 0.947],
+				["ngườinhận", 0.0008],
+				["ngượclại", 0.0007],
+				["thôngqua", 0.0006],
+				["giấy", 0.0005]
+			]
+		},
+		{
+			"filename": "W01822.mp4",
+			"label": "khoe",
+			"region": "All",
+			"true_id": 1337,
+			"pred_id": 1337,
+			"pred_word": "khoe",
+			"confidence": 0.916449248790741,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["khoe", 0.9164],
+				["lauchùi", 0.0012],
+				["langthang", 0.0008],
+				["vẫn", 0.0007],
+				["đèo", 0.0007]
+			]
+		},
+		{
+			"filename": "W01321.mp4",
+			"label": "đunnấu",
+			"region": "All",
+			"true_id": 3058,
+			"pred_id": 3058,
+			"pred_word": "đunnấu",
+			"confidence": 0.1458122730255127,
+			"is_correct": true,
+			"is_top5": true,
+			"top5": [
+				["đunnấu", 0.1458],
+				["cầuthủ", 0.0144],
+				["ủng", 0.01],
+				["máyin", 0.0092],
+				["đầy", 0.0074]
+			]
+		}
+	]
+}

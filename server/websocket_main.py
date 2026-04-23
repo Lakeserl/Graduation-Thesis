@@ -1,5 +1,5 @@
 import asyncio
-from app.config.sign_connnect_server import SignConnectServer
+from app.config.sign_connect_server import SignConnectServer
 
 if __name__ == "__main__":
     server = SignConnectServer()

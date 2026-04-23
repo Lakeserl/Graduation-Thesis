@@ -142,7 +142,6 @@ pip install -r requirements.txt
 
 Environment variables are loaded via `python-dotenv` (`load_dotenv()` in `settings.py` and `config.py`), so you can keep them in a `.env` file in `server/`.
 
-
 ### 3. Run the WebSocket Signaling Server
 
 The WebSocket server is started from `websocket_main.py`:

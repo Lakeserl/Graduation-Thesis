@@ -1,0 +1,142 @@
+// Sign Connect Database Schema
+generator client {
+    provider = "prisma-client-js"
+    output   = "../../.prisma/generated" // Root directory for generated client
+}
+
+datasource db {
+    provider = "postgresql"
+}
+
+model User {
+    userId    String   @unique
+    email     String?
+    firstName String
+    lastName  String
+    avatar    String?
+    bio       String?
+    area      UserArea?
+    createdAt DateTime @default(now())
+    lastSeen  DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    // Relationships
+    sentFriendRequests     Friendship[] @relation("SentRequests")
+    receivedFriendRequests Friendship[] @relation("ReceivedRequests")
+    sentMessages           Message[]    @relation("SentMessages")
+    receivedMessages       Message[]    @relation("ReceivedMessages")
+    callLogs               CallLog[]
+
+    conversationsAsUser1 Conversation[] @relation("User1Conversations")
+    conversationsAsUser2 Conversation[] @relation("User2Conversations")
+}
+
+enum UserArea {
+    Nam
+    Trung
+    Bac
+}
+
+enum FriendshipStatus {
+    PENDING
+    ACCEPTED
+    REJECTED
+    BLOCKED
+    BE_BLOCKED // Virtual status to indicate the user is blocked by the other party
+}
+
+model Friendship {
+    id        String           @id @default(uuid())
+    status    FriendshipStatus @default(PENDING)
+    createdAt DateTime         @default(now())
+    updatedAt DateTime         @updatedAt
+
+    senderId String
+    sender   User   @relation("SentRequests", fields: [senderId], references: [userId], onDelete: Cascade)
+
+    receiverId String
+    receiver   User   @relation("ReceivedRequests", fields: [receiverId], references: [userId], onDelete: Cascade)
+
+    @@unique([senderId, receiverId])
+    @@index([senderId])
+    @@index([receiverId])
+    @@index([status])
+}
+
+enum MessageType {
+    TEXT
+    IMAGE
+    VIDEO
+    CALL
+    SYSTEM
+}
+
+model Message {
+    id        String      @id @default(uuid())
+    content   String?
+    type      MessageType @default(TEXT)
+    isRead    Boolean     @default(false)
+    createdAt DateTime    @default(now())
+    updatedAt DateTime    @updatedAt
+
+    senderId String
+    sender   User   @relation("SentMessages", fields: [senderId], references: [userId], onDelete: Cascade)
+
+    receiverId String
+    receiver   User   @relation("ReceivedMessages", fields: [receiverId], references: [userId], onDelete: Cascade)
+
+    callLogId String?  @unique
+    callLog   CallLog? @relation("CallMessage", fields: [callLogId], references: [id])
+
+    conversationAsLatest Conversation? @relation("LastMessage")
+
+    @@index([senderId])
+    @@index([receiverId])
+    @@index([createdAt])
+}
+
+enum CallStatus {
+    CANCELLED
+    MISSED
+    ANSWERED
+    DECLINED
+    COMPLETED
+    FAILED
+}
+
+model CallLog {
+    id        String     @id @default(uuid())
+    status    CallStatus @default(MISSED)
+    startedAt DateTime   @default(now())
+    endedAt   DateTime?
+    createdAt DateTime   @default(now())
+
+    callerId String
+    caller   User   @relation(fields: [callerId], references: [userId], onDelete: Cascade)
+
+    receiverId String
+
+    message Message? @relation("CallMessage")
+
+    @@index([callerId])
+    @@index([receiverId])
+    @@index([startedAt])
+}
+
+model Conversation {
+    user1Id String
+    user1   User   @relation("User1Conversations", fields: [user1Id], references: [userId], onDelete: Cascade)
+
+    user2Id String
+    user2   User   @relation("User2Conversations", fields: [user2Id], references: [userId], onDelete: Cascade)
+
+    lastMessageId String?  @unique
+    lastMessage   Message? @relation("LastMessage", fields: [lastMessageId], references: [id])
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@unique([user1Id, user2Id])
+    @@index([user1Id])
+    @@index([user2Id])
+}

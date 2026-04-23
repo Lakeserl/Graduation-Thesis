@@ -1,6 +1,6 @@
 from dataclasses import field, dataclass
 from datetime import datetime
-from typing import List, Set
+from typing import Set
 
 
 @dataclass

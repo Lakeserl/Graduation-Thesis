@@ -1,0 +1,89 @@
+# =============================================================================
+# CODE QUALITY CHECKS - GitHub Actions Workflow
+# =============================================================================
+# This workflow runs the same quality checks as the pre-commit hook, but in CI.
+# It ensures that all code pushed to the repository meets quality standards.
+#
+# Triggers:
+#   - Push to main or develop branches
+#   - Pull requests targeting main or develop branches
+#
+# Jobs:
+#   1. ESLint - Checks code for linting errors
+#   2. Prettier - Verifies code formatting
+#   3. TypeScript - Type checking
+#   4. Build - Ensures the project compiles successfully
+#
+# If any check fails, the workflow will fail and block merging (if required).
+# =============================================================================
+
+name: Code Quality Checks
+
+on:
+  push:
+    branches: [main, FrontendWithWebsocket]
+  pull_request:
+    branches: [main, FrontendWithWebsocket]
+
+jobs:
+  quality-checks:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [22.x]
+
+    env:
+      POSTGRES_URI: postgresql://ci:ci@localhost:5432/ci # Example connection string for CI database
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_YmFzaWMtY29nby04OC5jbGVyay5hY2NvdW50cy5kZXYk # Example publishable key for Clerk in CI
+      CLERK_SECRET_KEY: sk_test_Z3Jld2N1bHVzLWNvcmEtNzMuY2xlcmsuYWNjb3VudHMuZGV2JA # Example secret key for Clerk in CI
+      NEXT_PUBLIC_CLERK_SIGN_IN_URL: /sign-in # Example sign-in URL for Clerk in CI
+      NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL: /signing # Example fallback redirect URL for sign-in in CI
+      NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL: /signing # Example fallback redirect URL for sign-up in CI
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true # Force JavaScript actions to use Node.js 24 for compatibility
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm run prisma:generate
+
+      # Check 1: Run ESLint to find code quality issues
+      - name: Run ESLint
+        run: pnpm run lint
+
+      # Check 2: Verify code formatting with Prettier
+      - name: Check code formatting
+        run: pnpm run format:check
+
+      # Check 3: Run TypeScript type checking
+      - name: Run TypeScript type check
+        run: pnpm run type-check
+
+      # Check 4: Test that the project builds successfully
+      - name: Test build
+        run: pnpm run build
+
+      # Upload build artifacts if the build fails (for debugging)
+      - name: Upload build artifacts (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: .next/
+          retention-days: 7

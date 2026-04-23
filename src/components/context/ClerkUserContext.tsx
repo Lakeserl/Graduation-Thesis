@@ -1,0 +1,142 @@
+'use client';
+
+import { getUserPreloadRecognition } from '@/lib/api/backend.api';
+import { useAuth, useUser } from '@clerk/nextjs';
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useState,
+} from 'react';
+import { UserArea } from '../../../.prisma/generated';
+
+type AppUserContextValue = {
+	user:
+		| ({
+				bio?: string;
+				area?: UserArea;
+				/** null = not asked yet; true/false = user answered */
+				isPreloadRecognitionDismissed: boolean | null;
+				/** Whether the user has completed body calibration */
+				isCalibrated: boolean | null;
+				/** Whether the user has completed sign-language fine-tuning */
+				isFineTuned: boolean | null;
+		  } & ReturnType<typeof useUser>['user'])
+		| null;
+	isPreloadRecognitionLoading: boolean;
+	setIsPreloadRecognitionDismissed: (
+		isDismissed: boolean | null
+	) => Promise<void>;
+};
+
+const UserContext = createContext<AppUserContextValue | null>(null);
+
+export function ClerkUserProvider({ children }: { children: React.ReactNode }) {
+	const { user } = useUser();
+	const { getToken } = useAuth();
+
+	const [isPreloadRecognitionLoading, setIsPreloadRecognitionLoading] =
+		useState(true);
+	const [preloadRecognition, setPreloadRecognition] = useState<{
+		isCalibrated: boolean | null;
+		isFineTuned: boolean | null;
+	}>({
+		isCalibrated: null,
+		isFineTuned: null,
+	});
+
+	/**
+	 * Fetch user profile data and update preloadRecognition state
+	 */
+	useEffect(() => {
+		const fetchPreloadRecognition = async () => {
+			if (!user) return;
+			const token = await getToken();
+			if (!token) return;
+
+			try {
+				const res = await getUserPreloadRecognition({
+					userId: user.id,
+					token: token,
+				});
+				if (!res.ok) throw new Error(res.statusText || res.status.toString());
+				const data = await res.json();
+
+				setPreloadRecognition({
+					isCalibrated: data.is_calibrated,
+					isFineTuned: data.is_finetuned,
+				});
+			} catch (error) {
+				console.error(
+					'[ClerkUserContext] Failed to fetch user profile preload recognition',
+					error
+				);
+			} finally {
+				setIsPreloadRecognitionLoading(false);
+			}
+		};
+
+		fetchPreloadRecognition();
+	}, [user, getToken]);
+
+	const appUser = useMemo(() => {
+		if (!user) return null;
+		const unsafeBio = user.unsafeMetadata?.bio;
+		const publicArea = user.publicMetadata?.area;
+		const unsafeIsPreloadRecognitionDismissed =
+			user.unsafeMetadata?.isPreloadRecognitionDismissed ?? null;
+
+		return {
+			...user,
+			bio: typeof unsafeBio === 'string' ? unsafeBio : '',
+			area: publicArea as UserArea | undefined,
+			isPreloadRecognitionDismissed: unsafeIsPreloadRecognitionDismissed as
+				| boolean
+				| null,
+			isCalibrated: preloadRecognition.isCalibrated,
+			isFineTuned: preloadRecognition.isFineTuned,
+		} as NonNullable<AppUserContextValue['user']>;
+	}, [user, preloadRecognition]);
+
+	const setIsPreloadRecognitionDismissed = useCallback(
+		async (isDismissed: boolean | null) => {
+			if (!user) return;
+			try {
+				await user.update({
+					unsafeMetadata: {
+						...user.unsafeMetadata,
+						isPreloadRecognitionDismissed: isDismissed,
+					},
+				});
+			} catch (error) {
+				console.error(
+					'[ClerkUserContext] Failed to update isPreloadRecognitionDismissed',
+					error
+				);
+			}
+		},
+		[user]
+	);
+
+	return (
+		<UserContext.Provider
+			value={{
+				user: appUser,
+				isPreloadRecognitionLoading,
+				setIsPreloadRecognitionDismissed,
+			}}
+		>
+			{children}
+		</UserContext.Provider>
+	);
+}
+
+export function useClerkUser() {
+	const ctx = useContext(UserContext);
+	if (!ctx) {
+		throw new Error('useClerkUser must be used inside ClerkUserProvider');
+	}
+	return ctx;
+}

@@ -1,0 +1,13 @@
+{
+	"user_id": "demo_user",
+	"region": "bac",
+	"shoulder_width_mean": 0.45549656919591014,
+	"shoulder_width_std": 0.0027939134736893337,
+	"arm_length_mean": 0.984130344848814,
+	"is_calibrated": true,
+	"is_finetuned": true,
+	"calibrated_at": "2026-04-03 15:41:10",
+	"finetuned_at": "2026-04-03 15:41:28",
+	"finetune_accuracy": 0.0,
+	"model_path": "app/models/users/vsl_bilstm_bac_demo_user.pth"
+}
