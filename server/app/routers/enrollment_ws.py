@@ -123,10 +123,17 @@ async def _recv(ws: WebSocket, timeout: float = MSG_TIMEOUT) -> Optional[dict]:
 def _cleanup_samples(manager: UserEnrollmentManager, user_id: str):
     import shutil
     from pathlib import Path
-    samples_dir = Path(manager.cfg.user_profile_dir) / user_id / 'samples'
+    from app.utils.path_safety import resolve_within, safe_path_segment
+
+    try:
+        safe_uid = safe_path_segment(user_id, 'user_id')
+        samples_dir = resolve_within(Path(manager.cfg.user_profile_dir), safe_uid, 'samples')
+    except ValueError as exc:
+        logger.warning('Skipping sample cleanup for unsafe user_id=%r: %s', user_id, exc)
+        return
     if samples_dir.exists():
         shutil.rmtree(samples_dir)
-        logger.info(f'  🧹 Cleaned samples for {user_id} (session aborted)')
+        logger.info(f'  🧹 Cleaned samples for {safe_uid} (session aborted)')
 
 
 async def _wait_for_start(ws: WebSocket):

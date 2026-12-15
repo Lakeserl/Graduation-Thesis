@@ -34,12 +34,20 @@ jobs:
             app/main.py \
             app/observability.py \
             app/routers/vsl_v1.py \
+            app/routers/vsl_ws.py \
+            app/routers/enrollment.py \
+            app/routers/enrollment_ws.py \
             app/services/gloss_to_sentence.py \
-            tests/unit/test_observability_and_llm.py
+            app/utils/path_safety.py \
+            tests/unit/test_observability_and_llm.py \
+            tests/unit/test_security_and_path_safety.py
 
       - name: Run dependency-light unit tests
         run: |
-          python -m unittest tests/unit/test_observability_and_llm.py -v
+          python -m unittest \
+            tests/unit/test_observability_and_llm.py \
+            tests/unit/test_security_and_path_safety.py \
+            -v
 
   rust-checks:
     runs-on: ubuntu-latest

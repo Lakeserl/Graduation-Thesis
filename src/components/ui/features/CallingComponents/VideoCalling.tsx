@@ -397,9 +397,7 @@ export function VideoCalling({
 						captureCanvasRef.current = canvas;
 					}
 					const cw = CAPTURE_WIDTH;
-					const ch = Math.round(
-						(video.videoHeight / video.videoWidth) * cw
-					);
+					const ch = Math.round((video.videoHeight / video.videoWidth) * cw);
 					if (canvas.width !== cw) canvas.width = cw;
 					if (canvas.height !== ch) canvas.height = ch;
 					const cctx = canvas.getContext('2d');

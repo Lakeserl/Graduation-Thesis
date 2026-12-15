@@ -18,13 +18,15 @@ export async function GET(request: NextRequest) {
 		);
 	}
 
-	// In development, return the key directly to avoid token quota issues.
-	if (process.env.NODE_ENV === 'development') {
-		return Response({ key: apiKey });
-	}
-
 	const user = await currentUser();
 	if (!user) return UnauthorizedResponse();
+
+	// In development, return the key directly to avoid token quota issues (still requires auth).
+	if (process.env.NODE_ENV === 'development') {
+		const devResponse = Response({ key: apiKey });
+		devResponse.headers.set('Cache-Control', 'no-store');
+		return devResponse;
+	}
 
 	const deepgram = createClient(apiKey);
 

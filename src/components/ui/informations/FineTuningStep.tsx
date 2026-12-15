@@ -296,7 +296,9 @@ export function FineTuningStep({
 								setPhase('collecting');
 							} else if (payload.attempt > 1) {
 								// Tự động start cho các lần 2, 3 của cùng một từ
-								console.log(`[VSL/FineTune] Auto-starting attempt ${payload.attempt}`);
+								console.log(
+									`[VSL/FineTune] Auto-starting attempt ${payload.attempt}`
+								);
 								ws.send(JSON.stringify({ type: 'start' }));
 								setPhase('learning');
 							}

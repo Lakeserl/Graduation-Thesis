@@ -37,6 +37,12 @@ from app.pipelines.preprocess import (
     preprocess_window,
 )
 
+from app.utils.path_safety import (
+    matches_user_artifact_name as _matches_user_artifact_name,
+    resolve_within as _resolve_within,
+    safe_path_segment as _safe_path_segment,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -414,7 +420,7 @@ class ModelFineTuner:
                 f"Train model v3 trước!"
             )
 
-        ckpt      = torch.load(base_model_path, map_location=self.device)
+        ckpt      = torch.load(base_model_path, map_location=self.device, weights_only=False)
         label_map = ckpt['label_map']
         bg_id     = ckpt.get('background_class_id', len(label_map) - 1)
         config    = ckpt.get('config', {})
@@ -550,7 +556,7 @@ class UserEnrollmentManager:
         base_model_path = Path(self.cfg.base_model_dir) / f'vsl_bilstm_{region}_best.pth'
         if _TORCH_AVAILABLE and torch is not None and base_model_path.exists():
             try:
-                ckpt = torch.load(base_model_path, map_location='cpu')
+                ckpt = torch.load(base_model_path, map_location='cpu', weights_only=False)
                 return resolve_checkpoint_target_frames(ckpt.get('config', {}))
             except Exception:
                 pass
@@ -667,52 +673,61 @@ class UserEnrollmentManager:
         Purge all local enrollment profiles, samples, and personalized user models
         matching `user_id` (used by reset and Apple/Google Play account deletion).
         """
+        safe_uid = _safe_path_segment(user_id, 'user_id')
         deleted_profiles = 0
         deleted_models = 0
 
         profile_dir = Path(self.cfg.user_profile_dir)
         if profile_dir.exists():
-            # Remove <user_id>.json and any <user_id>* files/dirs (including samples dir)
-            for p in list(profile_dir.glob(f'{user_id}*')):
-                if p.is_dir():
-                    shutil.rmtree(p, ignore_errors=True)
-                    deleted_profiles += 1
-                elif p.is_file():
-                    p.unlink(missing_ok=True)
-                    deleted_profiles += 1
+            # Delete ONLY exact `<safe_uid>.json` and `<safe_uid>/` (never prefix-match other users)
+            profile_file = _resolve_within(profile_dir, f'{safe_uid}.json')
+            if profile_file.is_file():
+                profile_file.unlink(missing_ok=True)
+                deleted_profiles += 1
+
+            user_dir = _resolve_within(profile_dir, safe_uid)
+            if user_dir.is_dir():
+                shutil.rmtree(user_dir, ignore_errors=True)
+                deleted_profiles += 1
 
         model_dir = Path(self.cfg.user_model_dir)
         if model_dir.exists():
-            for m in list(model_dir.glob(f'*{user_id}*')):
-                if m.is_file():
-                    m.unlink(missing_ok=True)
+            # Match exact `<safe_uid>.<ext>` or `<safe_uid>_<suffix>` boundary (never `user_1` matching `user_10`)
+            for entry in list(model_dir.iterdir()):
+                if not _matches_user_artifact_name(entry.name, safe_uid):
+                    continue
+                if entry.is_file():
+                    entry.unlink(missing_ok=True)
                     deleted_models += 1
-                elif m.is_dir():
-                    shutil.rmtree(m, ignore_errors=True)
+                elif entry.is_dir():
+                    shutil.rmtree(entry, ignore_errors=True)
                     deleted_models += 1
 
         logger.info(
-            f"  🗑️  Deleted profile + models for {user_id} "
+            f"  🗑️  Deleted profile + models for {safe_uid} "
             f"(profiles={deleted_profiles}, models={deleted_models})"
         )
         return {'deleted_profiles': deleted_profiles, 'deleted_models': deleted_models}
 
     def save_sample(self, user_id: str, word: str, landmarks_seq: list):
         """Lưu 1 sample landmarks cho 1 từ vào disk."""
-        samples_dir = Path(self.cfg.user_profile_dir) / user_id / 'samples'
+        safe_uid = _safe_path_segment(user_id, 'user_id')
+        safe_word = _safe_path_segment(word, 'word')
+        samples_dir = _resolve_within(Path(self.cfg.user_profile_dir), safe_uid, 'samples')
         samples_dir.mkdir(parents=True, exist_ok=True)
-        word_dir = samples_dir / word
+        word_dir = _resolve_within(samples_dir, safe_word)
         word_dir.mkdir(exist_ok=True)
         existing = list(word_dir.glob('*.json'))
         idx = len(existing)
         sample_path = word_dir / f'attempt_{idx}.json'
         with open(sample_path, 'w', encoding='utf-8') as f:
             json.dump(landmarks_seq, f)
-        logger.info(f"  💾 Saved sample {word}/attempt_{idx} for {user_id}")
+        logger.info(f"  💾 Saved sample {safe_word}/attempt_{idx} for {safe_uid}")
 
     def get_collected_samples(self, user_id: str) -> List[tuple]:
         """Trả về list (word, attempt_path) của tất cả samples đã collect."""
-        samples_dir = Path(self.cfg.user_profile_dir) / user_id / 'samples'
+        safe_uid = _safe_path_segment(user_id, 'user_id')
+        samples_dir = _resolve_within(Path(self.cfg.user_profile_dir), safe_uid, 'samples')
         if not samples_dir.exists():
             return []
         results = []
@@ -723,14 +738,16 @@ class UserEnrollmentManager:
         return results
 
     def _save_profile(self, profile: UserProfile):
-        path = Path(self.cfg.user_profile_dir) / f'{profile.user_id}.json'
+        safe_uid = _safe_path_segment(profile.user_id, 'user_id')
+        path = _resolve_within(Path(self.cfg.user_profile_dir), f'{safe_uid}.json')
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(profile.to_dict(), f, ensure_ascii=False, indent=2)
         logger.info(f"  💾 Saved profile: {path}")
 
     def _load_profile(self, user_id: str) -> UserProfile:
-        path = Path(self.cfg.user_profile_dir) / f'{user_id}.json'
+        safe_uid = _safe_path_segment(user_id, 'user_id')
+        path = _resolve_within(Path(self.cfg.user_profile_dir), f'{safe_uid}.json')
         if not path.exists():
             raise FileNotFoundError(f"Profile không thấy: {path}")
         with open(path, encoding='utf-8') as f:

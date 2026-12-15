@@ -77,9 +77,11 @@ def verify_clerk_token(token: str) -> Dict:
             VerifyTokenOptions(secret_key=secret_key),
         )
     except TokenVerificationError as e:
+        reason = getattr(e, "reason", None)
+        reason_str = reason.value[0] if reason and hasattr(reason, "value") else "invalid"
         raise HTTPException(
             status_code=401,
-            detail=f"Unauthorized: {e.args[0]} (reason={e.reason.value[0]})",
+            detail=f"Unauthorized: {e.args[0]} (reason={reason_str})",
         )
     except Exception as e:
         raise HTTPException(
@@ -175,15 +177,15 @@ async def vsl_websocket(
         await websocket.close()
         return
 
-    await websocket.send_json({
-        'type'        : 'status',
-        'status'      : 'ready',
-        'region'      : region,
-        'session_id'  : session.session_id,
-        'personalized': personalized,
-    })
-
     try:
+        await websocket.send_json({
+            'type'        : 'status',
+            'status'      : 'ready',
+            'region'      : region,
+            'session_id'  : session.session_id,
+            'personalized': personalized,
+        })
+
         while True:
             data = await asyncio.wait_for(
                 websocket.receive_bytes(),

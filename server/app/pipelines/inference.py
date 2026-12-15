@@ -481,7 +481,7 @@ class ModelBundle:
 
         path = model_path or resolve_model_path(region)
         dev = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        ckpt = torch.load(path, map_location=dev)
+        ckpt = torch.load(path, map_location=dev, weights_only=False)
 
         if "label_map" not in ckpt:
             raise ValueError("Checkpoint không có label_map. Dùng model train từ train_v3.py!")

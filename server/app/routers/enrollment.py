@@ -39,6 +39,8 @@ from app.pipelines.user_enrollment import (
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/api/enrollment', tags=['enrollment'])
 
+MAX_CALIBRATION_VIDEO_BYTES = 50 * 1024 * 1024  # 50 MB upload cap
+
 # Global enrollment manager
 _manager: Optional[UserEnrollmentManager] = None
 
@@ -102,14 +104,28 @@ async def calibrate_body(
     if region not in ('bac', 'nam', 'trung', 'all'):
         raise HTTPException(400, f"Invalid region: {region}")
 
-    with tempfile.NamedTemporaryFile(suffix='.mp4', delete=False) as tmp:
-        tmp.write(await video.read())
-        tmp_path = tmp.name
-
+    tmp_path: Optional[str] = None
+    total_bytes = 0
     try:
+        with tempfile.NamedTemporaryFile(suffix='.mp4', delete=False) as tmp:
+            tmp_path = tmp.name
+            while True:
+                chunk = await video.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_CALIBRATION_VIDEO_BYTES:
+                    raise HTTPException(
+                        413,
+                        f"Video exceeds maximum size of {MAX_CALIBRATION_VIDEO_BYTES // (1024 * 1024)}MB",
+                    )
+                tmp.write(chunk)
+        if total_bytes == 0:
+            raise HTTPException(400, 'Empty video upload')
         frames = await asyncio.to_thread(_extract_frames_from_video, tmp_path, 900)
     finally:
-        os.unlink(tmp_path)
+        if tmp_path and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
     if len(frames) < 30:
         raise HTTPException(400, 'Video quá ngắn. Cần ít nhất ~30 frames.')
@@ -159,6 +175,8 @@ async def submit_sign_sample(
 
     try:
         manager.save_sample(user_id, word, landmarks_seq)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     except Exception as e:
         raise HTTPException(500, f"Failed to save sample: {e}")
 

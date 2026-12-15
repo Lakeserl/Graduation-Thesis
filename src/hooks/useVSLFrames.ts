@@ -4,11 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from '@clerk/nextjs';
 
-import type {
-	VSLStatus,
-	VSLWord,
-	WordCallback,
-} from '@/hooks/useVSLLandmarks';
+import type { VSLStatus, VSLWord, WordCallback } from '@/hooks/useVSLLandmarks';
 
 // ─── Re-exported types ──────────────────────────────────────────────────────────
 // Types live in useVSLLandmarks (still imported by SocketContext / Contants).
@@ -54,17 +50,27 @@ const MAX_RECONNECT_ATTEMPTS = 5;
  * `useHolisticCamera` (MediaPipe Tasks) introduced. Recognised words are pushed
  * back via the `onWord` callback.
  */
-export function useVSLFrames({ enabled, onWord, onError }: UseVSLFramesOptions) {
+export function useVSLFrames({
+	enabled,
+	onWord,
+	onError,
+}: UseVSLFramesOptions) {
 	const { getToken } = useAuth();
 	const [status, setStatus] = useState<VSLStatus>('idle');
 
 	// Refs to avoid stale closures inside WebSocket callbacks.
+	const statusRef = useRef<VSLStatus>('idle');
 	const wsRef = useRef<WebSocket | null>(null);
 	const keepAliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const reconnectCountRef = useRef(0);
 	const onWordRef = useRef(onWord);
 	const onErrorRef = useRef(onError);
+
+	const updateStatus = useCallback((next: VSLStatus) => {
+		statusRef.current = next;
+		setStatus(next);
+	}, []);
 
 	useEffect(() => {
 		onWordRef.current = onWord;
@@ -95,30 +101,28 @@ export function useVSLFrames({ enabled, onWord, onError }: UseVSLFramesOptions) 
 			}
 			wsRef.current = null;
 		}
-
-		setStatus('idle');
-		console.log('[VSL] Frame connection closed');
 	}, []);
 
 	// ── Main effect — connect / disconnect ─────────────────────────────────────
 
 	useEffect(() => {
 		if (!enabled) {
-			queueMicrotask(() => teardown());
-			queueMicrotask(() => setStatus('idle'));
+			teardown();
+			queueMicrotask(() => updateStatus('idle'));
 			return;
 		}
 
-		queueMicrotask(() => setStatus('connecting'));
+		queueMicrotask(() => updateStatus('connecting'));
 		let cancelled = false;
 
 		const connect = async () => {
 			if (cancelled) return;
 
 			const token = await getToken();
+			if (cancelled) return;
 			if (!token) {
 				onErrorRef.current?.('Authentication token is null');
-				setStatus('idle');
+				updateStatus('idle');
 				return;
 			}
 
@@ -127,14 +131,16 @@ export function useVSLFrames({ enabled, onWord, onError }: UseVSLFramesOptions) 
 			wsRef.current = ws;
 
 			ws.onopen = () => {
-				if (cancelled) {
+				if (cancelled || wsRef.current !== ws) {
 					ws.close();
 					return;
 				}
 				reconnectCountRef.current = 0;
-				setStatus('connected');
-				console.log('[VSL] Frame WebSocket connected');
+				updateStatus('connected');
 
+				if (keepAliveRef.current) {
+					clearInterval(keepAliveRef.current);
+				}
 				// Keep-alive: 1 byte that the server safely discards.
 				keepAliveRef.current = setInterval(() => {
 					if (ws.readyState !== WebSocket.OPEN) return;
@@ -143,14 +149,14 @@ export function useVSLFrames({ enabled, onWord, onError }: UseVSLFramesOptions) 
 			};
 
 			ws.onmessage = (event) => {
+				if (cancelled || wsRef.current !== ws) return;
 				try {
 					const msg = JSON.parse(event.data as string);
 
 					switch (msg.type) {
 						case 'status':
 							if (msg.status === 'ready') {
-								setStatus('ready');
-								console.log(`[VSL] Ready | region=${msg.region}`);
+								updateStatus('ready');
 							}
 							break;
 
@@ -174,7 +180,7 @@ export function useVSLFrames({ enabled, onWord, onError }: UseVSLFramesOptions) 
 			};
 
 			ws.onclose = (event) => {
-				if (cancelled) return;
+				if (cancelled || wsRef.current !== ws) return;
 
 				wsRef.current = null;
 
@@ -183,31 +189,24 @@ export function useVSLFrames({ enabled, onWord, onError }: UseVSLFramesOptions) 
 					keepAliveRef.current = null;
 				}
 
-				console.log(
-					`[VSL] Frame WebSocket closed: code=${event.code} reason=${event.reason}`
-				);
-
 				// Application-level close codes (4xxx) — do not reconnect.
 				if (event.code >= 4000) {
 					onErrorRef.current?.(
 						`Connection rejected (code ${event.code}): ${event.reason}`
 					);
-					setStatus('idle');
+					updateStatus('idle');
 					return;
 				}
 
 				if (reconnectCountRef.current < MAX_RECONNECT_ATTEMPTS) {
 					reconnectCountRef.current += 1;
 					const delay = RECONNECT_DELAY_MS * reconnectCountRef.current;
-					console.log(
-						`[VSL] Reconnecting in ${delay}ms (attempt ${reconnectCountRef.current}/${MAX_RECONNECT_ATTEMPTS})`
-					);
-					setStatus('connecting');
+					updateStatus('connecting');
 					reconnectTimerRef.current = setTimeout(connect, delay);
 				} else {
 					console.warn('[VSL] Max reconnect attempts reached — giving up');
 					onErrorRef.current?.('Max reconnect attempts reached');
-					setStatus('idle');
+					updateStatus('idle');
 				}
 			};
 
@@ -221,20 +220,20 @@ export function useVSLFrames({ enabled, onWord, onError }: UseVSLFramesOptions) 
 		return () => {
 			cancelled = true;
 			teardown();
-			setStatus('idle');
+			updateStatus('idle');
 		};
-	}, [enabled, teardown, getToken]);
+	}, [enabled, teardown, getToken, updateStatus]);
 
 	// ── Send a JPEG frame — call this on a throttle (~10-15 fps) ────────────────
 
-	const sendFrame = useCallback(
-		(data: Blob) => {
-			if (wsRef.current?.readyState !== WebSocket.OPEN || status !== 'ready')
-				return;
-			wsRef.current?.send(data);
-		},
-		[status]
-	);
+	const sendFrame = useCallback((data: Blob) => {
+		if (
+			wsRef.current?.readyState !== WebSocket.OPEN ||
+			statusRef.current !== 'ready'
+		)
+			return;
+		wsRef.current.send(data);
+	}, []);
 
 	return { status, sendFrame };
 }
