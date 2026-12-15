@@ -17,8 +17,10 @@ import os
 from typing import Dict, Optional
 
 import numpy as np
-from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
+
+from app.utils.auth_helpers import resolve_http_token, resolve_ws_token
 
 from app.pipelines.inference import (
     InferenceConfig,
@@ -145,13 +147,19 @@ def _decode_jpeg(data: bytes) -> Optional[np.ndarray]:
 @router.websocket('/ws/vsl')
 async def vsl_websocket(
     websocket: WebSocket,
-    token : str = Query(..., description='Clerk JWT token'),
+    token: Optional[str] = Query(default=None, description='Clerk JWT token (legacy fallback; prefer first-frame auth)'),
     region: str = Query('bac', description='bac | nam | trung'),
 ):
     await websocket.accept()
 
+    resolved_token = await resolve_ws_token(websocket, query_token=token)
+    if not resolved_token:
+        await websocket.send_json({'type': 'error', 'message': 'Missing authentication token'})
+        await websocket.close(code=4001, reason='Missing authentication token')
+        return
+
     try:
-        payload = verify_clerk_token(token)
+        payload = verify_clerk_token(resolved_token)
         user_id = extract_user_id(payload)
     except HTTPException as e:
         await websocket.send_json({'type': 'error', 'message': e.detail})
@@ -237,10 +245,14 @@ async def vsl_websocket(
 @router.get('/api/enrollment/status/{user_id}')
 async def enrollment_status(
     user_id: str,
-    token  : str = Query(...),
+    token: Optional[str] = Query(default=None),
+    authorization: Optional[str] = Header(default=None),
 ):
     """Check enrollment status của user."""
-    payload      = verify_clerk_token(token)
+    resolved_token = resolve_http_token(authorization, token)
+    if not resolved_token:
+        raise HTTPException(401, 'Missing Authorization Bearer token')
+    payload      = verify_clerk_token(resolved_token)
     requester_id = extract_user_id(payload)
 
     if requester_id != user_id:
@@ -328,13 +340,19 @@ def _parse_frontend_landmarks(payload: dict) -> np.ndarray:
 @router.websocket('/ws/vsl/landmarks')
 async def vsl_landmarks_websocket(
     websocket: WebSocket,
-    token : str = Query(...),
+    token: Optional[str] = Query(default=None),
     region: str = Query('bac'),
 ):
     await websocket.accept()
 
+    resolved_token = await resolve_ws_token(websocket, query_token=token)
+    if not resolved_token:
+        await websocket.send_json({'type': 'error', 'message': 'Missing authentication token'})
+        await websocket.close(code=4001, reason='Missing authentication token')
+        return
+
     try:
-        payload = verify_clerk_token(token)
+        payload = verify_clerk_token(resolved_token)
         user_id = extract_user_id(payload)
     except HTTPException as e:
         await websocket.send_json({'type': 'error', 'message': e.detail})

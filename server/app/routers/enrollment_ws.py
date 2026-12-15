@@ -32,6 +32,8 @@ from typing import Optional
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
 
+from app.utils.auth_helpers import resolve_ws_token
+
 from app.pipelines.user_enrollment import (
     UserEnrollmentManager, EnrollmentConfig, UserProfile,
 )
@@ -181,7 +183,7 @@ async def _collect_frames(ws: WebSocket, target: int):
 @router.websocket('/ws/enrollment/calibrate')
 async def ws_calibrate(
     websocket: WebSocket,
-    token : str = Query(..., description='Clerk JWT'),
+    token: Optional[str] = Query(default=None, description='Clerk JWT (legacy fallback; prefer first-frame auth)'),
     region: str = Query(..., description='bac | nam | trung'),
 ):
     """
@@ -192,8 +194,14 @@ async def ws_calibrate(
     """
     await websocket.accept()
 
+    resolved_token = await resolve_ws_token(websocket, query_token=token)
+    if not resolved_token:
+        await websocket.send_json({'type': 'error', 'message': 'Missing authentication token'})
+        await websocket.close(code=4001, reason='Missing authentication token')
+        return
+
     try:
-        payload = verify_clerk_token(token)
+        payload = verify_clerk_token(resolved_token)
         user_id = extract_user_id(payload)
     except Exception as e:
         await websocket.send_json({'type': 'error', 'message': str(e)})
@@ -267,7 +275,7 @@ async def ws_calibrate(
 @router.websocket('/ws/enrollment/finetune')
 async def ws_finetune(
     websocket: WebSocket,
-    token: str = Query(..., description='Clerk JWT'),
+    token: Optional[str] = Query(default=None, description='Clerk JWT (legacy fallback; prefer first-frame auth)'),
 ):
     """
     Step 2: Thu mẫu ký từng từ + fine-tune.
@@ -288,8 +296,14 @@ async def ws_finetune(
     """
     await websocket.accept()
 
+    resolved_token = await resolve_ws_token(websocket, query_token=token)
+    if not resolved_token:
+        await websocket.send_json({'type': 'error', 'message': 'Missing authentication token'})
+        await websocket.close(code=4001, reason='Missing authentication token')
+        return
+
     try:
-        payload = verify_clerk_token(token)
+        payload = verify_clerk_token(resolved_token)
         user_id = extract_user_id(payload)
     except Exception as e:
         await websocket.send_json({'type': 'error', 'message': str(e)})

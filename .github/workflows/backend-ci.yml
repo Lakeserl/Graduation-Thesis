@@ -28,6 +28,24 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install Ruff linter
+        run: python -m pip install --quiet ruff
+
+      - name: Lint & security scan (Ruff F/S rules)
+        run: |
+          ruff check --select F,S \
+            app/main.py \
+            app/observability.py \
+            app/routers/vsl_v1.py \
+            app/routers/vsl_ws.py \
+            app/routers/enrollment.py \
+            app/routers/enrollment_ws.py \
+            app/services/gloss_to_sentence.py \
+            app/services/state_store.py \
+            app/utils/auth_helpers.py \
+            app/utils/path_safety.py \
+            app/utils/send_message.py
+
       - name: Syntax check core backend modules
         run: |
           python -m py_compile \
@@ -38,15 +56,20 @@ jobs:
             app/routers/enrollment.py \
             app/routers/enrollment_ws.py \
             app/services/gloss_to_sentence.py \
+            app/services/state_store.py \
+            app/utils/auth_helpers.py \
             app/utils/path_safety.py \
+            app/utils/send_message.py \
             tests/unit/test_observability_and_llm.py \
-            tests/unit/test_security_and_path_safety.py
+            tests/unit/test_security_and_path_safety.py \
+            tests/unit/test_state_store.py
 
       - name: Run dependency-light unit tests
         run: |
           python -m unittest \
             tests/unit/test_observability_and_llm.py \
             tests/unit/test_security_and_path_safety.py \
+            tests/unit/test_state_store.py \
             -v
 
   rust-checks:

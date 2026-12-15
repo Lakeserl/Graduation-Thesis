@@ -19,8 +19,10 @@ import numpy as np
 import tempfile
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Query
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Header, Query
 from fastapi.responses import JSONResponse
+
+from app.utils.auth_helpers import resolve_http_token
 
 from app.pipelines.preprocess import (
     TARGET_FRAMES,
@@ -89,16 +91,27 @@ def _extract_frames_from_video(video_path: str, max_frames: int = 900) -> list:
 # Endpoints
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _require_auth_payload(
+    authorization: Optional[str],
+    legacy_token: Optional[str],
+) -> dict:
+    resolved = resolve_http_token(authorization, legacy_token)
+    if not resolved:
+        raise HTTPException(401, "Missing Authorization Bearer token")
+    return _verify_clerk_token(resolved)
+
+
 @router.post('/calibrate')
 async def calibrate_body(
-    token  : str        = Form(...),
-    region : str        = Form(...),
-    video  : UploadFile = File(..., description='~30s video MP4'),
+    token: Optional[str] = Form(default=None),
+    region: str = Form(...),
+    video: UploadFile = File(..., description='~30s video MP4'),
+    authorization: Optional[str] = Header(default=None),
 ):
     """
     Bước 1: Calibrate body measurements từ video ~30s.
     """
-    payload = _verify_clerk_token(token)
+    payload = _require_auth_payload(authorization, token)
     user_id = _extract_user_id(payload)
 
     if region not in ('bac', 'nam', 'trung', 'all'):
@@ -149,15 +162,16 @@ async def calibrate_body(
 
 @router.post('/samples/submit')
 async def submit_sign_sample(
-    token          : str = Form(...),
-    word           : str = Form(...),
-    landmarks_data : str = Form(...),
+    token: Optional[str] = Form(default=None),
+    word: str = Form(...),
+    landmarks_data: str = Form(...),
+    authorization: Optional[str] = Header(default=None),
 ):
     """
     Bước 2a: Gửi landmarks sequence của 1 lần ký 1 từ.
     landmarks_data: JSON array các frame, mỗi frame = {p, l, r, t}
     """
-    payload = _verify_clerk_token(token)
+    payload = _require_auth_payload(authorization, token)
     user_id = _extract_user_id(payload)
 
     manager = get_manager()
@@ -194,12 +208,13 @@ async def submit_sign_sample(
 
 @router.post('/finetune')
 async def finetune_model(
-    token  : str = Form(...),
+    token: Optional[str] = Form(default=None),
+    authorization: Optional[str] = Header(default=None),
 ):
     """
     Bước 2b: Fine-tune model từ samples đã collect.
     """
-    payload = _verify_clerk_token(token)
+    payload = _require_auth_payload(authorization, token)
     user_id = _extract_user_id(payload)
 
     manager = get_manager()
@@ -333,9 +348,13 @@ def _landmarks_seq_to_numpy_sequence(
 
 
 @router.get('/profile/{user_id}')
-async def get_user_profile(user_id: str, token: str = Query(...)):
+async def get_user_profile(
+    user_id: str,
+    token: Optional[str] = Query(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
     """Lấy profile và status enrollment của user."""
-    payload = _verify_clerk_token(token)
+    payload = _require_auth_payload(authorization, token)
     requester_id = _extract_user_id(payload)
     if requester_id != user_id:
         raise HTTPException(403, "Forbidden")
@@ -369,9 +388,13 @@ async def get_user_profile(user_id: str, token: str = Query(...)):
 
 
 @router.delete('/reset/{user_id}')
-async def reset_enrollment(user_id: str, token: str = Query(...)):
+async def reset_enrollment(
+    user_id: str,
+    token: Optional[str] = Query(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
     """Xóa toàn bộ enrollment data của user."""
-    payload = _verify_clerk_token(token)
+    payload = _require_auth_payload(authorization, token)
     requester_id = _extract_user_id(payload)
     if requester_id != user_id:
         raise HTTPException(403, "Forbidden")

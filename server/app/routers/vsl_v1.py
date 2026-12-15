@@ -63,6 +63,7 @@ from app.pipelines.preprocess import (
 )
 from app.pipelines.user_enrollment import EnrollmentConfig, UserEnrollmentManager
 from app.services.gloss_to_sentence import glosses_to_sentence
+from app.services.state_store import StateStore, create_redis_client_from_env
 
 logger = logging.getLogger(__name__)
 
@@ -113,8 +114,9 @@ _VOCAB_PATH = _SERVER_ROOT / "data" / "vocab_100.json"
 
 _state_lock = threading.Lock()
 _active_ws_sessions = 0
-_stt_usage_seconds: Dict[Tuple[str, str], float] = {}  # (user_id, YYYY-MM) -> seconds used
+_stt_usage_seconds: Dict[Tuple[str, str], float] = {}  # kept for backward-compat reset/inspection
 _video_jobs: Dict[str, "VideoTranslationJob"] = {}
+_state_store = StateStore(redis_client=create_redis_client_from_env())
 _background_tasks: set[asyncio.Task[Any]] = set()
 _enrollment_manager: Optional[UserEnrollmentManager] = None
 _vocab_cache: Optional[Dict[str, Any]] = None
@@ -198,6 +200,7 @@ def reset_runtime_state_for_tests() -> None:
                 except OSError:
                     pass
         _video_jobs.clear()
+        _state_store.clear()
         _vocab_cache = None
         _vocab_mtime = -1.0
 
@@ -466,10 +469,11 @@ async def create_stt_token(
     month_key = _current_month_key()
 
     with _state_lock:
-        current_used = _stt_usage_seconds.get((user_id, month_key), 0.0)
         if used_seconds > 0:
-            current_used += float(used_seconds)
-            _stt_usage_seconds[(user_id, month_key)] = current_used
+            current_used = _state_store.add_stt_usage(user_id, month_key, float(used_seconds))
+        else:
+            current_used = _state_store.get_stt_usage(user_id, month_key)
+        _stt_usage_seconds[(user_id, month_key)] = current_used
         remaining_s = max(0.0, quota_limit - current_used)
 
     if remaining_s <= 0.0:
@@ -526,9 +530,18 @@ async def create_stt_token(
 # REST: Mode 2 — Async Video Translation
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _persist_job(job: "VideoTranslationJob") -> None:
+    payload = job.to_response()
+    payload["user_id"] = job.user_id
+    payload["created_at"] = job.created_at
+    payload["completed_at"] = job.completed_at
+    _state_store.set_job(job.job_id, payload)
+
+
 def _run_video_translation_job(job: VideoTranslationJob) -> None:
     """Synchronous background worker running an isolated VSLSession over video frames."""
     job.status = "processing"
+    _persist_job(job)
     session: Optional[VSLSession] = None
     try:
         import cv2
@@ -595,11 +608,13 @@ def _run_video_translation_job(job: VideoTranslationJob) -> None:
             job.polished_text = None
         job.status = "completed"
         job.completed_at = time.time()
+        _persist_job(job)
     except Exception as exc:
         logger.error(f"Video translation job {job.job_id} failed: {exc}")
         job.status = "failed"
         job.error = str(exc)
         job.completed_at = time.time()
+        _persist_job(job)
     finally:
         if session is not None:
             session.close()
@@ -674,6 +689,7 @@ async def translate_video(
     with _state_lock:
         _prune_expired_video_jobs()
         _video_jobs[job_id] = job
+    _persist_job(job)
 
     task = asyncio.create_task(asyncio.to_thread(_run_video_translation_job, job))
     _background_tasks.add(task)
@@ -696,12 +712,25 @@ async def get_video_job(
     with _state_lock:
         job = _video_jobs.get(job_id)
 
-    if job is None:
-        raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
-    if job.user_id != user_id:
-        raise HTTPException(status_code=403, detail="Forbidden")
+    if job is not None:
+        if job.user_id != user_id:
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return job.to_response()
 
-    return job.to_response()
+    stored = _state_store.get_job(job_id)
+    if stored is None:
+        raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+    if stored.get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return {
+        "job_id": stored["job_id"],
+        "status": stored["status"],
+        "region": stored["region"],
+        "segments": stored.get("segments", []),
+        "transcript": stored.get("transcript", ""),
+        "polished_text": stored.get("polished_text"),
+        "error": stored.get("error"),
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════

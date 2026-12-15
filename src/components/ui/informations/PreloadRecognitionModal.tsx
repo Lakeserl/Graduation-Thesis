@@ -122,9 +122,6 @@ export function PreloadRecognitionModal({
 		else setStep('complete');
 	};
 
-	const handleFineTuneDone = () => setStep('complete');
-	const handleFineTuneCancel = () => onClose();
-
 	// ── Derived ───────────────────────────────────────────────────────────────
 
 	const isLoadingState = isPreloadRecognitionLoading;

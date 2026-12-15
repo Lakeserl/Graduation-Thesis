@@ -126,7 +126,7 @@ export function useVSLFrames({
 				return;
 			}
 
-			const url = `${AI_SERVER_WS}/ws/vsl?token=${encodeURIComponent(token)}&region=${PINNED_REGION}`;
+			const url = `${AI_SERVER_WS}/ws/vsl?region=${PINNED_REGION}`;
 			const ws = new WebSocket(url);
 			wsRef.current = ws;
 
@@ -135,6 +135,7 @@ export function useVSLFrames({
 					ws.close();
 					return;
 				}
+				ws.send(JSON.stringify({ type: 'auth', token }));
 				reconnectCountRef.current = 0;
 				updateStatus('connected');
 

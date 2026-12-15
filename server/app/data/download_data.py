@@ -253,7 +253,7 @@ def scrape_page(driver, page_num):
                 # Find the parent link element that contains this image
                 try:
                     parent_link = img_elem.find_element(By.XPATH, "./ancestor::a[1]")
-                except:
+                except Exception:
                     logger.warning(f"Could not find parent link for image {idx}")
                     continue
 
@@ -264,7 +264,7 @@ def scrape_page(driver, page_num):
                 try:
                     label_elem = parent_link.find_element(By.CSS_SELECTOR, "p")
                     label = label_elem.text.strip()
-                except:
+                except Exception:
                     pass
                 
                 # Method 2: Get all text from the parent link
@@ -273,7 +273,7 @@ def scrape_page(driver, page_num):
                         parent_text = parent_link.text.strip()
                         if parent_text:
                             label = parent_text
-                    except:
+                    except Exception:
                         pass
                 
                 # Method 3: Look in the parent container (div/section)
@@ -287,7 +287,7 @@ def scrape_page(driver, page_num):
                             if text and len(text) > 0 and len(text) < 100:  # Reasonable label length
                                 label = text
                                 break
-                    except:
+                    except Exception:
                         pass
                 
                 # Method 4: Look for any text near the image
@@ -299,7 +299,7 @@ def scrape_page(driver, page_num):
                         # Take first line if multiple lines
                         if all_text:
                             label = all_text.split('\n')[0].strip()
-                    except:
+                    except Exception:
                         pass
 
                 if not label or len(label) == 0:
@@ -307,7 +307,7 @@ def scrape_page(driver, page_num):
                     # Log the HTML for debugging
                     try:
                         logger.debug(f"Parent HTML: {parent_link.get_attribute('outerHTML')[:200]}")
-                    except:
+                    except Exception:
                         pass
                     continue
 
@@ -332,8 +332,8 @@ def scrape_page(driver, page_num):
                 with open(f'page_{page_num}_source.html', 'w', encoding='utf-8') as f:
                     f.write(driver.page_source)
                 logger.warning(f"Saved page source to page_{page_num}_source.html for debugging")
-            except:
-                pass
+            except OSError as io_err:
+                logger.debug(f"Failed to save debug HTML for page {page_num}: {io_err}")
         
         return videos
 
