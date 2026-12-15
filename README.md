@@ -1,146 +1,271 @@
-# SignConnect - Real-time Sign Language Recognition System
+# SignConnect — Real-Time Vietnamese Sign Language Recognition & Video Calling Platform
 
-**SignConnect** is an end-to-end AI system for real-time recognition and translation of Vietnamese Sign Language (VSL). It bridges research prototypes and production services by combining a **Next.js** web client, **FastAPI + WebSocket** streaming backend, **Rust FFI** landmark preprocessing (`rust_core`), **PyTorch + MediaPipe + FAISS** inference, **LLM gloss-to-sentence** post-processing, and **Prometheus** observability.
+**SignConnect** is a full-stack AI communication platform for real-time **Vietnamese Sign Language (VSL)** recognition, translation, and video calling. It combines a **Next.js** web application (WebRTC video calls, Socket.IO signaling, Deepgram Speech-to-Text) with a **FastAPI + WebSocket** AI server powered by **PyTorch (BiLSTM + Attention)**, **MediaPipe Holistic**, **Rust FFI (`rust_core`)**, and an **LLM gloss-to-sentence** post-processor.
 
 ---
 
 ## 🎥 Demo
 
-YouTube Demo: https://www.youtube.com/watch?v=D0aOYq8ERb0
+- **YouTube Demo:** https://www.youtube.com/watch?v=D0aOYq8ERb0
 
 ---
 
-## 🏗 System Architecture
+## 🏗 System Architecture (High-Level)
+
+```mermaid
+flowchart TB
+    subgraph Client["Frontend — Next.js 16 + React 19 (Port 3000)"]
+        UI["Video Call UI & Camera\n(WebRTC + SimplePeer)"]
+        Hooks["useVSLFrames / useHolisticCamera\nuseDeepgramSTT"]
+        NextAPI["Next.js API Routes\n(Clerk Auth, Prisma ORM, Deepgram Token)"]
+        Signaling["Socket.IO Signaling Server\n(src/server.ts)"]
+    end
+
+    subgraph Backend["AI Backend — FastAPI + Uvicorn (Port 8080)"]
+        direction TB
+        MW["Middleware Layer\nCORS + RequestMetricsMiddleware"]
+        HTTP["REST Routers\n/api/v1/* & /api/enrollment/*"]
+        WS["WebSocket Routers\n/ws/v1/vsl/stream, /ws/vsl, /ws/enrollment/*"]
+        Obs["Observability\nJSON Logs + /metrics (Prometheus)"]
+    end
+
+    subgraph AIEngine["AI Processing & Acceleration Core"]
+        direction TB
+        MP["MediaPipe Holistic\n(Pose + Left/Right Hand Landmarks)"]
+        Rust["Rust Core FFI (libvsl_core_rs.so)\nMotionSegmenter + Preprocess\n(with Pure-Python Fallback)"]
+        Model["PyTorch VSLBiLSTM + Attention\n(60-frame window, Softmax + PredictionFilter)"]
+        LLM["LLM Post-Processor\n(/api/v1/vsl/gloss-to-sentence)\nOpenAI-compatible + Rule Fallback"]
+    end
+
+    subgraph Infra["Data, State & Monitoring"]
+        PG[("PostgreSQL\nUsers, Messages, Calls")]
+        RD[("Redis\nJob Store & STT Quotas\n(In-Memory Fallback)")]
+        Disk[("Local Storage / Checkpoints\n.pth Models & User Profiles")]
+        Prom["Prometheus + Alerting\n(server/monitoring/alerts.yml)"]
+    end
+
+    UI -->|Video / Audio P2P| UI
+    UI -->|Signaling| Signaling
+    NextAPI --> PG
+    Hooks -->|WS Binary Frames / Landmarks| WS
+    Hooks -->|REST Jobs / Vocab / Gloss| HTTP
+    MW --> HTTP
+    MW --> WS
+    WS -->|asyncio.to_thread| MP
+    MP --> Rust
+    Rust --> Model
+    Model -->|Predicted Glosses| LLM
+    HTTP --> LLM
+    HTTP <--> RD
+    WS <--> Disk
+    Obs -->|Scrape GET /metrics| Prom
+```
+
+---
+
+## 🔄 Detailed Runtime Flows
+
+### 1. Real-Time Sign Recognition & Segmentation Flow (`/ws/v1/vsl/stream`)
 
 ```mermaid
 flowchart LR
-    Client["Next.js Web App (WebRTC / MediaPipe)"] -->|WS /ws/v1/vsl/stream| API["FastAPI + WebSocket Server"]
-    API -->|FFI| Rust["Rust Core (Preprocess & Segmenter)"]
-    Rust --> Model["PyTorch Sign Encoder + FAISS Vector Store"]
-    Model -->|Gloss Sequence| LLM["LLM Post-Processor (/api/v1/vsl/gloss-to-sentence)"]
-    API --> DB["PostgreSQL + Redis"]
-    API -->|GET /metrics| Prom["Prometheus & Alerting (alerts.yml)"]
+    Start(["Client Connects\nWS /ws/v1/vsl/stream"]) --> Auth{"First-Frame Auth\nClerk JWT Valid?"}
+    Auth -- No --> Close4001["Close 4001\nUnauthorized"]
+    Auth -- Yes --> Init["Create Isolated VSLSession\n+ Load Read-Only ModelBundle"]
+    Init --> Recv["Receive Binary Payload\n(JPEG Frame or v1_201/v1_226 Landmarks)"]
+    Recv --> Extract["Extract / Unmirror Landmarks\n(201-dim or 226-dim)"]
+    Extract --> Seg{"Rust MotionSegmenter\nMotion > 0.65?"}
+    Seg -- "Idle" --> Recv
+    Seg -- "Signing Active" --> Buffer["Append to Active Window\n(Pre-roll: 5 frames)"]
+    Buffer --> StopCond{"Motion < 0.25 for 0.45s\nOR Duration >= 8.0s?"}
+    StopCond -- No --> Recv
+    StopCond -- Yes --> MinFrames{"Frames >= 8?"}
+    MinFrames -- No --> Reset["Discard Blip & Reset"] --> Recv
+    MinFrames -- Yes --> Prep["preprocess_window()\nRepair -> Normalize -> Smooth -> Interpolate 60 frames"]
+    Prep --> Infer["PyTorch VSLBiLSTM\nSoftmax + Margin Check"]
+    Infer --> Filter{"PredictionFilter\nNot Background & Vote >= 1\n& Cooldown 0.5s?"}
+    Filter -- No --> Recv
+    Filter -- Yes --> Emit(["Emit JSON Prediction\n{word, gloss, confidence, latency_ms}"]) --> Recv
 ```
 
-### Tech Stack
+### 2. User Calibration & Personalization Flow (`/ws/enrollment/*`)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Signer (Client)
+    participant FE as Next.js Modal
+    participant WS as Enrollment WS (/ws/enrollment/*)
+    participant Mgr as UserEnrollmentManager
+    participant Store as Profile & Model Disk
+
+    User->>FE: Start Calibration
+    FE->>WS: Connect + Auth (Header / First-Frame / Query)
+    WS-->>FE: {type: "ready", target_frames: 60}
+    loop Stream Pose Landmarks
+        FE->>WS: {p: [33 pose points]}
+        WS->>WS: Measure shoulder width (idx 11-12)
+    end
+    WS->>Mgr: Save shoulder_width_mean & std
+    Mgr->>Store: Write <user_id>.json
+    WS-->>FE: {type: "done"} & Close(1000)
+
+    User->>FE: Start Fine-Tuning (Sample Collection)
+    FE->>WS: Connect /ws/enrollment/finetune
+    loop For Each Target Word (3 attempts)
+        WS-->>FE: {type: "instruction", word, video_url}
+        FE->>WS: {type: "start"} + Stream {p, l, r, t}
+        WS->>WS: Validate hand visibility (>= 10 valid frames)
+        alt Poor Quality
+            WS-->>FE: {type: "retry", reason}
+        else Accepted
+            WS-->>FE: {type: "next", accepted: true}
+        end
+    end
+    WS-->>FE: {type: "finetuning"}
+    WS->>Mgr: Fine-tune personalized classifier head
+    Mgr->>Store: Save personalized .pth & update profile
+    WS-->>FE: {type: "done", words_trained} & Close(1000)
+```
+
+### 3. Async Video Translation & Observability Flow
+
+```mermaid
+flowchart LR
+    Upload["POST /api/v1/vsl/translate-video\n(MP4/MOV <= 50MB)"] --> Validate{"Valid Auth &\nFile Size <= 50MB?"}
+    Validate -- No --> Err["400 / 401 / 413"]
+    Validate -- Yes --> Queue["Create job_id\nPersist to StateStore (Redis / Memory)"]
+    Queue --> Resp202["Return 202 Accepted\n{job_id, status: queued}"]
+    Queue -.->|asyncio.to_thread| Worker["Background Worker\nRun VSLSession on Video Frames"]
+    Worker --> Polish{"use_llm_polish\n== true?"}
+    Polish -- Yes --> LLMCall["glosses_to_sentence()\nOpenAI API or Rule Fallback"]
+    Polish -- No --> SaveDone["Update StateStore\nstatus = completed, TTL = 3600s"]
+    LLMCall --> SaveDone
+    ClientPoll["GET /api/v1/vsl/jobs/{job_id}"] --> StateRead["Read StateStore\nVerify user_id Ownership"]
+    StateRead --> Resp200["Return Transcript, Segments & Polished Text"]
+
+    Req["All HTTP / WS Requests"] --> Metrics["RequestMetricsMiddleware\nLatency Histograms & Counters"]
+    Metrics --> Scrape["GET /metrics\n(Prometheus Format)"]
+    Scrape --> Alerts["Alert Rules (alerts.yml)\n5xx > 5% | p95 > 150ms | Down"]
+```
+
+---
+
+## 🧰 Tech Stack
+
 | Layer | Technologies |
 | :--- | :--- |
-| **Computer Vision & ML** | PyTorch (Metric Learning), MediaPipe, OpenCV, FAISS (Vector Search) |
-| **LLM Post-Processing** | OpenAI-compatible Chat Completions API with deterministic fallback |
-| **Performance** | Rust (`rust_core` via FFI) for landmark preprocessing & motion segmentation |
-| **Backend & Realtime** | Python 3.12, FastAPI, WebSockets, SQLAlchemy, Alembic |
-| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS, Clerk, Prisma |
-| **Data & Infra** | PostgreSQL, Redis, Docker, Docker Compose, GitHub Actions CI |
-| **Observability** | Structured JSON logging, Prometheus `/metrics`, Alert rules (`server/monitoring/alerts.yml`) |
+| **Computer Vision & ML** | PyTorch (`VSLBiLSTM` + Attention), MediaPipe Holistic, OpenCV, scikit-learn |
+| **LLM Post-Processing** | OpenAI-compatible Chat Completions API (`gloss_to_sentence.py`) with rule-based fallback |
+| **Performance Core** | Rust (`server/rust_core` via C ABI + `ctypes`) for landmark preprocessing & motion segmentation |
+| **Backend & Realtime** | Python 3.12, FastAPI, Uvicorn, WebSockets, SQLAlchemy, Alembic |
+| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS, Socket.IO, SimplePeer, Clerk, Prisma |
+| **Data & Caching** | PostgreSQL, Redis (`StateStore` with in-memory fallback) |
+| **DevOps & Observability** | Docker, Docker Compose, GitHub Actions (ESLint, Prettier, Ruff, Python & Rust tests), Prometheus `/metrics`, `alerts.yml` |
 
-### Evaluation Highlights
-- **Offline Evaluation (`server/result_bac.json`, 100 VSL test samples):** **93.0% Top-1 Accuracy** (93/100) and **99.0% Top-5 Accuracy** (99/100).
+---
+
+## 📊 Model & Evaluation Metrics
+
+- **Architecture (`server/app/pipelines/train_v3.py`):** 3-layer Bidirectional LSTM (`hidden_dim=256`, `attention_dim=128`) over 60-frame normalized landmark windows (`201` or `226` dims) with `LabelSmoothingCrossEntropy` and an explicit `background` class to reject non-sign motion.
+- **Regional Benchmark (`server/app/models/train_log_bac.json`):** `bac` model trained across **3,271 classes** (36,151 train / 9,839 val / 6,602 test samples, video-ID-grouped split) — **98.55% test accuracy**, **0.993 macro-F1** at epoch 38. *(Note: `nam` and `trung` checkpoints are currently baseline 1-epoch placeholders; the frontend pins `bac` until regional retraining is completed.)*
+- **Held-Out Clip Evaluation (`server/result_bac.json`, 100 clips):** **93.0% Top-1 Accuracy** (93/100) and **99.0% Top-5 Accuracy** (99/100).
 
 ---
 
 ## 📁 Project Structure
 
-The project is divided into two main components:
-- `.` (Root directory): The Frontend web application using **Next.js**.
-- `/server`: The Backend API, Rust FFI core, AI Engine, and monitoring configs.
+```text
+.
+├── src/                        # Next.js 16 frontend, API routes, Socket.IO server & hooks
+├── prisma/                     # Prisma schema & PostgreSQL migrations
+├── docs/revival/               # Architecture & data collection specifications
+├── server/
+│   ├── app/
+│   │   ├── main.py             # FastAPI entrypoint, CORS, RequestMetricsMiddleware, /metrics
+│   │   ├── observability.py    # JSON logger & Prometheus-compatible metrics registry
+│   │   ├── routers/            # vsl_v1.py, vsl_ws.py, enrollment.py, enrollment_ws.py
+│   │   ├── pipelines/          # inference.py, preprocess.py, rust_bridge.py, train_v3.py, user_enrollment.py
+│   │   ├── services/           # gloss_to_sentence.py, state_store.py, ai_inference.py
+│   │   └── utils/              # auth_helpers.py, path_safety.py, send_message.py
+│   ├── rust_core/              # Rust crate (libvsl_core_rs.so) for FFI preprocessing & segmentation
+│   ├── monitoring/alerts.yml   # Prometheus alerting rules
+│   ├── tests/unit/             # Python unit tests (segmentation, v1 server, security, state store)
+│   ├── Dockerfile              # Multi-stage build (Rust builder -> Python 3.12 runtime)
+│   └── docker-compose.yml      # PostgreSQL + Redis for local development
+└── .github/workflows/          # CI pipelines (code-quality.yml + backend-ci.yml)
+```
 
 ---
 
-## 🛠 Prerequisites
+## 🚀 Getting Started
 
-To set up and run the entire project, your machine needs to have:
-1. **Node.js** (v18.x or above recommended) & `npm` / `pnpm` / `yarn`.
-2. **Python 3.12** (Required for the Backend and running AI models).
-3. **PostgreSQL** & **Redis** (Running them via Docker is highly recommended).
-4. **Docker & Docker Compose** (For quick environment setup).
+### Prerequisites
+- **Node.js** >= 18 & **pnpm**
+- **Python 3.12**
+- **PostgreSQL** & **Redis** (or **Docker & Docker Compose**)
+- **Rust toolchain** *(optional, only if rebuilding `server/rust_core` locally; pre-built or Python fallback works out of the box)*
 
----
-
-## 🚀 Installation & Getting Started
-
-### Step 1: Initialize Infrastructure (Database & Redis)
-If you have Docker installed, you can quickly spin up PostgreSQL and Redis using the provided configuration file in the server directory:
+### 1. Start Infrastructure (PostgreSQL & Redis)
 ```bash
 cd server
-docker-compose up -d
+docker compose up -d
 ```
-*(Note: Based on the configuration, the project uses Redis on port `6388` for the Backend and port `6379` for the Frontend. Please ensure these are configured correctly).*
+
+### 2. Setup & Run the AI Backend
+```bash
+cd server
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+Create `server/.env`:
+```env
+DATABASE_URL="postgresql+asyncpg://postgres:<DB_PASSWORD>@localhost:5432/signconnect"
+JWT_SECRET_KEY="<JWT_SECRET_KEY>"
+CLERK_SECRET_KEY="<CLERK_SECRET_KEY>"
+REDIS_URL="redis://localhost:6388/0"
+ALLOWED_ORIGINS="http://localhost:3000,http://127.0.0.1:3000"
+LOG_FORMAT="json"
+# Optional LLM post-processing (falls back to rule-based formatting if unset)
+LLM_API_KEY=""
+LLM_BASE_URL="https://api.openai.com/v1"
+LLM_MODEL="gpt-4o-mini"
+```
+
+Start the FastAPI server:
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+```
+
+### 3. Setup & Run the Frontend (Next.js)
+```bash
+pnpm install
+cp .env.example .env
+# Fill in POSTGRES_URI, REDIS_URL, Clerk keys, DEEPGRAM_KEY, and NEXT_PUBLIC_VSL_AI_WS=ws://localhost:8080
+pnpm run prisma:generate
+pnpm dev
+```
+Open [http://localhost:3000](http://localhost:3000).
 
 ---
 
-### Step 2: Setup and Run the Backend (AI Server)
+## 🧪 Running Tests & Quality Checks
 
-The Backend is responsible for receiving video/landmark streams from users, processing them through the AI inference model, and returning the results via WebSocket.
+```bash
+# Backend dependency-light unit tests
+cd server && python3 -m unittest \
+  tests/unit/test_observability_and_llm.py \
+  tests/unit/test_security_and_path_safety.py \
+  tests/unit/test_state_store.py -v
 
-1. Navigate to the server directory (if not already there):
-   ```bash
-   cd server
-   ```
-2. Create and activate a Virtual Environment:
-   ```bash
-   python3.12 -m venv .venv
-   
-   # Activate on macOS/Linux:
-   source .venv/bin/activate  
-   
-   # Activate on Windows:
-   .venv\Scripts\activate
-   ```
-3. Install dependencies:
-   ```bash
-   pip install --upgrade pip
-   pip install -r requirements.txt
-   ```
-4. Configure environment variables (`.env`):
-   Create a `.env` file inside the `server/` directory and populate it with the following configuration (you can copy the snippet below):
-   ```env
-   DATABASE_URL="postgresql+asyncpg://postgres:<DB_PASSWORD>@localhost:5432/signconnect"
-   JWT_SECRET_KEY="<JWT_SECRET_KEY>"
-   REDIS_PASSWORD=""
-   HOST="0.0.0.0"
-   PORT=8765
-   ALLOWED_ORIGINS="http://localhost:3000,http://127.0.0.1:3000"
-   LOG_FORMAT="json"
-   ```
-5. Start the WebSocket Server:
-   ```bash
-   python websocket_main.py
-   ```
-   *(The server will run on port `8765`, ready to accept connections).*
+# Rust core unit tests
+cd server/rust_core && cargo test
 
----
+# Frontend checks
+pnpm run lint && pnpm run format:check
+```
 
-### Step 3: Setup and Run the Frontend (Next.js)
-
-1. Open a new Terminal and navigate to the root directory of the project (`/`).
-2. Install Node packages:
-   ```bash
-   npm install
-   # Or if you use pnpm: pnpm install
-   ```
-3. Configure environment variables (`.env`):
-   Copy the available configuration template:
-   ```bash
-   cp .env.example .env
-   ```
-   *Note: Open the newly created `.env` file and fill in your API Keys for **Clerk** (authentication service) and **Deepgram** (if utilizing Text-to-Speech/Speech-to-Text features).*
-
-4. Start the Web application:
-   ```bash
-   npm run dev
-   # Or: pnpm dev
-   ```
-5. Open your browser and navigate to [http://localhost:3000](http://localhost:3000) to experience the app.
-
----
-
-## 🧠 For AI Developers / Contributors
-
-This project integrates a complete AI pipeline, from collecting raw data to deploying an optimized model:
-- **Data Collection (Crawling):** An automated tool to download VSL videos via Selenium (`server/app/data/collectors/download_data.py`).
-- **Preprocessing & Feature Extraction:** Uses MediaPipe to extract coordinates of hand/body joints (Landmarks), standardizing them for the model (`server/app/pipelines/data_processer.py`).
-- **Training:** Utilizes **Metric Learning** techniques combined with a Neural Network (Sign Encoder) and **FAISS** (Vector Database) to resolve class confusion and dramatically reduce Inference Time.
-- **LLM Post-Processing:** Converts recognized VSL gloss sequences into natural Vietnamese sentences via `POST /api/v1/vsl/gloss-to-sentence` (OpenAI-compatible API with deterministic rule-based fallback).
-- **Observability & Alerting:** Exposes structured JSON logs (`LOG_FORMAT=json`), Prometheus metrics at `GET /metrics`, and alerting rules in `server/monitoring/alerts.yml`.
-
-👉 **To gain an in-depth understanding of the data flow architecture for both the AI and Server, please read the [Server Technical Documentation here](./server/Readme.md).**
+👉 **For detailed backend API, WebSocket, and AI pipeline documentation, see [server/Readme.md](./server/Readme.md).**

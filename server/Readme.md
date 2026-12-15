@@ -1,297 +1,158 @@
-# SignConnect Backend (Server)
+# SignConnect AI Backend (`server/`)
 
-This folder contains the backend server for the **SignConnect** graduation project.
-
-It exposes a **FastAPI** HTTP API (authentication, users, health checks, etc.) and a **WebSocket signaling server** that coordinates real‑time communication and AI‑powered sign/gesture recognition. It also integrates with a Postgres database, Redis, and a separate AI engine for model training and inference.
+The backend service for **SignConnect** exposes a **FastAPI** HTTP API and **WebSocket** streaming endpoints for real-time Vietnamese Sign Language (VSL) recognition, user body calibration & fine-tuning enrollment, async video translation, LLM gloss-to-sentence post-processing, and Prometheus observability.
 
 ---
 
-## Architecture Overview
+## 🏗 Backend Architecture
 
-**Main components**
+```mermaid
+flowchart TB
+    Client["Web / Mobile Clients"] -->|"HTTP & WS :8080"| App["FastAPI App (app/main.py)"]
 
-- **FastAPI HTTP API** (`main.py`)
-  - Root health endpoint (`/`) and `/health`
-  - API routers under `/api/v1` (auth, users, ...)
-  - Auto-generated OpenAPI docs at `/docs` and `/redoc`
+    subgraph Middleware["Cross-Cutting Middleware"]
+        CORS["CORSMiddleware\n(ALLOWED_ORIGINS)"]
+        MetricsMW["RequestMetricsMiddleware\n(Latency & Status Counters)"]
+    end
 
-- **WebSocket Server** (`websocket_main.py`, `app/config/sign_connnect_server.py`)
-  - Standalone WebSocket server built on `websockets`
-  - Uses opcodes defined in `app/config/constant.py` (auth, rooms, AI streaming, chat, media, etc.)
-  - Handles:
-    - Session management and rate limiting
-    - Room and user lifecycle (join/leave, status)
-    - Hooks for AI landmarks / sign detection streaming (via AI engine)
+    subgraph Routers["API & WebSocket Routers"]
+        V1["vsl_v1.py\n/ws/v1/vsl/stream\n/api/v1/vsl/*, /api/v1/stt/token\n/api/v1/vocab, /api/v1/account"]
+        LegacyWS["vsl_ws.py\n/ws/vsl, /ws/vsl/landmarks\n/api/enrollment/status/{id}"]
+        EnrollHTTP["enrollment.py\n/api/enrollment/*"]
+        EnrollWS["enrollment_ws.py\n/ws/enrollment/calibrate|finetune"]
+    end
 
-- **Configuration & Infrastructure** (`app/config`)
-  - `settings.py` – loads core settings from environment:
-    - `DATABASE_URL`
-    - `JWT_SECRET_KEY` (also used as API key for WebSocket)
-    - `REDIS_PASSWORD`, Redis URL/port, rate limits, Argon2 parameters
-  - `db.py` – async SQLAlchemy engine + Redis client helpers
-  - `config.py` – AI / WebSocket configuration (model/index paths, thresholds, `HOST`, `PORT`, etc.)
-  - `websocket.py` – WebSocket protocol + logging setup
-  - `constant.py` – shared enums and opcode definitions
+    subgraph Core["Pipelines & Services"]
+        Inf["inference.py\nModelRegistry + VSLSession\n(BiLSTM + Attention)"]
+        Rust["rust_bridge.py -> rust_core\n(MotionSegmenter + Preprocess)"]
+        Enroll["user_enrollment.py\n(Calibrator & Fine-tuner)"]
+        LLM["gloss_to_sentence.py\n(LLM API + Rule Fallback)"]
+        Store["state_store.py\n(Redis + In-Memory Fallback)"]
+        Safety["utils/path_safety.py\n& utils/auth_helpers.py"]
+    end
 
-- **AI Engine** (`ai_engine/`)
-  - `process_data.py` – preprocessing and dataset handling
-  - `train_model.py` – training the sign encoder model
-  - `build_faiss.py` – building the FAISS index over embeddings
-  - `inference_engine.py` – runtime inference utilities
-  - Model and index paths are configured in `app/config/config.py`:
-    - `MODEL_PATH = app/data/sign_encoder_best.pth`
-    - `INDEX_PATH = app/data/sign_vector_store.index`
-    - `METADATA_PATH = app/data/metadata.pkl`
-
-- **Data & Assets** (`data/`)
-  - `Dataset/`, `Dataset_Processed/` – raw and processed datasets
-  - `collectors/`, `chromedriver-linux64/` – data collection utilities
-
-- **Scripts & Tooling**
-  - `scripts/seed_db.py` – database seeding helper
-  - `Makefile` – Alembic migration shortcuts and dev server runner (via `granian`)
-  - `start.sh` – entrypoint script for Docker (runs `uvicorn main:app ...`)
-  - `docker-compose.yml` – Postgres + Redis services for local development
-  - `Dockerfile` – containerizing the FastAPI server
+    App --> Middleware
+    Middleware --> Routers
+    V1 --> Inf
+    V1 --> LLM
+    V1 --> Store
+    LegacyWS --> Inf
+    EnrollHTTP --> Enroll
+    EnrollWS --> Enroll
+    Inf --> Rust
+    EnrollHTTP --> Safety
+    EnrollWS --> Safety
+    Enroll --> Safety
+```
 
 ---
 
-## Tech Stack
+## 🔌 Key Endpoints
 
-- **Language:** Python 3.12
-- **Web framework:** FastAPI
-- **ASGI server:** Uvicorn (locally, and in Docker), optionally Granian for dev (`make dev`)
-- **Database:** PostgreSQL (async via `SQLAlchemy` + `asyncpg`)
-- **Cache / rate limiting / session:** Redis
-- **Messaging / realtime:** `websockets`
-- **ML / AI:** TensorFlow, PyTorch, FAISS, scikit‑learn, MediaPipe, OpenCV
-- **Migrations:** Alembic
-- **Configuration:** `python-dotenv`, environment variables
+### Canonical v1 Endpoints (`app/routers/vsl_v1.py`)
+| Method / Protocol | Path | Description |
+| :--- | :--- | :--- |
+| `WS` | `/ws/v1/vsl/stream` | Real-time binary landmark (`v1_201`/`v1_226`) or JPEG frame streaming with first-frame Clerk JWT auth, rate limiting (`60 fps`), and `VSLSession` inference |
+| `POST` | `/api/v1/vsl/gloss-to-sentence` | Converts a sequence of VSL gloss tokens into natural Vietnamese using an OpenAI-compatible LLM (with deterministic rule-based fallback) |
+| `POST` | `/api/v1/vsl/translate-video` | Async MP4/MOV upload (`<= 50MB`) queued to `StateStore` and processed via `VSLSession` |
+| `GET` | `/api/v1/vsl/jobs/{job_id}` | Polls async video translation job status, segments, transcript, and optional polished text |
+| `GET` | `/api/v1/vocab` | Returns the canonical vocabulary catalog (`data/vocab_100.json`) |
+| `POST` | `/api/v1/stt/token` | Mints a temporary Deepgram STT token with monthly per-user quota tracking |
+| `DELETE` | `/api/v1/account` | Purges user enrollment profiles, samples, and personalized models |
+| `GET` | `/api/v1/health` | Detailed runtime health (version, `rust_core_enabled`, active WS sessions, queued jobs) |
+| `GET` | `/api/v1/models/status` | Loaded `ModelRegistry` status per region |
+
+### Enrollment & Observability Endpoints
+| Method / Protocol | Path | Description |
+| :--- | :--- | :--- |
+| `WS` | `/ws/enrollment/calibrate` | Streams pose landmarks (`60 frames`) to measure and store `shoulder_width_mean` |
+| `WS` | `/ws/enrollment/finetune` | Guided word-by-word landmark collection and personalized head fine-tuning |
+| `POST` | `/api/enrollment/calibrate` | REST video upload (`<= 50MB`) body calibration |
+| `POST` | `/api/enrollment/samples/submit` | Saves validated sign landmark samples under path-safe user storage |
+| `POST` | `/api/enrollment/finetune` | Triggers fine-tuning from collected landmark samples |
+| `GET` | `/health` | Basic health check (`status`, `version`, `rust_core_enabled`) |
+| `GET` | `/metrics` | Prometheus text exposition metrics (`http_requests_total`, `http_request_duration_ms`, `vsl_inference_latency_ms`, `vsl_active_ws_sessions`, `vsl_gloss_to_sentence_total`) |
 
 ---
 
-## Project Structure
+## ⚙️ AI Preprocessing & Segmentation Pipeline
 
-High‑level layout (simplified):
+```mermaid
+flowchart LR
+    Raw["Raw Frame Landmarks\n(v1_201 or v1_226)"] --> Unmirror["Optional Unmirror\n(swap L/R hands & shoulders)"]
+    Unmirror --> RustOrPy{"libvsl_core_rs.so\nAvailable?"}
+    RustOrPy -- Yes --> RustSeg["Rust MotionSegmenter\n& Fused Preprocess (C ABI)"]
+    RustOrPy -- No --> PySeg["Python Fallback Segmenter\n& Preprocess"]
+    RustSeg --> Window["60-Frame Normalized Window\n(Shoulder-centered & scaled)"]
+    PySeg --> Window
+    Window --> BiLSTM["PyTorch VSLBiLSTM\n(3-layer BiLSTM + Attention)"]
+    BiLSTM --> Filter["PredictionFilter\n(Reject background, vote=3/1, cooldown=0.5s)"]
+```
+
+- **Rust FFI (`server/rust_core/`):** Exposes panic-safe `extern "C"` functions (`ffi.rs`) over `preprocess.rs` and `segmenter.rs` for zero-GIL execution via `ctypes` (`app/pipelines/rust_bridge.py`).
+- **PyTorch Model (`app/pipelines/train_v3.py`, `inference.py`):** Sequence classifier (`VSLBiLSTM`) trained with `LabelSmoothingCrossEntropy` and an explicit `background` class.
+
+---
+
+## 📁 Directory Layout
 
 ```text
 server/
-├─ main.py                   # FastAPI app entrypoint (HTTP API)
-├─ websocket_main.py         # WebSocket signaling server entrypoint
-├─ ai_engine/
-│  ├─ process_data.py
-│  ├─ train_model.py
-│  ├─ build_faiss.py
-│  └─ inference_engine.py
-├─ app/
-│  ├─ __init__.py
-│  ├─ config/
-│  │  ├─ settings.py         # DATABASE_URL, JWT, Redis, rate limits
-│  │  ├─ db.py               # SQLAlchemy + Redis setup
-│  │  ├─ config.py           # AI + WebSocket configuration
-│  │  ├─ constant.py         # Opcodes, enums
-│  │  ├─ websocket.py
-│  │  └─ sign_connnect_server.py
-│  ├─ models/                # ORM models & schemas
-│  ├─ pipelines/             # AI / data pipelines
-│  └─ utils/                 # Helpers (e.g. send_message)
-├─ data/
-│  ├─ Dataset/
-│  ├─ Dataset_Processed/
-│  ├─ collectors/
-│  └─ chromedriver-linux64/
-├─ scripts/
-│  └─ seed_db.py
-├─ requirements.txt
-├─ Dockerfile
-├─ docker-compose.yml
-├─ Makefile
-└─ start.sh
+├── app/
+│   ├── main.py                      # FastAPI entrypoint, CORS, middleware, /health, /metrics
+│   ├── observability.py             # JsonLogFormatter, MetricsRegistry, RequestMetricsMiddleware
+│   ├── config/                      # Settings, DB/Redis config, constants
+│   ├── data/                        # Data collectors (download_data.py, upload_hugging_face.py)
+│   ├── models/                      # Regional .pth checkpoints & training logs
+│   ├── pipelines/
+│   │   ├── data_processer.py        # MediaPipe extraction, augmentation, video-ID split
+│   │   ├── train_v3.py              # VSLBiLSTM training & evaluation
+│   │   ├── inference.py             # ModelRegistry, VSLSession, PredictionFilter
+│   │   ├── preprocess.py            # Feature schemas & unified preprocessing API
+│   │   ├── rust_bridge.py           # ctypes bindings to libvsl_core_rs.so + Python fallback
+│   │   └── user_enrollment.py       # BodyCalibrator, SampleCollector, UserEnrollmentManager
+│   ├── routers/                     # vsl_v1.py, vsl_ws.py, enrollment.py, enrollment_ws.py
+│   ├── services/                    # gloss_to_sentence.py, state_store.py, ai_inference.py
+│   └── utils/                       # auth_helpers.py, path_safety.py, send_message.py
+├── monitoring/alerts.yml            # Prometheus alert rules (5xx rate, p95 latency, service down)
+├── rust_core/                       # Rust crate (Cargo.toml, src/*.rs)
+├── tests/unit/                      # Unit test suites
+├── Dockerfile                       # Multi-stage Rust + Python 3.12 container (UVICORN_WORKERS=1 default)
+├── docker-compose.yml               # Local PostgreSQL & Redis
+├── requirements.txt                 # Python dependencies
+└── start.sh                         # Container entrypoint
 ```
 
 ---
 
-## Getting Started
+## 🚀 Running Locally & with Docker
 
-### 1. Prerequisites
-
-- Python **3.12**
-- `pip` (latest recommended)
-- [Docker](https://www.docker.com/) and Docker Compose (optional, for infra)
-- PostgreSQL and Redis (can be started via `docker-compose`)
-
-### 2. Installation
-
-From the repository root (where `server/` lives):
-
+### Local Development
 ```bash
 cd server
-
-# (Recommended) Create and activate a virtual environment
 python3.12 -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-
-# Install dependencies
+source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
+
+# Start Postgres & Redis
+docker compose up -d
+
+# Run FastAPI server
+uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 ```
 
----
+### Build Rust Core (Optional)
+```bash
+cd server/rust_core
+cargo build --release
+cargo test
+```
 
-## Configuration
-
-Environment variables are loaded via `python-dotenv` (`load_dotenv()` in `settings.py` and `config.py`), so you can keep them in a `.env` file in `server/`.
-
-### 3. Run the WebSocket Signaling Server
-
-The WebSocket server is started from `websocket_main.py`:
-
+### Docker Container
 ```bash
 cd server
-python websocket_main.py
-```
-
-By default (from `Config` in `app/config/config.py`):
-
-- Host: `0.0.0.0` (or as overridden by `HOST`)
-- Port: `8765` (or as overridden by `PORT`)
-
-Clients must authenticate using an API key that matches `JWT_SECRET_KEY`.
-
----
-
-## Running with Docker
-
-### Build the image
-
-From `server/`:
-
-```bash
 docker build -t signconnect-backend .
-```
-
-### Run the container
-
-```bash
 docker run --env-file .env -p 8080:8080 signconnect-backend
 ```
-
-The `Dockerfile`:
-
-- Uses `python:3.12`
-- Installs `requirements.txt`
-- Copies the entire `server/` context
-- Exposes port **8080**
-- Runs `start.sh`, which executes:
-
-```bash
-uvicorn main:app --host 0.0.0.0 --reload --port ${PORT:-8080}
-```
-
-API will be available at `http://localhost:8080/`.
-
-> Note: You still need Postgres and Redis running (e.g., via `docker compose up -d`).
-
----
-
-## Download & Process Data
-
-This project includes a full pipeline to **download raw sign language videos** and **convert them into landmark sequences** used by the AI model.
-
-All commands below assume you run them from the **`server/`** directory.
-
-### 1. Download raw data
-
-The crawler lives at `app/data/download_data.py`. It:
-
-- Crawls sign language videos and metadata from the source website
-- Stores videos under `data/Dataset/Videos/`
-- Stores labels/metadata under `data/Dataset/Text/` (e.g. `label.csv`, `videos_list.json`)
-- Can optionally upload the dataset to Hugging Face (`Lakeserl/SignConnect`)
-
-Run:
-
-```bash
-cd server
-python data/collectors/download_data.py
-```
-
-The script will:
-
-- Automatically download ChromeDriver if needed into `data/chromedriver-linux64/`
-- Crawl the website and download videos + labels
-- Save progress to `data/Dataset/Text/crawl_progress.json` so you can resume
-- Ask whether you want to upload the resulting dataset to Hugging Face
-
-> Requirements: a working Chrome/Chromium environment, internet access, and (optionally) a Hugging Face account/token for upload.
-
-### 2. Process data into landmark sequences
-
-Once `data/Dataset/` is populated, use the processing pipeline in `app/pipelines/data_processer.py` to extract MediaPipe landmarks, normalize them, augment sequences, split into train/val/test, and run data quality checks.
-
-Run:
-
-```bash
-cd server
-python app/pipelines/data_processer.py
-```
-
-By default, `data_processer.py` is configured to:
-
-- Read raw videos/labels from: `data/Dataset/`
-- Write processed sequences and metadata to: `data/Dataset_Processed/`
-  - `sequences/` – processed landmark sequences
-  - `metadata*.json` – metadata and dataset splits
-  - `statistics.json`, `data_quality_analysis.json` – analysis reports
-
-You should run **data processing** after new data has been downloaded or updated.
-
----
-
-## AI Engine Workflows
-
-Located in `app/pipelines/`:
-
-1. Ensure `data/Dataset_Processed/` is up to date (via `app/pipelines/data_processer.py`).
-
----
-
-## Health Checks
-
-When the HTTP API is running:
-
-- `GET /`  
-  Returns overall service status, API name, version, and key endpoints.
-
-- `GET /health`  
-  Returns a more detailed health payload (API, database, Redis).
-
-These endpoints are useful for monitoring and deployment checks.
-
----
-
-## Useful Commands (Summary)
-
-From `server/`:
-
-```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Run WebSocket server
-python websocket_main.py
-
-# Run DB migrations
-make upg
-
-# Run dev server with Granian (optional)
-pip install "granian[reload]"
-make dev
-```
-
----
-
-## Notes
-
-- This backend is designed as part of a **graduation thesis**, so structure and APIs are optimized for experimentation and prototyping.
-- For production use, harden environment variable management, secrets storage, logging, and security (JWT lifetimes, CORS, rate limits, etc.).
+> **Note on Scaling:** The Docker image defaults to `UVICORN_WORKERS=1` for predictable in-memory WebSocket session tracking. Configure `REDIS_URL` so `StateStore` shares async video jobs and STT quotas across workers when scaling horizontally.
