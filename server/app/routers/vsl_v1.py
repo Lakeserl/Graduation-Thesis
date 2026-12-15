@@ -335,7 +335,7 @@ def _mint_deepgram_temp_key(api_key: str, ttl_s: int = 90) -> Dict[str, Any]:
         url = "https://api.deepgram.com/v1/auth/grant"
         body = json.dumps({"ttl_seconds": ttl_s}).encode("utf-8")
 
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310 - fixed https://api.deepgram.com URL
         url,
         data=body,
         headers={
@@ -345,7 +345,7 @@ def _mint_deepgram_temp_key(api_key: str, ttl_s: int = 90) -> Dict[str, Any]:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=8.0) as resp:
+        with urllib.request.urlopen(req, timeout=8.0) as resp:  # noqa: S310 - fixed https://api.deepgram.com URL
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="ignore")
@@ -1169,8 +1169,8 @@ async def vsl_v1_stream(websocket: WebSocket):
                 "code": "INTERNAL_ERROR",
                 "message": str(exc),
             })
-        except Exception:
-            pass
+        except Exception as send_exc:
+            logger.debug("Failed to send v1 WS error payload: %s", send_exc)
     finally:
         session.close()
         with _state_lock:

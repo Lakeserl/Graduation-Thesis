@@ -15,6 +15,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import List, Optional
@@ -76,6 +77,9 @@ def _call_openai_compatible_llm(
     timeout_s: float,
 ) -> str:
     endpoint = f"{base_url.rstrip('/')}/chat/completions"
+    parsed_scheme = urllib.parse.urlparse(endpoint).scheme.lower()
+    if parsed_scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported LLM_BASE_URL scheme: {parsed_scheme!r}")
     user_content = (
         f"Region: {region}\n"
         f"VSL gloss sequence: {' | '.join(glosses)}"
@@ -89,7 +93,7 @@ def _call_openai_compatible_llm(
             {"role": "user", "content": user_content},
         ],
     }
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310 - scheme validated above as http/https
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
         headers={
@@ -98,7 +102,7 @@ def _call_openai_compatible_llm(
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 - scheme validated above as http/https
         body = json.loads(resp.read().decode("utf-8"))
     content = body["choices"][0]["message"]["content"].strip()
     if not content:

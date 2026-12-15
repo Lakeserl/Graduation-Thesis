@@ -475,7 +475,7 @@ async def ws_finetune(
             'user_id'      : user_id,
             'model_path'   : model_path,
             'words_trained': list(word_frames.keys()),
-            'message'      : f'Fine-tune hoàn tất! Model sẵn sàng.',
+            'message'      : 'Fine-tune hoàn tất! Model sẵn sàng.',
         })
         await websocket.close(code=1000)
 
@@ -488,6 +488,9 @@ async def ws_finetune(
         _cleanup_samples(manager, user_id)
         try:
             await websocket.send_json({'type': 'error', 'message': str(e)})
-        except Exception:
-            pass
-        await websocket.close(code=1011, reason=str(e))
+        except Exception as send_exc:
+            logger.debug('Failed to send finetune WS error payload: %s', send_exc)
+        try:
+            await websocket.close(code=1011, reason=str(e)[:123])
+        except Exception as close_exc:
+            logger.debug('Failed to close finetune WS: %s', close_exc)

@@ -16,7 +16,7 @@ import threading
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, List, Tuple
 
 try:
     from starlette.middleware.base import BaseHTTPMiddleware

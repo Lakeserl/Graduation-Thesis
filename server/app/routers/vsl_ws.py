@@ -230,8 +230,8 @@ async def vsl_websocket(
                 'type'   : 'error',
                 'message': str(e),
             })
-        except Exception:
-            pass
+        except Exception as send_exc:
+            logger.debug("Failed to send WS error payload: %s", send_exc)
 
     finally:
         session.close()
