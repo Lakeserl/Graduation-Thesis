@@ -1,0 +1,58 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, FrontendWithWebsocket]
+    paths:
+      - "server/**"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    branches: [main, FrontendWithWebsocket]
+    paths:
+      - "server/**"
+      - ".github/workflows/backend-ci.yml"
+
+jobs:
+  backend-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Syntax check core backend modules
+        run: |
+          python -m py_compile \
+            app/main.py \
+            app/observability.py \
+            app/routers/vsl_v1.py \
+            app/services/gloss_to_sentence.py \
+            tests/unit/test_observability_and_llm.py
+
+      - name: Run dependency-light unit tests
+        run: |
+          python -m unittest tests/unit/test_observability_and_llm.py -v
+
+  rust-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/rust_core
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run Rust unit tests
+        run: cargo test --verbose

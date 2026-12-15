@@ -1,6 +1,6 @@
 # SignConnect - Real-time Sign Language Recognition System
 
-**SignConnect** is an AI-powered project designed for real-time recognition and translation of Vietnamese Sign Language (VSL). The system features an interactive web interface built with **Next.js** and an AI engine that processes streaming data via **WebSocket**, powered by **Python (FastAPI, PyTorch, MediaPipe)**.
+**SignConnect** is an end-to-end AI system for real-time recognition and translation of Vietnamese Sign Language (VSL). It bridges research prototypes and production services by combining a **Next.js** web client, **FastAPI + WebSocket** streaming backend, **Rust FFI** landmark preprocessing (`rust_core`), **PyTorch + MediaPipe + FAISS** inference, **LLM gloss-to-sentence** post-processing, and **Prometheus** observability.
 
 ---
 
@@ -8,11 +8,41 @@
 
 YouTube Demo: https://www.youtube.com/watch?v=D0aOYq8ERb0
 
-## 🏗 Project Structure
+---
+
+## 🏗 System Architecture
+
+```mermaid
+flowchart LR
+    Client["Next.js Web App (WebRTC / MediaPipe)"] -->|WS /ws/v1/vsl/stream| API["FastAPI + WebSocket Server"]
+    API -->|FFI| Rust["Rust Core (Preprocess & Segmenter)"]
+    Rust --> Model["PyTorch Sign Encoder + FAISS Vector Store"]
+    Model -->|Gloss Sequence| LLM["LLM Post-Processor (/api/v1/vsl/gloss-to-sentence)"]
+    API --> DB["PostgreSQL + Redis"]
+    API -->|GET /metrics| Prom["Prometheus & Alerting (alerts.yml)"]
+```
+
+### Tech Stack
+| Layer | Technologies |
+| :--- | :--- |
+| **Computer Vision & ML** | PyTorch (Metric Learning), MediaPipe, OpenCV, FAISS (Vector Search) |
+| **LLM Post-Processing** | OpenAI-compatible Chat Completions API with deterministic fallback |
+| **Performance** | Rust (`rust_core` via FFI) for landmark preprocessing & motion segmentation |
+| **Backend & Realtime** | Python 3.12, FastAPI, WebSockets, SQLAlchemy, Alembic |
+| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS, Clerk, Prisma |
+| **Data & Infra** | PostgreSQL, Redis, Docker, Docker Compose, GitHub Actions CI |
+| **Observability** | Structured JSON logging, Prometheus `/metrics`, Alert rules (`server/monitoring/alerts.yml`) |
+
+### Evaluation Highlights
+- **Offline Evaluation (`server/result_bac.json`, 100 VSL test samples):** **93.0% Top-1 Accuracy** (93/100) and **99.0% Top-5 Accuracy** (99/100).
+
+---
+
+## 📁 Project Structure
 
 The project is divided into two main components:
 - `.` (Root directory): The Frontend web application using **Next.js**.
-- `/server`: The Backend API & AI Engine responsible for gesture recognition.
+- `/server`: The Backend API, Rust FFI core, AI Engine, and monitoring configs.
 
 ---
 
@@ -64,11 +94,13 @@ The Backend is responsible for receiving video/landmark streams from users, proc
 4. Configure environment variables (`.env`):
    Create a `.env` file inside the `server/` directory and populate it with the following configuration (you can copy the snippet below):
    ```env
-   DATABASE_URL="postgresql+asyncpg://postgres:Lewdko@localhost:5432/signconnect"
-   JWT_SECRET_KEY="super_secret_jwt_key_for_signconnect"
+   DATABASE_URL="postgresql+asyncpg://postgres:<DB_PASSWORD>@localhost:5432/signconnect"
+   JWT_SECRET_KEY="<JWT_SECRET_KEY>"
    REDIS_PASSWORD=""
    HOST="0.0.0.0"
    PORT=8765
+   ALLOWED_ORIGINS="http://localhost:3000,http://127.0.0.1:3000"
+   LOG_FORMAT="json"
    ```
 5. Start the WebSocket Server:
    ```bash
@@ -108,5 +140,7 @@ This project integrates a complete AI pipeline, from collecting raw data to depl
 - **Data Collection (Crawling):** An automated tool to download VSL videos via Selenium (`server/app/data/collectors/download_data.py`).
 - **Preprocessing & Feature Extraction:** Uses MediaPipe to extract coordinates of hand/body joints (Landmarks), standardizing them for the model (`server/app/pipelines/data_processer.py`).
 - **Training:** Utilizes **Metric Learning** techniques combined with a Neural Network (Sign Encoder) and **FAISS** (Vector Database) to resolve class confusion and dramatically reduce Inference Time.
+- **LLM Post-Processing:** Converts recognized VSL gloss sequences into natural Vietnamese sentences via `POST /api/v1/vsl/gloss-to-sentence` (OpenAI-compatible API with deterministic rule-based fallback).
+- **Observability & Alerting:** Exposes structured JSON logs (`LOG_FORMAT=json`), Prometheus metrics at `GET /metrics`, and alerting rules in `server/monitoring/alerts.yml`.
 
 👉 **To gain an in-depth understanding of the data flow architecture for both the AI and Server, please read the [Server Technical Documentation here](./server/Readme.md).**

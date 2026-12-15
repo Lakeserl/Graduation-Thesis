@@ -1,19 +1,25 @@
-import os
-import json
-import torch
-import numpy as np
 import collections
+import logging
+import sys
 from pathlib import Path
 
+import numpy as np
+import torch
+
 # Update sys path to allow importing from server root
-import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
 
 from kaggle_train import (
-    VSLBiLSTM, repair_missing_hand_landmarks, temporal_smooth,
-    clean_sequence, interpolate_to_target_frames, TARGET_FRAMES, LANDMARKS_DIM,
-    N_UPPER_BODY_POSE, N_HAND_LANDMARKS
+    N_HAND_LANDMARKS,
+    N_UPPER_BODY_POSE,
+    TARGET_FRAMES,
+    VSLBiLSTM,
+    clean_sequence,
+    interpolate_to_target_frames,
+    repair_missing_hand_landmarks,
 )
+
+logger = logging.getLogger(__name__)
 
 class AIInferenceService:
     def __init__(self, model_dir="data/Dataset_Processed"):
@@ -31,21 +37,21 @@ class AIInferenceService:
             
         model_path = self.model_dir / f'vsl_bilstm_{region}_best.pth'
         if not model_path.exists():
-            print(f"Warning: Model for region {region} not found at {model_path}. Trying 'all'.")
+            logger.warning("Model for region %s not found at %s. Trying 'all'.", region, model_path)
             region = 'all'
             model_path = self.model_dir / f'vsl_bilstm_{region}_best.pth'
             if not model_path.exists() and not self.models:
                 return
 
         if region not in self.models:
-            ckpt = torch.load(model_path, map_location=self.device)
+            ckpt = torch.load(model_path, map_location=self.device, weights_only=False)
             config = ckpt['config']
             model = VSLBiLSTM(**config).to(self.device)
             model.load_state_dict(ckpt['model_state'])
             model.eval()
             self.models[region] = model
             self.label_maps[region] = {v: k for k, v in ckpt['label_map'].items()}
-            print(f"Loaded regional model: {region}")
+            logger.info("Loaded regional model: %s", region)
             
     def get_user_session(self, user_id, region):
         if user_id not in self.user_buffers:
@@ -60,8 +66,7 @@ class AIInferenceService:
         return self.user_buffers[user_id]
 
     def remove_session(self, user_id):
-        if user_id in self.user_buffers:
-            del self.user_buffers[user_id]
+        self.user_buffers.pop(user_id, None)
 
     def process_landmark_payload(self, payload):
         pose = payload.get('p')
@@ -118,8 +123,13 @@ class AIInferenceService:
                         dist = np.linalg.norm(f_3d[11, :3] - f_3d[12, :3])
                         if dist > 0: sws.append(dist)
                     if sws:
-                        sess['fixed_skeleton_scale'] = sum(sws)/len(sws)
-                        print(f"✅ User {user_id} calibrated skeleton scale: {sess['fixed_skeleton_scale']:.3f} | Region: {region}")
+                        sess['fixed_skeleton_scale'] = sum(sws) / len(sws)
+                        logger.info(
+                            "User %s calibrated skeleton scale: %.3f | Region: %s",
+                            user_id,
+                            sess['fixed_skeleton_scale'],
+                            region,
+                        )
                     else:
                         sess['fixed_skeleton_scale'] = 1.0
                 final_result = {"status": "calibrating"}
@@ -181,9 +191,9 @@ class AIInferenceService:
                 if word == "background" or confidence < 0.4:
                     return {"word": "", "confidence": confidence, "ignored": True}
                     
-                print(f"🎯 Inference {region}: {word} [{confidence:.2f}]")
+                logger.info("Inference %s: %s [%.2f]", region, word, confidence)
                 return {"word": word, "confidence": confidence, "completed": True}
                 
         except Exception as e:
-            print(f"Inference error: {e}")
+            logger.exception("Inference error for region %s", region)
             return {"error": str(e)}

@@ -16,12 +16,9 @@ import {
 	type STTStatus,
 	type TranscriptCallback,
 } from '@/hooks/useDeepgramSTT';
-import { useHolisticCamera, useSignBuffer } from '@/hooks/useHolisticCamera';
-import {
-	useVSLLandmarks,
-	VSLWord,
-	type VSLStatus,
-} from '@/hooks/useVSLLandmarks';
+import { useHolisticCamera } from '@/hooks/useHolisticCamera';
+import { useVSLFrames } from '@/hooks/useVSLFrames';
+import { VSLWord, type VSLStatus } from '@/hooks/useVSLLandmarks';
 import { useCallingConfig } from '@/lib/callingConfig';
 import Constants from '@/lib/constants/Contants';
 import {
@@ -42,6 +39,14 @@ const LOCAL_W_MOBILE = 120;
 const LOCAL_H_MOBILE = 160;
 const LOCAL_W_DESKTOP = 200;
 const LOCAL_H_DESKTOP = 150;
+
+// ── Server-side recognition: downscaled JPEG frames sent to /ws/vsl ──────────
+/** Minimum gap between outbound recognition frames (≈15 fps). */
+const CAPTURE_INTERVAL_MS = 66;
+/** Target width of the JPEG sent to the server (height keeps aspect ratio). */
+const CAPTURE_WIDTH = 480;
+/** JPEG quality for outbound frames. */
+const JPEG_QUALITY = 0.6;
 
 const LOCAL_MIN_W = 100;
 const LOCAL_MIN_H = 75;
@@ -223,30 +228,23 @@ export function VideoCalling({
 		},
 		[config.previewSubtitleEnabled, onSignLanguageTranscript]
 	);
-	const { status: vslStatus, sendLandmarks } = useVSLLandmarks({
+	const { status: vslStatus, sendFrame } = useVSLFrames({
 		enabled: isOpen && config.landmarkDetectionEnabled,
 		onWord: handleLocalSignLanguage,
 		onError: (msg) => console.error('[VSL] Error:', msg),
 	});
-	// ── Holistic camera + landmark detection ─────────────────────────────
+	// ── Holistic camera — preview overlay ONLY (client-side, purely visual) ──
+	// Recognition runs server-side via useVSLFrames; the browser MediaPipe Tasks
+	// landmarks are NOT fed to the model (that caused the train/serve skew).
 	const {
 		status: holisticStatus,
 		detect,
 		drawOnCanvas,
-		serializeLandmarks,
 	} = useHolisticCamera({
-		// Only load WASM + model when the call is actually open AND the user has
-		// enabled detection — prevents heavy startup cost on page load.
-		enabled: isOpen && config.landmarkDetectionEnabled && vslStatus === 'ready',
+		// Load WASM + model only when the preview overlay is wanted.
+		enabled: isOpen && config.landmarkPreviewEnabled,
 		includesHand: true,
 		includesPose: true,
-	});
-	// Buffer landmarks and only send every time as we set
-	const { push } = useSignBuffer({
-		intervalMs: 300,
-		send: (frames) => {
-			sendLandmarks(frames);
-		},
 	});
 	const defaultLocalW = isMobile ? LOCAL_W_MOBILE : LOCAL_W_DESKTOP;
 	const defaultLocalH = isMobile ? LOCAL_H_MOBILE : LOCAL_H_DESKTOP;
@@ -290,6 +288,10 @@ export function VideoCalling({
 	const inferFrameCountRef = useRef(0);
 	// Run detect() every INFER_EVERY frames (draw every frame for smoothness)
 	const INFER_EVERY = 2;
+	// Off-screen canvas for capturing/downscaling JPEG frames sent to the server.
+	const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+	// Throttle timestamp (ms) for outbound recognition frames.
+	const lastSentRef = useRef(0);
 
 	// Drag state for local preview
 	const isDraggingLocal = useRef(false);
@@ -358,20 +360,22 @@ export function VideoCalling({
 		}
 	}, [remoteStream, isPiP]);
 
-	// ── Holistic landmark detection loop ──────────────────────────────────
+	// ── Recognition + preview loop ─────────────────────────────────────────
+	// Recognition: send downscaled JPEG frames to the server, which runs the SAME
+	// MediaPipe Holistic as training (no browser-extractor skew). Preview overlay:
+	// client-side Tasks landmarks, purely visual, independent of recognition.
 	useEffect(() => {
 		if (rafRef.current !== null) {
 			cancelAnimationFrame(rafRef.current);
 			rafRef.current = null;
 		}
 
+		const recognitionOn =
+			config.landmarkDetectionEnabled && vslStatus === 'ready';
+		const previewOn =
+			config.landmarkPreviewEnabled && holisticStatus === 'ready';
 		const shouldRun =
-			config.landmarkDetectionEnabled &&
-			holisticStatus === 'ready' &&
-			vslStatus === 'ready' &&
-			isOpen &&
-			!isPiP &&
-			isPreviewVisible;
+			isOpen && !isPiP && isPreviewVisible && (recognitionOn || previewOn);
 
 		if (!shouldRun) return;
 
@@ -380,19 +384,46 @@ export function VideoCalling({
 			if (video && video.readyState >= 2) {
 				const ts = performance.now();
 
-				// ── Inference throttle ───────────────────────────────
-				inferFrameCountRef.current++;
-				if (inferFrameCountRef.current >= INFER_EVERY) {
-					inferFrameCountRef.current = 0;
-					const result = detect(video, ts);
-					if (result) {
-						lastResultRef.current = result;
-						push(result, serializeLandmarks, ts);
+				// ── Recognition: throttled JPEG frame → server (/ws/vsl) ──
+				if (
+					recognitionOn &&
+					ts - lastSentRef.current >= CAPTURE_INTERVAL_MS &&
+					video.videoWidth > 0
+				) {
+					lastSentRef.current = ts;
+					let canvas = captureCanvasRef.current;
+					if (!canvas) {
+						canvas = document.createElement('canvas');
+						captureCanvasRef.current = canvas;
+					}
+					const cw = CAPTURE_WIDTH;
+					const ch = Math.round(
+						(video.videoHeight / video.videoWidth) * cw
+					);
+					if (canvas.width !== cw) canvas.width = cw;
+					if (canvas.height !== ch) canvas.height = ch;
+					const cctx = canvas.getContext('2d');
+					if (cctx) {
+						cctx.drawImage(video, 0, 0, cw, ch);
+						canvas.toBlob(
+							(blob) => {
+								if (blob) sendFrame(blob);
+							},
+							'image/jpeg',
+							JPEG_QUALITY
+						);
 					}
 				}
-				// ─────────────────────────────────────────────────────
 
-				if (config.landmarkPreviewEnabled) {
+				// ── Preview overlay: client-side Tasks landmarks (visual only) ──
+				if (previewOn) {
+					inferFrameCountRef.current++;
+					if (inferFrameCountRef.current >= INFER_EVERY) {
+						inferFrameCountRef.current = 0;
+						const result = detect(video, ts);
+						if (result) lastResultRef.current = result;
+					}
+
 					const preview = landmarkPreviewCanvasRef.current;
 					const cachedResult = lastResultRef.current;
 					if (preview && cachedResult) {
@@ -440,14 +471,13 @@ export function VideoCalling({
 		config.landmarkDetectionEnabled,
 		config.landmarkPreviewEnabled,
 		holisticStatus,
+		vslStatus,
 		isOpen,
 		isPiP,
 		isPreviewVisible,
 		detect,
 		drawOnCanvas,
-		serializeLandmarks,
-		push,
-		vslStatus,
+		sendFrame,
 	]);
 
 	// ── Track toggles (driven by MediaControls callbacks) ────────────────

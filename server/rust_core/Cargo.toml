@@ -1,0 +1,16 @@
+[package]
+name = "vsl_core_rs"
+version = "0.1.0"
+edition = "2021"
+description = "High-performance, GIL-free VSL landmark preprocessing and motion segmentation core for SignConnect"
+
+[lib]
+name = "vsl_core_rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

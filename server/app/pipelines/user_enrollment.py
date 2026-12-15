@@ -1,18 +1,44 @@
 import json
+import shutil
 import time
 import logging
 import numpy as np
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 from dataclasses import dataclass, asdict
 
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from torch.utils.data import Dataset, DataLoader
-from torch.optim import AdamW
+try:
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
+    from torch.utils.data import Dataset, DataLoader
+    from torch.optim import AdamW
+    _TORCH_AVAILABLE = True
+except ImportError:  # pragma: no cover - allows lightweight unit testing without torch
+    torch = None  # type: ignore
+    nn = None  # type: ignore
+    F = None  # type: ignore
+    DataLoader = None  # type: ignore
+    AdamW = None  # type: ignore
+    _TORCH_AVAILABLE = False
+
+    class Dataset:  # type: ignore
+        pass
+
+from app.pipelines.preprocess import (
+    TARGET_FRAMES,
+    LANDMARKS_DIM_201,
+    N_UPPER_BODY_POSE,
+    N_HAND_LANDMARKS,
+    LEFT_SHOULDER_IDX,
+    RIGHT_SHOULDER_IDX,
+    LEFT_WRIST_IDX,
+    RIGHT_WRIST_IDX,
+    preprocess_window,
+)
 
 logger = logging.getLogger(__name__)
+
 
 @dataclass
 class EnrollmentConfig:
@@ -26,8 +52,8 @@ class EnrollmentConfig:
     calibration_fps       : float = 30.0
 
     # Fine-tune
-    finetune_epochs       : int   = 50   # tăng từ 10 vì dataset rất nhỏ
-    finetune_lr           : float = 1e-3  # tăng từ 1e-4 vì chỉ fine-tune classifier
+    finetune_epochs       : int   = 50
+    finetune_lr           : float = 1e-3
     finetune_batch_size   : int   = 8
     min_samples_per_word  : int   = 2    # tối thiểu 2 lần ký mỗi từ
 
@@ -45,10 +71,11 @@ class EnrollmentConfig:
                 'cha', 'ănuống', 'bạntrai', 'bạngái', 'chamẹ'
             ]
 
+
 @dataclass
 class UserProfile:
     user_id             : str
-    region              : str           # 'bac' | 'nam' | 'trung'
+    region              : str           # 'all' | 'bac' | 'nam' | 'trung'
 
     # Body measurements (từ calibration)
     shoulder_width_mean : float = 0.0
@@ -73,6 +100,17 @@ class UserProfile:
         return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
 
+def resolve_checkpoint_target_frames(config: Optional[Dict]) -> int:
+    """Read target_frames from a checkpoint config dict, defaulting to unified TARGET_FRAMES (60)."""
+    if not isinstance(config, dict):
+        return TARGET_FRAMES
+    for key in ('target_frames', 'max_frames', 'seq_len', 'window_size'):
+        val = config.get(key)
+        if isinstance(val, (int, float)) and int(val) > 0:
+            return int(val)
+    return TARGET_FRAMES
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Body Calibrator
 # ══════════════════════════════════════════════════════════════════════════════
@@ -83,12 +121,12 @@ class BodyCalibrator:
     User chỉ cần đứng tự nhiên trước camera.
     """
 
-    N_UPPER_BODY_POSE  = 25
-    N_HAND_LANDMARKS   = 21
-    LEFT_SHOULDER_IDX  = 11
-    RIGHT_SHOULDER_IDX = 12
-    LEFT_WRIST_IDX     = 15
-    RIGHT_WRIST_IDX    = 16
+    N_UPPER_BODY_POSE  = N_UPPER_BODY_POSE
+    N_HAND_LANDMARKS   = N_HAND_LANDMARKS
+    LEFT_SHOULDER_IDX  = LEFT_SHOULDER_IDX
+    RIGHT_SHOULDER_IDX = RIGHT_SHOULDER_IDX
+    LEFT_WRIST_IDX     = LEFT_WRIST_IDX
+    RIGHT_WRIST_IDX    = RIGHT_WRIST_IDX
 
     def __init__(self):
         self._init_mediapipe()
@@ -104,7 +142,8 @@ class BodyCalibrator:
                 min_tracking_confidence  = 0.5,
             )
             self.available = True
-        except ImportError:
+        except Exception:
+            self.holistic = None
             self.available = False
             logger.warning("MediaPipe not available")
 
@@ -137,7 +176,6 @@ class BodyCalibrator:
 
             lms = results.pose_landmarks.landmark
 
-            # Lấy tọa độ các điểm quan trọng
             ls = np.array([lms[self.LEFT_SHOULDER_IDX].x,
                            lms[self.LEFT_SHOULDER_IDX].y,
                            lms[self.LEFT_SHOULDER_IDX].z])
@@ -174,7 +212,7 @@ class BodyCalibrator:
             'total_frames'       : len(frames_bgr),
         }
 
-        logger.info(f"✅ Calibration xong:")
+        logger.info("✅ Calibration xong:")
         logger.info(f"   shoulder_width = {measurements['shoulder_width_mean']:.4f} "
                     f"± {measurements['shoulder_width_std']:.4f}")
         logger.info(f"   arm_length     = {measurements['arm_length_mean']:.4f}")
@@ -183,7 +221,7 @@ class BodyCalibrator:
         return measurements
 
     def close(self):
-        if self.available:
+        if self.available and self.holistic is not None:
             self.holistic.close()
 
 
@@ -194,11 +232,10 @@ class BodyCalibrator:
 class SampleCollector:
     """
     Thu thập sequences từ user ký từng từ mẫu.
-    Dùng sign-triggered recording: bắt đầu ghi khi phát hiện tay chuyển động.
+    Sử dụng unified preprocessing (`app.pipelines.preprocess`, TARGET_FRAMES = 60).
     """
 
-    TARGET_FRAMES = 120   # PHẢI match training pipeline (data_processer.py TARGET_FRAMES=120)
-
+    TARGET_FRAMES = TARGET_FRAMES
 
     def __init__(self, user_profile: UserProfile):
         self.user_profile = user_profile
@@ -211,30 +248,27 @@ class SampleCollector:
                 static_image_mode        = False,
                 model_complexity         = 2,
                 smooth_landmarks         = True,
-                min_detection_confidence = 0.5,     # ← PHẢI match training
-                min_tracking_confidence  = 0.5,     # ← PHẢI match training
+                min_detection_confidence = 0.5,
+                min_tracking_confidence  = 0.5,
             )
             self.available = True
-        except ImportError:
+        except Exception:
+            self.holistic = None
             self.available = False
 
     def extract_sequence_from_frames(
-        self, frames_bgr: List[np.ndarray]
+        self,
+        frames_bgr: List[np.ndarray],
+        target_frames: Optional[int] = None,
     ) -> Optional[np.ndarray]:
         """
-        Extract và normalize sequence từ list frames.
-        Trả về (TARGET_FRAMES, 201) numpy array.
+        Extract raw landmarks and run unified preprocessing.
+        Returns `(target_frames, 201)` float32 array (default `(60, 201)`).
         """
         if not self.available:
             return None
 
         import cv2
-        from scipy.interpolate import interp1d
-
-        N_UPPER = 25
-        N_HAND  = 21
-        LS_IDX  = 11
-        RS_IDX  = 12
 
         raw_sequence = []
 
@@ -245,52 +279,38 @@ class SampleCollector:
             if not results.pose_landmarks:
                 continue
 
-            # Extract keypoints
-            pose  = np.zeros((N_UPPER, 3), dtype=np.float32)
-            left  = np.zeros((N_HAND,  3), dtype=np.float32)
-            right = np.zeros((N_HAND,  3), dtype=np.float32)
+            pose  = np.zeros((N_UPPER_BODY_POSE, 3), dtype=np.float32)
+            left  = np.zeros((N_HAND_LANDMARKS,  3), dtype=np.float32)
+            right = np.zeros((N_HAND_LANDMARKS,  3), dtype=np.float32)
 
-            for i in range(N_UPPER):
-                lm = results.pose_landmarks.landmark[i]
-                pose[i] = [lm.x, lm.y, lm.z]
+            for i in range(N_UPPER_BODY_POSE):
+                if i < len(results.pose_landmarks.landmark):
+                    lm = results.pose_landmarks.landmark[i]
+                    pose[i] = [lm.x, lm.y, lm.z]
 
             if results.left_hand_landmarks:
-                left = np.array([[lm.x, lm.y, lm.z]
-                                 for lm in results.left_hand_landmarks.landmark])
+                left = np.array(
+                    [[lm.x, lm.y, lm.z] for lm in results.left_hand_landmarks.landmark],
+                    dtype=np.float32,
+                )
             if results.right_hand_landmarks:
-                right = np.array([[lm.x, lm.y, lm.z]
-                                  for lm in results.right_hand_landmarks.landmark])
+                right = np.array(
+                    [[lm.x, lm.y, lm.z] for lm in results.right_hand_landmarks.landmark],
+                    dtype=np.float32,
+                )
 
             frame_data = np.concatenate([pose, left, right], axis=0)  # (67, 3)
-
-            # Normalize per-frame: center về vai, chia shoulder_width của FRAME ĐÓ
-            # PHẢI giống hệt normalize_landmarks() trong kaggle_train.py
-            ls     = frame_data[LS_IDX, :3]
-            rs     = frame_data[RS_IDX, :3]
-            center = (ls + rs) / 2.0
-            sw     = np.linalg.norm(ls - rs)
-            if sw < 1e-6:
-                sw = 1.0
-
-            frame_data = (frame_data - center) / sw
             raw_sequence.append(frame_data.flatten())
 
         if len(raw_sequence) < 5:
             return None
 
-        sequence = np.array(raw_sequence, dtype=np.float32)
-
-        # Interpolate về TARGET_FRAMES bằng linear (match data_processer.py)
-        if len(sequence) != self.TARGET_FRAMES:
-            x_old = np.linspace(0, 1, len(sequence))
-            x_new = np.linspace(0, 1, self.TARGET_FRAMES)
-            f     = interp1d(x_old, sequence, axis=0, kind='linear')
-            sequence = f(x_new).astype(np.float32)
-
-        return sequence  # (120, 201)
+        raw_arr = np.asarray(raw_sequence, dtype=np.float32)
+        t_frames = int(target_frames) if target_frames is not None else self.TARGET_FRAMES
+        return preprocess_window(raw_arr, target_frames=t_frames)
 
     def close(self):
-        if self.available:
+        if self.available and self.holistic is not None:
             self.holistic.close()
 
 
@@ -303,32 +323,58 @@ class FineTuneDataset(Dataset):
     Dataset nhỏ từ các samples user ký.
     word_samples: {'bạn': [seq1, seq2, ...], 'tôi': [...], ...}
     label_map: word → class_id (từ model checkpoint)
+    Validates each sequence against `(target_frames, input_dim)` from checkpoint config.
     """
 
-    def __init__(self, word_samples: Dict[str, List[np.ndarray]],
-                 label_map: Dict[str, int], bg_class_id: int):
+    def __init__(
+        self,
+        word_samples: Dict[str, List[np.ndarray]],
+        label_map: Dict[str, int],
+        bg_class_id: int,
+        target_frames: int = TARGET_FRAMES,
+        input_dim: int = LANDMARKS_DIM_201,
+    ):
+        self.target_frames = int(target_frames)
+        self.input_dim = int(input_dim)
+        self.bg_class_id = bg_class_id
         self.samples = []
-        skipped = 0
+        skipped_words = 0
+        skipped_shapes = 0
+
+        expected_shape = (self.target_frames, self.input_dim)
 
         for word, seqs in word_samples.items():
             class_id = label_map.get(word)
             if class_id is None:
                 logger.warning(f"  ⚠️  '{word}' không có trong label_map, bỏ qua")
-                skipped += 1
+                skipped_words += 1
                 continue
             for seq in seqs:
-                if seq is not None and seq.shape == (60, 201):
-                    self.samples.append((seq, class_id))
+                if seq is None:
+                    skipped_shapes += 1
+                    continue
+                arr = np.asarray(seq, dtype=np.float32)
+                if arr.shape == expected_shape:
+                    self.samples.append((arr, class_id))
+                else:
+                    logger.warning(
+                        f"  ⚠️  Sample '{word}' has shape {arr.shape}, expected {expected_shape}; skipped"
+                    )
+                    skipped_shapes += 1
 
-        logger.info(f"  FineTuneDataset: {len(self.samples)} samples "
-                    f"({skipped} words skipped)")
+        logger.info(
+            f"  FineTuneDataset: {len(self.samples)} samples "
+            f"(expected={expected_shape}, {skipped_words} words skipped, {skipped_shapes} bad shapes)"
+        )
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, idx):
         seq, label = self.samples[idx]
-        return torch.from_numpy(seq), torch.tensor(label, dtype=torch.long)
+        if _TORCH_AVAILABLE and torch is not None:
+            return torch.from_numpy(seq), torch.tensor(label, dtype=torch.long)
+        return seq, label
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -343,25 +389,25 @@ class ModelFineTuner:
 
     def __init__(self, cfg: EnrollmentConfig):
         self.cfg    = cfg
-        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        self.device = (
+            torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+            if _TORCH_AVAILABLE and torch is not None
+            else 'cpu'
+        )
 
     def finetune(self, user_profile: UserProfile,
                  word_samples: Dict[str, List[np.ndarray]]) -> str:
         """
         Fine-tune model và lưu model riêng cho user.
-
-        Args:
-            user_profile: UserProfile đã calibrated
-            word_samples: {'bạn': [seq1, seq2], 'tôi': [seq1], ...}
-
-        Returns:
-            path tới model đã fine-tune
+        Reads `target_frames` and `input_dim` from the loaded checkpoint config.
         """
+        if not _TORCH_AVAILABLE or torch is None:
+            raise RuntimeError("PyTorch is required for model fine-tuning")
+
         region = user_profile.region
 
-        # Load base model
         base_model_path = (Path(self.cfg.base_model_dir) /
-                          f'vsl_bilstm_{region}_best.pth')
+                           f'vsl_bilstm_{region}_best.pth')
         if not base_model_path.exists():
             raise FileNotFoundError(
                 f"Model gốc không thấy: {base_model_path}\n"
@@ -373,10 +419,12 @@ class ModelFineTuner:
         bg_id     = ckpt.get('background_class_id', len(label_map) - 1)
         config    = ckpt.get('config', {})
 
-        # Import model class
+        target_frames = resolve_checkpoint_target_frames(config)
+        input_dim     = int(config.get('input_dim', LANDMARKS_DIM_201))
+
         from app.pipelines.inference import VSLBiLSTM
         model = VSLBiLSTM(
-            input_dim     = config.get('input_dim',     201),
+            input_dim     = input_dim,
             hidden_dim    = config.get('hidden_dim',    256),
             num_layers    = config.get('num_layers',    3),
             num_classes   = config.get('num_classes',   len(label_map)),
@@ -386,21 +434,30 @@ class ModelFineTuner:
         model.load_state_dict(ckpt['model_state'])
         model.to(self.device)
 
-        # ── Freeze LSTM, chỉ fine-tune classifier head ────────────────────────
-        # Tránh catastrophic forgetting với dataset nhỏ
+        # Freeze LSTM, chỉ fine-tune classifier head
         for name, param in model.named_parameters():
             if 'classifier' in name:
-                param.requires_grad = True   # fine-tune
+                param.requires_grad = True
             else:
-                param.requires_grad = False  # freeze
+                param.requires_grad = False
 
         trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
-        logger.info(f"  Fine-tune: {trainable:,} trainable params (classifier only)")
+        logger.info(
+            f"  Fine-tune: {trainable:,} trainable params (classifier only) | "
+            f"target_frames={target_frames} input_dim={input_dim}"
+        )
 
-        # ── Dataset ───────────────────────────────────────────────────────────
-        dataset = FineTuneDataset(word_samples, label_map, bg_id)
+        dataset = FineTuneDataset(
+            word_samples,
+            label_map,
+            bg_id,
+            target_frames=target_frames,
+            input_dim=input_dim,
+        )
         if len(dataset) == 0:
-            raise ValueError("Không có samples hợp lệ để fine-tune!")
+            raise ValueError(
+                f"Không có samples hợp lệ để fine-tune (cần shape ({target_frames}, {input_dim}))!"
+            )
 
         loader = DataLoader(
             dataset,
@@ -409,19 +466,17 @@ class ModelFineTuner:
             drop_last  = False,
         )
 
-        # ── Optimizer ─────────────────────────────────────────────────────────
         optimizer = AdamW(
             filter(lambda p: p.requires_grad, model.parameters()),
             lr           = self.cfg.finetune_lr,
             weight_decay = 1e-4,
         )
 
-        # ── Fine-tune loop ────────────────────────────────────────────────────
         logger.info(f"  Fine-tuning {self.cfg.finetune_epochs} epochs...")
         model.train()
 
         best_acc    = -1.0
-        best_state  = {k: v.clone() for k, v in model.state_dict().items()}  # fallback
+        best_state  = {k: v.clone() for k, v in model.state_dict().items()}
 
         for epoch in range(1, self.cfg.finetune_epochs + 1):
             total_loss = 0.0
@@ -450,22 +505,26 @@ class ModelFineTuner:
                 best_acc   = acc
                 best_state = {k: v.clone() for k, v in model.state_dict().items()}
 
-        # ── Lưu model user ────────────────────────────────────────────────────
         user_model_path = (Path(self.cfg.user_model_dir) /
-                          f'vsl_bilstm_{region}_{user_profile.user_id}.pth')
+                           f'vsl_bilstm_{region}_{user_profile.user_id}.pth')
+
+        updated_config = dict(config)
+        updated_config['target_frames'] = target_frames
+        updated_config['input_dim'] = input_dim
 
         torch.save({
             'epoch'              : self.cfg.finetune_epochs,
             'model_state'        : best_state,
             'label_map'          : label_map,
             'background_class_id': bg_id,
-            'config'             : config,
+            'config'             : updated_config,
             'region'             : region,
             'user_id'            : user_profile.user_id,
             'finetune_accuracy'  : best_acc,
             'user_profile'       : user_profile.to_dict(),
         }, user_model_path)
 
+        user_profile.finetune_accuracy = float(best_acc)
         logger.info(f"  ✅ Saved user model: {user_model_path}")
         logger.info(f"     Fine-tune accuracy: {best_acc:.4f}")
 
@@ -479,35 +538,27 @@ class ModelFineTuner:
 class UserEnrollmentManager:
     """
     High-level manager cho toàn bộ enrollment flow.
-    Dùng trong FastAPI endpoints.
-
-    Flow:
-        manager = UserEnrollmentManager()
-
-        # Step 1: Calibrate (~30s)
-        profile = manager.calibrate(user_id, region, frames_bgr)
-
-        # Step 2: Collect + Fine-tune
-        word_samples = {
-            'bạn': [frames_khi_ky_ban_lan1, frames_khi_ky_ban_lan2],
-            'tôi': [frames_lan1, frames_lan2],
-        }
-        model_path = manager.finetune(user_id, word_samples)
-
-        # Step 3: Load inference engine với user model
-        engine = manager.create_engine(user_id)
     """
 
     def __init__(self, cfg: EnrollmentConfig = None):
-        self.cfg       = cfg or EnrollmentConfig()
-        self.calibrator= BodyCalibrator()
-        self.finetuner = ModelFineTuner(self.cfg)
+        self.cfg        = cfg or EnrollmentConfig()
+        self.calibrator = BodyCalibrator()
+        self.finetuner  = ModelFineTuner(self.cfg)
+
+    def get_target_frames_for_region(self, region: str) -> int:
+        """Inspect base checkpoint config to determine target_frames (default 60)."""
+        base_model_path = Path(self.cfg.base_model_dir) / f'vsl_bilstm_{region}_best.pth'
+        if _TORCH_AVAILABLE and torch is not None and base_model_path.exists():
+            try:
+                ckpt = torch.load(base_model_path, map_location='cpu')
+                return resolve_checkpoint_target_frames(ckpt.get('config', {}))
+            except Exception:
+                pass
+        return TARGET_FRAMES
 
     def calibrate(self, user_id: str, region: str,
                   frames_bgr: List[np.ndarray]) -> UserProfile:
-        """
-        Step 1: Calibrate body measurements từ ~30s video.
-        """
+        """Step 1: Calibrate body measurements từ ~30s video."""
         logger.info(f"\n📐 Calibrating user: {user_id} | region: {region}")
 
         if len(frames_bgr) < self.cfg.min_calibration_frames:
@@ -528,59 +579,47 @@ class UserEnrollmentManager:
             calibrated_at        = time.strftime('%Y-%m-%d %H:%M:%S'),
         )
 
-        # Lưu profile
         self._save_profile(profile)
         return profile
 
     def finetune(self, user_id: str,
                  word_frames: Dict[str, List[List[np.ndarray]]]) -> str:
-        """
-        Step 2: Fine-tune từ samples user ký.
-
-        Args:
-            user_id: ID của user
-            word_frames: {
-                'bạn': [[frame1, frame2, ...], [frame1, frame2, ...]],
-                         ← lần ký 1              ← lần ký 2
-                'tôi': [[...], [...]],
-            }
-
-        Returns:
-            path tới model đã fine-tune
-        """
+        """Step 2: Fine-tune từ samples user ký."""
         profile = self._load_profile(user_id)
         if not profile.is_calibrated:
             raise ValueError("User chưa calibrate. Chạy calibrate() trước!")
 
         logger.info(f"\n🎯 Fine-tuning user: {user_id} | region: {profile.region}")
 
-        # Extract sequences từ từng lần ký
+        target_frames = self.get_target_frames_for_region(profile.region)
         collector    = SampleCollector(profile)
         word_samples = {}
 
-        for word, all_attempts in word_frames.items():
-            sequences = []
-            for attempt_frames in all_attempts:
-                seq = collector.extract_sequence_from_frames(attempt_frames)
-                if seq is not None:
-                    sequences.append(seq)
+        try:
+            for word, all_attempts in word_frames.items():
+                sequences = []
+                for attempt_frames in all_attempts:
+                    seq = collector.extract_sequence_from_frames(
+                        attempt_frames,
+                        target_frames=target_frames,
+                    )
+                    if seq is not None:
+                        sequences.append(seq)
 
-            if len(sequences) >= self.cfg.min_samples_per_word:
-                word_samples[word] = sequences
-                logger.info(f"  '{word}': {len(sequences)} sequences")
-            else:
-                logger.warning(f"  '{word}': chỉ có {len(sequences)} sequences "
-                               f"(cần {self.cfg.min_samples_per_word}), bỏ qua")
-
-        collector.close()
+                if len(sequences) >= self.cfg.min_samples_per_word:
+                    word_samples[word] = sequences
+                    logger.info(f"  '{word}': {len(sequences)} sequences")
+                else:
+                    logger.warning(f"  '{word}': chỉ có {len(sequences)} sequences "
+                                   f"(cần {self.cfg.min_samples_per_word}), bỏ qua")
+        finally:
+            collector.close()
 
         if not word_samples:
             raise ValueError("Không đủ samples hợp lệ để fine-tune!")
 
-        # Fine-tune
         model_path = self.finetuner.finetune(profile, word_samples)
 
-        # Update profile
         profile.is_finetuned  = True
         profile.finetuned_at  = time.strftime('%Y-%m-%d %H:%M:%S')
         profile.model_path    = model_path
@@ -589,14 +628,10 @@ class UserEnrollmentManager:
         return model_path
 
     def create_engine(self, user_id: str):
-        """
-        Tạo VSLInferenceEngine với model và profile của user.
-        """
+        """Tạo VSLInferenceEngine với model và profile của user."""
         from app.pipelines.inference import VSLInferenceEngine, InferenceConfig
 
         profile = self._load_profile(user_id)
-
-        # Dùng user model nếu đã fine-tune, không thì dùng base model
         model_path = profile.model_path if profile.is_finetuned else None
 
         cfg    = InferenceConfig(
@@ -606,7 +641,6 @@ class UserEnrollmentManager:
         engine = VSLInferenceEngine(cfg)
         engine.load()
 
-        # Apply user profile để normalize theo body của user
         if profile.is_calibrated:
             engine.set_user_profile({
                 'shoulder_width_mean': profile.shoulder_width_mean,
@@ -628,17 +662,40 @@ class UserEnrollmentManager:
         profile.user_id = user_id
         self._save_profile(profile)
 
-    def delete_profile(self, user_id: str):
-        """Xóa profile và model của user."""
-        profile_path = Path(self.cfg.user_profile_dir) / f'{user_id}.json'
-        if profile_path.exists():
-            profile_path.unlink()
-        # Xóa personalized models nếu có
-        for region in ('bac', 'nam', 'trung'):
-            model_path = Path(self.cfg.user_model_dir) / f'vsl_bilstm_{region}_{user_id}.pth'
-            if model_path.exists():
-                model_path.unlink()
-        logger.info(f"  🗑️  Deleted profile + models: {user_id}")
+    def delete_profile(self, user_id: str) -> Dict[str, int]:
+        """
+        Purge all local enrollment profiles, samples, and personalized user models
+        matching `user_id` (used by reset and Apple/Google Play account deletion).
+        """
+        deleted_profiles = 0
+        deleted_models = 0
+
+        profile_dir = Path(self.cfg.user_profile_dir)
+        if profile_dir.exists():
+            # Remove <user_id>.json and any <user_id>* files/dirs (including samples dir)
+            for p in list(profile_dir.glob(f'{user_id}*')):
+                if p.is_dir():
+                    shutil.rmtree(p, ignore_errors=True)
+                    deleted_profiles += 1
+                elif p.is_file():
+                    p.unlink(missing_ok=True)
+                    deleted_profiles += 1
+
+        model_dir = Path(self.cfg.user_model_dir)
+        if model_dir.exists():
+            for m in list(model_dir.glob(f'*{user_id}*')):
+                if m.is_file():
+                    m.unlink(missing_ok=True)
+                    deleted_models += 1
+                elif m.is_dir():
+                    shutil.rmtree(m, ignore_errors=True)
+                    deleted_models += 1
+
+        logger.info(
+            f"  🗑️  Deleted profile + models for {user_id} "
+            f"(profiles={deleted_profiles}, models={deleted_models})"
+        )
+        return {'deleted_profiles': deleted_profiles, 'deleted_models': deleted_models}
 
     def save_sample(self, user_id: str, word: str, landmarks_seq: list):
         """Lưu 1 sample landmarks cho 1 từ vào disk."""
@@ -667,6 +724,7 @@ class UserEnrollmentManager:
 
     def _save_profile(self, profile: UserProfile):
         path = Path(self.cfg.user_profile_dir) / f'{profile.user_id}.json'
+        path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(profile.to_dict(), f, ensure_ascii=False, indent=2)
         logger.info(f"  💾 Saved profile: {path}")

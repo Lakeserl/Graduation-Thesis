@@ -286,9 +286,12 @@ async def vsl_skeleton_websocket(
                 'type': 'error',
                 'message': str(e)
             })
-        except:
+        except Exception as send_exc:
+            logger.debug(f"Failed to send WS error payload: {send_exc}")
+        try:
+            await websocket.close(code=1011, reason='Internal error')
+        except Exception:
             pass
-        await websocket.close(code=1011, reason='Internal error')
 
 
 # ══════════════════════════════════════════════════════════════════════════════
